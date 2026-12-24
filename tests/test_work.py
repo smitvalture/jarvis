@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from test_core import EchoArgs, Harness, call, test_tools  # noqa: F401 - the last one is a fixture
 
-from jarvis import config, fast_path, game_rest, host, tools, work
+from jarvis import config, fast_path, game_rest, host, kokoro, speech, tools, work
 from jarvis.errors import ToolError
 from jarvis.gateway import validate_settings_patch
 from jarvis.policy import Tier
@@ -53,7 +53,7 @@ def test_projects_are_found_with_their_kind_and_without_node_modules(home):
 
 @pytest.mark.parametrize(("said", "name"), [
     ("BeeDee", "BeeDee"), ("bee dee", "BeeDee"), ("beedee admin", "beedee-admin-panel"), ("the bee dee web app", "beedee-webapp"),
-    ("practena frontend", "practena/frontend"), ("bidi webapp", "beedee-webapp"), ("my beedee admin panel project", "beedee-admin-panel")])
+    ("BD", "BeeDee"), ("BD web app", "beedee-webapp"), ("BD admin panel", "beedee-admin-panel"), ("practena frontend", "practena/frontend"), ("bidi webapp", "beedee-webapp"), ("my beedee admin panel project", "beedee-admin-panel")])
 def test_a_project_is_found_the_way_people_say_it(home, said, name):
     assert work.pick_project(said, work.find_projects([str(home)])).name == name
 
@@ -316,6 +316,30 @@ def test_messages_and_clicks_on_pages_need_a_yes():
 
 def test_only_this_computer_can_connect():
     assert config.HOST == "127.0.0.1" and config.DEFAULT_SETTINGS["privacy_mode"] == "local"
+
+
+# -- voice ------------------------------------------------------------------------------------------------------------
+
+def test_the_voice_gets_words_instead_of_signs():
+    assert kokoro.tidy("Your ping is **8 ms**, see [the docs](https://x.y/z) or https://a.b") == "Your ping is 8 milliseconds, see the docs or a link"
+    assert kokoro.tidy("64°C at 79% → fine") == "64 degrees at 79 percent to fine"
+    long = " ".join(f"This is sentence number {i}." for i in range(20))
+    parts = kokoro.sentences(long)
+    assert " ".join(parts) == long and all(len(p) < 200 for p in parts) and len(parts) > 2
+
+
+def test_in_local_mode_no_text_goes_to_a_voice_on_the_internet(monkeypatch):
+    asked = []
+    monkeypatch.setattr(speech, "_synthesize_edge_tts", lambda *a: asked.append("edge") or b"x")
+    monkeypatch.setattr(speech.kokoro, "synthesize", lambda *a: (_ for _ in ()).throw(RuntimeError("broken")))
+    with pytest.raises(RuntimeError):
+        speech.synthesize("a secret", "kokoro", {**config.DEFAULT_SETTINGS, "privacy_mode": "local"})
+    assert asked == []
+
+
+def test_the_clipboard_is_only_kept_when_wanted():
+    assert config.DEFAULT_SETTINGS["clipboard_history"] is False
+    assert validate_settings_patch({"clipboard_history": True})
 
 
 # -- games ------------------------------------------------------------------------------------------------------------

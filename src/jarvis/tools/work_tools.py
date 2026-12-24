@@ -103,7 +103,7 @@ def _open_project(a: OpenProjectArgs) -> dict:
     return {"opened": p.name, "in": a.where}
 
 
-@tool("project_open", "Open one of the user's projects in Cursor (their code editor), a terminal or the file manager. "
+@tool("project_open", "Open one of the user's projects in Cursor (their code editor; 'open X and cursor' means in Cursor), a terminal or the file manager. "
       "Can show a file at a line.", OpenProjectArgs, Tier.T1, summary=lambda a: f"Open {a.project} in {a.where}")
 async def project_open(a: OpenProjectArgs) -> dict:
     return await asyncio.to_thread(_open_project, a)

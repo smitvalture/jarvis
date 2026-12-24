@@ -29,6 +29,8 @@ dependencies = [
     "mss>=9.0",
     "easyocr>=1.7",
     "nvidia-riva-client>=2.19",
+    "phonemizer-fork>=3.3.2",
+    "espeakng-loader>=0.2.4",
 ]
 
 [project.scripts]
@@ -57,6 +59,8 @@ src = ["src"]
 ignore = ["SIM102", "SIM117", "S110", "S112", "ASYNC230"]
 
 [tool.uv]
+# Nothing that came out in the last days: a bad release is usually found by then
+constraint-dependencies = ["regex<2026.12"]
 # Jarvis runs on Windows and on Apple Silicon Macs. Leaving Linux out also skips openwakeword's Linux-only
 # tflite-runtime, which has no Python 3.12 wheels (Jarvis uses the ONNX backend). Intel Macs are left out
 # because PyTorch (pulled in by easyocr) no longer ships x86_64 macOS wheels.

@@ -93,11 +93,12 @@ function LinkCard({ compact }: { compact: boolean }) {
 
 // ---- Transcript ---------------------------------------------------------------------------------
 
-const EXAMPLES = ['What is using the most memory right now?', 'Open Notepad', 'Set the volume to 30 percent'];
+const EXAMPLES = ['Which projects do I have?', 'What did I change in my last project?', 'What is my ping?', 'Tidy up my Downloads folder'];
 
 function Transcript({ onExample }: { onExample: (text: string) => void }) {
   const items = useHud((s) => s.transcript);
   const hotkey = useHud((s) => s.hotkeys.summon);
+  const wakeOn = useHud((s) => !!s.settings?.voice?.wake_word);
   const assistantName = useHud((s) => s.settings?.assistant_name)?.replace(/\./g, '') || 'Jarvis';
   const ref = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -110,7 +111,7 @@ function Transcript({ onExample }: { onExample: (text: string) => void }) {
       onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
       {items.length === 0 ? (
         <div className="empty empty--center">
-          <p>Press <kbd>{hotkey}</kbd> anywhere, then speak with Wispr Flow or type.</p>
+          <p>{wakeOn ? <>Say <b>“Hey Jarvis”</b> and what you want, or press <kbd>{hotkey}</kbd> and type.</> : <>Press <kbd>{hotkey}</kbd> anywhere and type. To talk to it, turn on the wake word under Settings → Voice.</>}</p>
           <div className="examples">
             {EXAMPLES.map((e) => <button key={e} className="chip" onClick={() => onExample(e)}>{e}</button>)}
           </div>
@@ -139,7 +140,10 @@ function Transcript({ onExample }: { onExample: (text: string) => void }) {
 
 function CommandBar({ draft, setDraft, onListening }: { draft: string; setDraft: (v: string) => void; onListening: (v: boolean) => void }) {
   const conn = useHud((s) => s.conn);
-  const busy = useHud((s) => s.busy);
+  // While one card waits, a "yes" or "no" is an answer, not a new request. The core decides whether it is enough.
+  const running = useHud((s) => s.busy);
+  const waiting = useHud((s) => s.approvals.length === 1);
+  const busy = running && !waiting;
   const focusTick = useHud((s) => s.focusTick);
   const voice = useHud((s) => s.settings?.voice);
   const ready = useHud((s) => s.providers.some((p) => p.state === 'ok'));
@@ -179,7 +183,7 @@ function CommandBar({ draft, setDraft, onListening }: { draft: string; setDraft:
     if (el) { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 132)}px`; }
   }, [draft]);
 
-  const reason = !online ? 'Core offline — reconnecting' : busy ? 'Working… Ctrl+. to cancel' : !ready ? 'No model ready — open Settings' : null;
+  const reason = !online ? 'Core offline — reconnecting' : waiting ? 'Yes or no?' : busy ? 'Working… Ctrl+. to cancel' : !ready ? 'No model ready — open Settings' : null;
 
   return (
     <div className={`command${armed ? ' command--armed' : ''}${busy ? ' command--busy' : ''}`}>
@@ -205,7 +209,7 @@ function CommandBar({ draft, setDraft, onListening }: { draft: string; setDraft:
           else if (e.key === 'ArrowUp' && !draft && lastSent.current) { e.preventDefault(); setDraft(lastSent.current); }
         }} />
       {armed && <span className="command__armed" role="status">Sending… <kbd>Esc</kbd> to hold</span>}
-      {busy ? (
+      {running ? (
         <button className="btn btn--icon btn--danger" onClick={() => send({ type: 'run.cancel' })} aria-label="Cancel current run" title="Cancel (Ctrl+.)">
           <Square size={16} aria-hidden="true" />
         </button>
@@ -245,19 +249,21 @@ function ApprovalCard({ a }: { a: ApprovalRequest }) {
       }}>
       <header className="approval__head">
         <ShieldAlert size={16} aria-hidden="true" />
-        <h3 id={`ap-${a.approval_id}`}>{destructive ? 'Destructive action' : 'Approval needed'}</h3>
+        <h3 id={`ap-${a.approval_id}`}>{destructive ? 'Needs your click' : 'May I?'}</h3>
         <TierBadge tier={a.tier} />
         <span className="approval__timer" aria-label={`${left} seconds left`}>{left}s</span>
       </header>
       <div className="approval__clock" aria-hidden="true"><i style={{ transform: `scaleX(${left / a.timeout_s})` }} /></div>
       <p className="approval__summary">{a.summary}</p>
       <p className="approval__reason" id={`apd-${a.approval_id}`}>{a.reason}</p>
-      <pre className="approval__args" tabIndex={0} aria-label="Exact arguments">{JSON.stringify(a.args, null, 2)}</pre>
+      <details className="approval__more"><summary>Technical details</summary>
+        <pre className="approval__args" tabIndex={0} aria-label="Exact arguments">{JSON.stringify(a.args, null, 2)}</pre>
+      </details>
       <div className="approval__actions">
-        <button ref={denyRef} className="btn" disabled={sent} onClick={() => respond('deny')}>Deny <kbd>D</kbd></button>
-        {a.can_remember && <button className="btn" disabled={sent} onClick={() => respond('allow', true)}>Allow for session <kbd>S</kbd></button>}
+        <button ref={denyRef} className="btn" disabled={sent} onClick={() => respond('deny')}>No <kbd>D</kbd></button>
+        {a.can_remember && <button className="btn" disabled={sent} onClick={() => respond('allow', true)}>Always today <kbd>S</kbd></button>}
         <button className={`btn ${destructive ? 'btn--danger' : 'btn--attention'}`} disabled={sent} onClick={() => respond('allow')}>
-          {destructive ? 'Allow once' : <>Allow <kbd>A</kbd></>}
+          {destructive ? 'Yes, do it' : <>Yes <kbd>A</kbd></>}
         </button>
       </div>
     </section>

@@ -26,7 +26,7 @@ from typing import Any
 
 import httpx2 as httpx
 
-from . import secrets
+from . import kokoro, secrets
 from .config import all_specs
 
 log = logging.getLogger(__name__)
@@ -73,6 +73,8 @@ STT_ENGINES: tuple[Engine, ...] = (
 NVIDIA_SPEECH_HOST = "grpc.nvcf.nvidia.com:443"
 NVIDIA_STT_FUNCTIONS = {"parakeet-tdt-0.6b-v2": "d3fe9151-442b-4204-a70d-5fcc597fd610"}
 TTS_ENGINES: tuple[Engine, ...] = (
+    Engine("kokoro", "Kokoro (natural voice, on this computer)", "kokoro", "", "bm_george",
+           note="Private and free. Voices: bm_george, bm_daniel, bf_emma, af_heart."),
     Engine("system", "Windows voice (on this computer)", "local", note="Private and instant."),
     Engine("edge_tts", "Microsoft Edge TTS (free, no key)", "edge_tts", "", "en-US-GuyNeural",
            note="FREE: no key needed, 400+ voices, natural quality."),
@@ -93,7 +95,7 @@ TTS_ENGINES: tuple[Engine, ...] = (
 )
 
 STT_FALLBACK_ORDER = ["groq", "nvidia", "voicestudio", "deepgram", "openai", "fish_audio", "assemblyai", "google_cloud", "azure", "elevenlabs", "local"]
-TTS_FALLBACK_ORDER = ["edge_tts", "piper", "voicestudio", "groq", "openai", "fish_audio", "deepgram", "elevenlabs", "system"]
+TTS_FALLBACK_ORDER = ["kokoro", "edge_tts", "piper", "voicestudio", "groq", "openai", "fish_audio", "deepgram", "elevenlabs", "system"]
 
 
 def _engine(engines: tuple[Engine, ...], engine_id: str, settings: dict[str, Any]) -> tuple[Engine, str] | None:
@@ -114,7 +116,7 @@ def catalogue(settings: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
 
     def rows(engines: tuple[Engine, ...]) -> list[dict[str, Any]]:
         out = [{"id": e.id, "label": e.label, "note": e.note, "model": e.model, "voice": e.voice,
-                "ready": e.kind in ("local", "voicestudio") or (e.kind != "unavailable" and cloud_ok and secrets.has_key(e.id)),
+                "ready": e.kind in ("local", "voicestudio") or (e.kind == "kokoro" and kokoro.ready()) or (e.kind != "unavailable" and cloud_ok and secrets.has_key(e.id)),
                 "selectable": e.kind != "unavailable"} for e in engines]
         known = {e.id for e in engines}
         for spec in all_specs(settings):
@@ -399,7 +401,11 @@ def _synthesize_one(text: str, engine_id: str, settings: dict[str, Any], model: 
         raise RuntimeError(f"{engine_id} is not available")
     engine, base = found
 
+    if engine.kind == "kokoro":
+        return kokoro.synthesize(text, voice or engine.voice)
     if engine.kind == "edge_tts":
+        if settings.get("privacy_mode") == "local":  # it is free, but the text goes to Microsoft
+            raise RuntimeError("privacy mode is local-only")
         return _synthesize_edge_tts(text, voice or engine.voice)
     if engine.kind == "piper":
         return _synthesize_piper(text, model or engine.model)
@@ -462,7 +468,7 @@ def synthesize(text: str, engine_id: str, settings: dict[str, Any], model: str =
         found = _engine(TTS_ENGINES, eid, settings)
         if found is None or found[0].kind in ("unavailable",):
             continue
-        if found[0].kind not in ("local", "edge_tts", "piper", "voicestudio") and settings.get("privacy_mode") == "local":
+        if found[0].kind not in ("local", "kokoro", "piper", "voicestudio") and settings.get("privacy_mode") == "local":
             continue
         try:
             result = _synthesize_one(text, eid, settings, model if eid == engine_id else "",

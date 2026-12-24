@@ -102,7 +102,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
               "wake_listen": True,  # after the name, keep listening for the whole request
               "listen_window_s": 10, "listen_pause_s": 2.5,
               # Speech engines (see speech.py). "local"/"system" stay on this computer.
-              "stt_engine": "local", "stt_cloud_model": "", "tts_engine": "system", "tts_cloud_model": "",
+              "stt_engine": "local", "stt_cloud_model": "", "tts_engine": "kokoro", "tts_cloud_model": "",
               "tts_cloud_voice": ""},  # how long to listen; act sooner after this much quiet
     # Windows: closing the window keeps Jarvis running (wake word, hotkeys) behind a notification-area icon.
     "background": {"keep_running": True, "start_at_login": False,
@@ -119,6 +119,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # Where the user is, when IP geolocation gets it wrong: {"city", "region", "country", "lat", "lon"}. {} = detect.
     "location": {},
     "work": {"roots": []},  # folders with the owner's projects; [] = ~/Developer and the like
+    "clipboard_history": False,  # keep a list of what was copied (counts from the next start)
     "game_rest": {"enabled": True, "games": []},  # step aside while a game runs; more names such as "mygame.exe"
     "autonomy": "guarded",  # guarded | trusted (see policy.decide)
     "email": {"address": "", "imap_host": "", "imap_port": 993, "smtp_host": "", "smtp_port": 465},

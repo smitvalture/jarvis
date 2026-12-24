@@ -334,8 +334,6 @@ class Orchestrator:
             if tool:
                 try:
                     tool.validate(fp.args)
-                    await self._broadcast(msg("assistant.start", run_id=run.id, provider="fast-path",
-                                              provider_label="Fast Path", model="local"))
                     # Through the same policy, approval and history as a call by the model: a quick phrase is not a yes.
                     outcome = await self._execute(run, ToolCall(f"fp-{uuid.uuid4().hex[:8]}", fp.tool, fp.args))
                     payload = json.loads(outcome["content"])
@@ -350,6 +348,8 @@ class Orchestrator:
                             reply = result["stdout"].strip() or fp.spoken
                         elif "level" in result:
                             reply = f"Volume at {result.get('level', '?')}%."
+                    await self._broadcast(msg("assistant.start", run_id=run.id, provider="fast-path",
+                                              provider_label="Fast Path", model="local"))
                     assistant_msg = {"role": "assistant", "content": reply}
                     await self._db(self.store.add_message, run.conversation_id, assistant_msg)
                     await self._broadcast(msg("assistant.delta", run_id=run.id, text=reply))

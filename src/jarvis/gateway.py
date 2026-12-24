@@ -72,7 +72,7 @@ from .wake import WakeListener
 log = logging.getLogger(__name__)
 
 HOTKEYS = host.HOTKEYS
-_SETTINGS_KEYS = {"work", "game_rest", "onboarding_complete", "assistant_name", "privacy_mode", "routing", "models", "voice",
+_SETTINGS_KEYS = {"work", "game_rest", "clipboard_history", "onboarding_complete", "assistant_name", "privacy_mode", "routing", "models", "voice",
                   "max_steps", "autonomy", "email", "mcp_servers", "custom_providers", "integrations",
                   "theme", "persona", "response_style", "background", "tool_selection", "location", "desk", "phone"}
 
@@ -288,6 +288,9 @@ def validate_settings_patch(patch: dict[str, Any]) -> dict[str, Any]:
             if not isinstance(value, dict) or not set(value) <= {"auto_todos"} or not all(
                     isinstance(v, bool) for v in value.values()):
                 raise ValueError("desk settings must be true or false")
+        elif key == "clipboard_history":
+            if not isinstance(value, bool):
+                raise ValueError("clipboard_history must be true or false")
         elif key == "work":
             roots = value.get("roots") if isinstance(value, dict) else None
             if not isinstance(value, dict) or set(value) != {"roots"} or not isinstance(roots, list) or len(roots) > 10 \
@@ -427,7 +430,8 @@ class Hub:
             location.cached()  # start finding the place now, so the first request does not wait for it
         voice_memo_tools.recorder.on_limit = lambda: self.call_soon(self._memo_limit)
 
-        self.clipboard.start()
+        if settings.get("clipboard_history"):  # everything that is copied would be written down: only if it is wanted
+            self.clipboard.start()
         self.timers.start()
         self._tasks.append(asyncio.create_task(self.scheduler.run_loop()))
         self._tasks.append(asyncio.create_task(self.bg_runner.run_loop()))

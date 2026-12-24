@@ -37,7 +37,7 @@ CASES = [
     ("tidy up my downloads folder", "files_sort", "downloads"),
     ("rename all the screenshots in my downloads to design one two three", ("files_rename_many", "files_search", "files_list"), ""),
     ("undo that put the files back", ("files_undo_moves", "undo_last"), ""),
-    ("open beedee in cursor", "project_open", "beedee"), ("open the bee dee web app project in cursor", "project_open", "bee"),
+    ("Open BD and cursor.", "project_open", "bd"), ("open beedee in cursor", "project_open", "beedee"), ("open the bee dee web app project in cursor", "project_open", "bee"),
     ("start metro for beedee", "script_run", "start"), ("run beedee on the ios simulator", ("script_run", "device_list", "device_start"), ""),
     ("run the tests of declutter", "script_run", "test"), ("what did i change in beedee", ("project_status", "git_diff"), ""),
     ("commit beedee with the message fix login button", "git_action", "fix login"), ("push it to the server beedee", "git_action", "push"),
