@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from test_core import EchoArgs, Harness, call, test_tools  # noqa: F401 - the last one is a fixture
 
-from jarvis import config, fast_path, game_rest, hearing, host, kokoro, speech, tools, work
+from jarvis import config, fast_path, game_rest, hearing, host, kokoro, speech, steady, tools, work
 from jarvis.errors import ToolError
 from jarvis.gateway import validate_settings_patch
 from jarvis.policy import Tier
@@ -396,7 +396,7 @@ async def test_the_local_model_is_warmed_up_once_and_does_nothing(store, test_to
     await h.router.probe()
     await h.orch.warm_up()
     await h.orch.warm_up()
-    assert h.provider.calls == 2 and test_tools == [] and h.events == []
+    assert h.provider.calls == 1 and test_tools == [] and h.events == []
     assert store.get_messages(store.current_conversation(), 10) == []
 
 
@@ -410,3 +410,35 @@ def test_a_shorter_schema_keeps_names_choices_and_what_is_required():
     assert slim(given) == {"type": "object", "required": ["title"], "properties": {
         "title": {"type": "string", "description": "its name"}, "id": {"type": "integer", "description": "number"},
         "how": {"enum": ["a", "b"], "type": "string"}}}
+
+
+# -- requests that only grow at the end -------------------------------------------------------------------------------
+
+async def test_each_request_begins_with_everything_the_last_one_said(store, test_tools):  # noqa: F811
+    from jarvis.providers.ollama_native import to_wire
+
+    h = Harness(store, [Completion("", [call("t_soft")], "tool_use"), Completion("Done."), Completion("It is late."), Completion("Bye.")])
+    seen = []
+    real = h.provider.stream
+
+    async def watch(model, system, messages, offered):
+        seen.append(to_wire(system, messages))
+        async for event in real(model, system, messages, offered):
+            yield event
+    h.provider.stream = watch
+    for text in ("make it so", "what time is it for you", "good night to all"):
+        await h.run(text)
+    assert len(seen) == 4 and "It is " in seen[0][-1]["content"]
+    for earlier, later in zip(seen, seen[1:], strict=False):
+        assert later[:len(earlier)] == earlier and len(later) > len(earlier)
+
+
+def test_old_messages_leave_in_one_go():
+    def message(i, minute, size=5):
+        return {"role": "user" if i % 2 == 0 else "assistant", "content": "x" * size, "n": i, "_meta": {"ts": f"2026-12-24T10:{minute:02}:00Z"}}
+
+    talk = [message(i, 0) for i in range(80)]
+    starts = [steady.window(talk[:n])[0]["n"] for n in range(1, 81)]
+    assert starts == sorted(starts) and set(starts) == {0, 30, 60}  # stays the same for a long time, then moves on
+    assert steady.window([message(0, 0), message(1, 1), message(2, 30)])[0]["n"] == 2  # a pause: a new subject
+    assert steady.window([message(0, 0), message(1, 0, 23_999), message(2, 0)])[0]["n"] == 2

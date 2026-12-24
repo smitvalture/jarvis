@@ -1,6 +1,6 @@
 """Says real, sloppy commands to the model and looks at which skill it picks. Nothing is run.
 
-    uv run python checks/commands.py [model]
+    uv run python checks/commands.py [model] [first|second|all] [talk]
 """
 
 import asyncio
@@ -9,11 +9,12 @@ import os
 import sys
 import tempfile
 import time
+from datetime import datetime
 from pathlib import Path
 
 os.environ.setdefault("JARVIS_DATA_DIR", tempfile.mkdtemp())
 
-from jarvis import fast_path, hearing, tools
+from jarvis import fast_path, hearing, steady, tools
 from jarvis.config import PROVIDER_BY_ID
 from jarvis.orchestrator import _ALIASES, Orchestrator
 from jarvis.providers.base import Completion
@@ -59,17 +60,27 @@ async def main() -> None:
     store = Store(Path(tempfile.mkdtemp()) / "x.db")
     system = Orchestrator(store, None, None)._system_prompt("")  # type: ignore[arg-type]
 
+    before: list = []
+    talk = "talk" in sys.argv
+
     async def ask(text: str):
         offered = tools.schemas(relevance.select(text, [], "lean"))
         began = time.perf_counter()
         done = None
-        async for event in provider.stream(model, system, [{"role": "user", "content": text}], offered):
+        new = {"role": "user", "content": text, "note": steady.note(datetime.now())}
+        said = [*steady.GREETING, *before, new] if text else steady.GREETING[:1]
+        async for event in provider.stream(model, system, said, offered):
             if isinstance(event, Completion):
                 done = event
+        if talk and text:  # as in real use: one command after the other in the same conversation
+            before.append(new)
+            before.append({"role": "assistant", "content": done.text, "tool_calls": [
+                {"id": c.id, "name": c.name, "args": c.args} for c in done.tool_calls]})
+            before.extend({"role": "tool", "tool_call_id": c.id, "name": c.name, "content": '{"result": "ok"}'} for c in done.tool_calls)
+            del before[:-24]
         return done, time.perf_counter() - began, len(offered)
 
-    await ask("hello")
-    await ask("good day to you")
+    await ask("")  # what Jarvis reads while it starts
     right, times, prompt = 0, [], []
     part = sys.argv[2] if len(sys.argv) > 2 else "all"  # first or second half, for a computer that is slower
     half = len(CASES) // 2

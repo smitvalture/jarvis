@@ -11,7 +11,6 @@ import asyncio
 import json
 import logging
 import os
-import re
 import subprocess
 import time
 import uuid
@@ -95,23 +94,15 @@ def slim(schema: Any) -> Any:
             for k, v in schema.items() if k not in _NOISE}
 
 
-_CLOCK = re.compile(r"Local time ([^.]{5,80})\. ")
-
-
 def to_wire(system: str, messages: list[Message]) -> list[dict[str, Any]]:
-    # The clock goes to the end. In the instructions it would change them every minute, and the model would have to
-    # read everything again.
-    clock = _CLOCK.search(system)
-    if clock and messages and any(m["role"] == "user" for m in messages):
-        system = _CLOCK.sub("", system)
-        last = max(i for i, m in enumerate(messages) if m["role"] == "user")
-        messages = [{**m, "content": f"{m['content']}\n\n(It is {clock[1]}.)"} if i == last else m for i, m in enumerate(messages)]
     wire: list[dict[str, Any]] = [{"role": "system", "content": system}]
     for m in messages:
         if m["role"] == "tool":
             wire.append({"role": "tool", "tool_name": m.get("name", ""), "content": m["content"]})
         else:
             item: dict[str, Any] = {"role": m["role"], "content": m.get("content") or ""}
+            if m.get("note"):  # the time, and memories that fit (see steady.py)
+                item["content"] += f"\n\n({m['note']})"
             if m.get("tool_calls"):
                 item["tool_calls"] = [{"function": {"name": c["name"], "arguments": c["args"]}} for c in m["tool_calls"]]
             wire.append(item)

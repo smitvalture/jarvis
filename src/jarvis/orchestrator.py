@@ -16,7 +16,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from . import hearing, host, secrets, tools
+from . import hearing, host, secrets, steady, tools
 from .config import APPROVAL_TIMEOUT_S, HISTORY_WINDOW, TOOL_TIMEOUT_S
 from .policy import Tier, canonical, decide, is_sensitive_path
 from .protocol import msg
@@ -29,7 +29,7 @@ log = logging.getLogger(__name__)
 
 ERROR_HOLD_S = 4.0
 # Names small models make up for a tool they mean. What it may do is decided afterwards, as for every call.
-_ALIASES = {"file_find": "files_search", "find_file": "files_search", "find_files": "files_search", "file_open": "files_open",
+_ALIASES = {"find_file": "files_search", "find_files": "files_search", "file_open": "files_open",
             "open_app": "apps_open", "app_open": "apps_open", "app_launch": "apps_open", "close_app": "window_close",
             "app_close": "window_close", "set_volume": "volume_set", "set_timer": "timer_set", "web_search": "browser_open"}
 WARM_FOR_S = 25 * 60  # Ollama keeps a model for 30 minutes after its last use
@@ -193,11 +193,7 @@ class Orchestrator:
         return False
 
     async def warm_up(self) -> None:
-        """Let a model on this computer read its instructions and the list of tools before the first command.
-
-        Twice, with different words: only then does Ollama keep the part that stays the same, and every later command
-        starts within a moment instead of after seconds.
-        """
+        """Let a model on this computer read its instructions and the list of tools before the first command."""
         routes = self.router.candidates("fast", "quick")
         spec = self.router.spec(routes[0].provider) if routes else None
         if self.busy or spec is None or spec.id != "ollama" or time.monotonic() - self._warm_at < WARM_FOR_S:
@@ -206,16 +202,13 @@ class Orchestrator:
         settings = await self._db(self.store.get_settings)
         offered = tools.schemas(relevance.select("", [], str(settings.get("tool_selection", "auto"))))
         system = await asyncio.to_thread(self._system_prompt, "")
-        for word in ("hello", "good day to you"):
-            if self.busy:
-                return
-            try:
-                async for _ in self.router.stream(system, [{"role": "user", "content": word}], offered, "fast", "quick"):
-                    pass
-            except ProviderError as exc:
-                self._warm_at = -1e9
-                log.info("warming up failed: %s", exc)
-                return
+        try:
+            async for _ in self.router.stream(system, steady.GREETING[:1], offered, "fast", "quick"):
+                pass
+        except ProviderError as exc:
+            self._warm_at = -1e9
+            log.info("warming up failed: %s", exc)
+            return
         log.info("the model is ready")
 
     async def cancel(self, reason: str = "Cancelled.") -> bool:
@@ -277,10 +270,22 @@ class Orchestrator:
 
         self._recover_task = asyncio.create_task(recover())
 
+    def _note(self, text: str) -> str:
+        from .tools import context as tool_context
+
+        hub = getattr(tool_context, "_hub", None)
+        try:
+            memories = hub.memory.context_for_model(text) if hub else ""
+        except Exception:
+            log.debug("no memories for this request", exc_info=True)
+            memories = ""
+        return steady.note(datetime.now(), memories[:1500])
+
     def _system_prompt(self, user_text: str = "") -> str:
         now = datetime.now().astimezone()
-        ctx = (f"Local time {now.strftime('%A %d %B %Y, %H:%M %Z')}. "
-               f"OS {platform.system()} {platform.release()}. User home is ~ (use ~ in paths).")
+        lean = self.store.get_settings().get("tool_selection") == "lean"
+        clock = "" if lean else f"Local time {now.strftime('%A %d %B %Y, %H:%M %Z')}. "
+        ctx = (f"{clock}OS {platform.system()} {platform.release()}. User home is ~ (use ~ in paths).")
         name = "Jarvis"
         try:
             from . import location
@@ -311,7 +316,6 @@ class Orchestrator:
                     ctx += f"\n\nStanding instruction: {persona}"
         except Exception:
             pass
-        lean = self.store.get_settings().get("tool_selection") == "lean"
         return (LEAN_PROMPT if lean else SYSTEM_PROMPT).format(name=name, context=ctx, os=_OS_LABEL, os_notes=_OS_NOTES)
 
     async def run_headless(self, text: str, max_steps: int = 10) -> str:
@@ -373,7 +377,10 @@ class Orchestrator:
     async def _run(self, run: Run, text: str) -> None:
         settings = await self._db(self.store.get_settings)
         run.autonomy = settings.get("autonomy", "guarded")
+        lean = settings.get("tool_selection") == "lean"
         user_msg = {"role": "user", "content": text}
+        if lean:
+            user_msg["note"] = await asyncio.to_thread(self._note, text)
         await self._db(self.store.add_message, run.conversation_id, user_msg)
         await self._broadcast(msg("user.echo", text=text, run_id=run.id))
 
@@ -410,10 +417,10 @@ class Orchestrator:
                 except Exception:
                     log.debug("fast-path execution failed for %s, falling back to LLM", fp.tool, exc_info=True)
 
-        history = await self._db(self.store.get_messages, run.conversation_id, HISTORY_WINDOW)
-        messages = _trim_to_valid(history)
+        history = await self._db(self.store.get_messages, run.conversation_id, 200 if lean else HISTORY_WINDOW)
+        messages = [*steady.GREETING, *_trim_to_valid(steady.window(history))] if lean else _trim_to_valid(history)
         offered = relevance.select(text, messages, str(settings.get("tool_selection", "auto")))
-        system = await asyncio.to_thread(self._system_prompt, text)  # reads settings, memory and skills from disk
+        system = await asyncio.to_thread(self._system_prompt, "" if lean else text)  # reads settings, memory and skills from disk
         max_steps = int(settings.get("max_steps", 25))
 
         simple = is_simple_request(text)

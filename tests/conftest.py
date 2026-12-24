@@ -19,5 +19,6 @@ def original_defaults(request, monkeypatch):
     monkeypatch.setattr(ollama_native.SERVER, "start", lambda: False)  # a test never starts a program of the owner
     if request.module.__name__ != "test_work":
         monkeypatch.setattr(Orchestrator, "warm_up", _nothing)  # their prepared answers are for the requests
+        monkeypatch.setitem(DEFAULT_SETTINGS, "tool_selection", "auto")
         monkeypatch.setitem(DEFAULT_SETTINGS, "privacy_mode", "hybrid")
         monkeypatch.setitem(DEFAULT_SETTINGS["routing"], "order", ORIGINAL_ORDER)
