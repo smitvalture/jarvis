@@ -76,7 +76,7 @@ def tidy(text: str) -> str:
     text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
     text = re.sub(r"https?://\S+", "a link", text)
     text = re.sub(r"[*_`#>|]+", "", text)
-    for sign, word in ((" ms", " milliseconds"), ("Â°C", " degrees"), ("%", " percent"), ("&", " and "), ("â†’", " to "), ("/", " ")):
+    for sign, word in ((" ms", " milliseconds"), ("°C", " degrees"), ("%", " percent"), ("&", " and "), ("→", " to "), ("/", " ")):
         text = re.sub(re.escape(sign) + r"(?![a-z])", word, text)
     return re.sub(r"\s+", " ", text).strip()
 
@@ -94,7 +94,7 @@ def sentences(text: str) -> list[str]:
 
 def _tokens(text: str, british: bool) -> list[int]:
     said = _speaker(british).phonemize([text], strip=True)[0]
-    for a, b in (("Ê²", "j"), ("r", "É¹"), ("x", "k"), ("É¬", "l")):
+    for a, b in (("ʲ", "j"), ("r", "ɹ"), ("x", "k"), ("ɬ", "l")):
         said = said.replace(a, b)
     return [_vocab[c] for c in said if c in _vocab][:MAX_TOKENS]
 

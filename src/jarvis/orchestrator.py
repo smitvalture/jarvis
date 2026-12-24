@@ -16,7 +16,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from . import host, secrets, tools
+from . import hearing, host, secrets, tools
 from .config import APPROVAL_TIMEOUT_S, HISTORY_WINDOW, TOOL_TIMEOUT_S
 from .policy import Tier, canonical, decide, is_sensitive_path
 from .protocol import msg
@@ -28,6 +28,7 @@ from .tools import relevance
 log = logging.getLogger(__name__)
 
 ERROR_HOLD_S = 4.0
+WARM_FOR_S = 25 * 60  # Ollama keeps a model for 30 minutes after its last use
 
 _YES = frozenset({"yes", "yes please", "yeah", "yep", "ok", "okay", "sure", "do it", "go ahead", "yes do it", "allow", "yes jarvis"})
 _NO = frozenset({"no", "nope", "no thanks", "dont", "do not", "cancel", "stop", "deny", "never mind", "no jarvis"})
@@ -108,6 +109,7 @@ class Orchestrator:
         self._session_grants: set[str] = set()
         self._conversation_id: str | None = None
         self._recover_task: asyncio.Task[None] | None = None
+        self._warm_at = -1e9  # when the local model was last used or warmed up
 
     # -- helpers --------------------------------------------------------------------------------
 
@@ -150,6 +152,8 @@ class Orchestrator:
             await self._broadcast(msg("error", message="Still working on the previous request. Cancel it first.",
                                       code="busy"))
             return
+        self._warm_at = time.monotonic()
+        text = hearing.put_right(text)
         run = Run(uuid.uuid4().hex[:12], await self.conversation_id())
         self._task = asyncio.create_task(self._run_guarded(run, text))
 
@@ -167,6 +171,32 @@ class Orchestrator:
             waiting[0].future.set_result(("allow", False))
             return True
         return False
+
+    async def warm_up(self) -> None:
+        """Let a model on this computer read its instructions and the list of tools before the first command.
+
+        Twice, with different words: only then does Ollama keep the part that stays the same, and every later command
+        starts within a moment instead of after seconds.
+        """
+        routes = self.router.candidates("fast", "quick")
+        spec = self.router.spec(routes[0].provider) if routes else None
+        if self.busy or spec is None or spec.id != "ollama" or time.monotonic() - self._warm_at < WARM_FOR_S:
+            return
+        self._warm_at = time.monotonic()
+        settings = await self._db(self.store.get_settings)
+        offered = tools.schemas(relevance.select("", [], str(settings.get("tool_selection", "auto"))))
+        system = await asyncio.to_thread(self._system_prompt, "")
+        for word in ("hello", "good day to you"):
+            if self.busy:
+                return
+            try:
+                async for _ in self.router.stream(system, [{"role": "user", "content": word}], offered, "fast", "quick"):
+                    pass
+            except ProviderError as exc:
+                self._warm_at = -1e9
+                log.info("warming up failed: %s", exc)
+                return
+        log.info("the model is ready")
 
     async def cancel(self, reason: str = "Cancelled.") -> bool:
         """Kill switch (SEC-8): deny pending approvals, cancel the run and its child processes."""

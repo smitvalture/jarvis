@@ -13,7 +13,7 @@ from pathlib import Path
 
 os.environ.setdefault("JARVIS_DATA_DIR", tempfile.mkdtemp())
 
-from jarvis import fast_path, tools
+from jarvis import fast_path, hearing, tools
 from jarvis.config import PROVIDER_BY_ID
 from jarvis.orchestrator import Orchestrator
 from jarvis.providers.base import Completion
@@ -69,11 +69,13 @@ async def main() -> None:
         return done, time.perf_counter() - began, len(offered)
 
     await ask("hello")
+    await ask("good day to you")
     right, times, prompt = 0, [], []
     part = sys.argv[2] if len(sys.argv) > 2 else "all"  # first or second half, for a computer that is slower
     half = len(CASES) // 2
     cases = {"first": CASES[:half], "second": CASES[half:]}.get(part, CASES)
     for text, want, inside in cases:
+        text = hearing.put_right(text)
         quick = fast_path.match(text)
         if quick:
             called, seconds, said = [(quick.tool, quick.args)], 0.0, quick.spoken

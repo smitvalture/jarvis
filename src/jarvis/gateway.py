@@ -639,6 +639,7 @@ class Hub:
             log.info("%s is running: resting", game)
             await asyncio.to_thread(self.wake.stop)
             await asyncio.to_thread(game_rest.free_models)
+            self.orchestrator._warm_at = -1e9
             if self.window_control:
                 self.window_control("minimize")
             await self.broadcast(msg("notice", level="info", message=f"Resting while {game} runs."))
@@ -659,8 +660,13 @@ class Hub:
             self._say(text)  # only this line: what the job printed is never read out by itself
 
     async def _probe_loop(self) -> None:
+        warm = False
         while True:
-            await self.refresh_providers()
+            if not self.game:
+                await self.refresh_providers()
+                if not warm:
+                    warm = True
+                    asyncio.ensure_future(self.orchestrator.warm_up())  # noqa: RUF006 - it reports for itself
             await asyncio.sleep(30.0)
 
     # -- Desk, weather and avatar ---------------------------------------------------------------------
@@ -971,6 +977,7 @@ class Hub:
         ack_on, reply, voice = getattr(self, "_wake_ack", (True, "Yes?", ""))
         listening_mode = self.wake.capture_enabled
         if stage == "early":
+            self.call_soon(self.orchestrator.warm_up)  # while the request is still being spoken
             if ack_on:
                 ack.chime()  # immediate: the user knows they were heard before they finish speaking
             if self.summon:

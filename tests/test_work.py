@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from test_core import EchoArgs, Harness, call, test_tools  # noqa: F401 - the last one is a fixture
 
-from jarvis import config, fast_path, game_rest, host, kokoro, speech, tools, work
+from jarvis import config, fast_path, game_rest, hearing, host, kokoro, speech, tools, work
 from jarvis.errors import ToolError
 from jarvis.gateway import validate_settings_patch
 from jarvis.policy import Tier
@@ -318,6 +318,18 @@ def test_only_this_computer_can_connect():
     assert config.HOST == "127.0.0.1" and config.DEFAULT_SETTINGS["privacy_mode"] == "local"
 
 
+# -- hearing ----------------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize(("heard", "meant"), [
+    ("Open BD and cursor.", "Open BD in Cursor."), ("ask cloud to fix the login", "ask Claude to fix the login"),
+    ("tell cloud code to look at it", "tell Claude Code to look at it"), ("get push", "git push"),
+    ("start meter for the web app", "start Metro for the web app"),
+    ("upload it to the cloud", "upload it to the cloud"), ("move the mouse and cursor", "move the mouse and cursor"),
+    ("open chrome", "open chrome"), ("get commitments", "get commitments")])
+def test_typical_mishearings_are_put_right_and_nothing_else(heard, meant):
+    assert hearing.put_right(heard) == meant
+
+
 # -- voice ------------------------------------------------------------------------------------------------------------
 
 def test_the_voice_gets_words_instead_of_signs():
@@ -377,3 +389,12 @@ def test_our_settings_are_checked():
     for bad in ({"work": {"roots": "x"}}, {"game_rest": {"games": ["x"]}}, {"game_rest": {"enabled": "yes"}}):
         with pytest.raises(ValueError):
             validate_settings_patch(bad)
+
+
+async def test_the_local_model_is_warmed_up_once_and_does_nothing(store, test_tools):  # noqa: F811
+    h = Harness(store, [Completion("", [call("t_hard")], "tool_use"), Completion("hi"), Completion("Done.")])
+    await h.router.probe()
+    await h.orch.warm_up()
+    await h.orch.warm_up()
+    assert h.provider.calls == 2 and test_tools == [] and h.events == []
+    assert store.get_messages(store.current_conversation(), 10) == []
