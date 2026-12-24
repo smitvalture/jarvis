@@ -56,7 +56,8 @@ class Server:
         program = _program()
         if program is None:
             return False
-        env = {**os.environ, "OLLAMA_HOST": "127.0.0.1:11434", "OLLAMA_FLASH_ATTENTION": "1"}
+        env = {**os.environ, "OLLAMA_HOST": "127.0.0.1:11434", "OLLAMA_FLASH_ATTENTION": "1",
+               "OLLAMA_NO_CLOUD": "1"}  # Ollama can also send requests to its own servers; this one never does
         try:
             self._process = subprocess.Popen([program, "serve"], env=env, stdin=subprocess.DEVNULL,
                                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **host.child_kwargs())
@@ -73,6 +74,25 @@ class Server:
 
 
 SERVER = Server()
+
+
+_NOISE = frozenset({"title", "minLength", "maxLength", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum",
+                    "minItems", "maxItems", "pattern", "default", "additionalProperties", "format"})
+
+
+def slim(schema: Any) -> Any:
+    """A tool's parameters without what only a checker needs. Every value is checked by Jarvis afterwards anyway, and
+    a third less to read is a third less to wait."""
+    if isinstance(schema, list):
+        return [slim(x) for x in schema]
+    if not isinstance(schema, dict):
+        return schema
+    kinds = [x for x in schema.get("anyOf") or [] if x != {"type": "null"}]
+    if len(kinds) == 1:  # "a number or nothing" is a number that isn't required
+        schema = {**kinds[0], **{k: v for k, v in schema.items() if k != "anyOf"}}
+    # A property may itself be called "title": only the words of the schema are dropped, never names of properties
+    return {k: ({name: slim(p) for name, p in v.items()} if k == "properties" and isinstance(v, dict) else slim(v))
+            for k, v in schema.items() if k not in _NOISE}
 
 
 _CLOCK = re.compile(r"Local time ([^.]{5,80})\. ")
@@ -123,7 +143,7 @@ class OllamaProvider(OpenAICompatProvider):
                                 "keep_alive": KEEP_ALIVE, "options": {"num_ctx": CONTEXT, "temperature": 0.2}}
         if tools:
             body["tools"] = [{"type": "function", "function": {
-                "name": t["name"], "description": t["description"], "parameters": t["parameters"]}} for t in tools]
+                "name": t["name"], "description": t["description"], "parameters": slim(t["parameters"])}} for t in tools]
         text: list[str] = []
         calls: list[ToolCall] = []
         last: dict[str, Any] = {}

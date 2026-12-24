@@ -398,3 +398,15 @@ async def test_the_local_model_is_warmed_up_once_and_does_nothing(store, test_to
     await h.orch.warm_up()
     assert h.provider.calls == 2 and test_tools == [] and h.events == []
     assert store.get_messages(store.current_conversation(), 10) == []
+
+
+def test_a_shorter_schema_keeps_names_choices_and_what_is_required():
+    from jarvis.providers.ollama_native import slim
+
+    given = {"type": "object", "additionalProperties": False, "required": ["title"], "properties": {
+        "title": {"type": "string", "minLength": 1, "description": "its name", "title": "Title"},
+        "id": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": None, "description": "number"},
+        "how": {"enum": ["a", "b"], "type": "string", "default": "a"}}}
+    assert slim(given) == {"type": "object", "required": ["title"], "properties": {
+        "title": {"type": "string", "description": "its name"}, "id": {"type": "integer", "description": "number"},
+        "how": {"enum": ["a", "b"], "type": "string"}}}

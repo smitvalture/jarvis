@@ -344,7 +344,7 @@ def _reload(a: ReloadArgs) -> dict:
         raise ToolError(f"Metro isn't answering on port {a.port}. Start the project first.") from exc
 
 
-@tool("app_reload", "Reload the React Native app that is connected to Metro.", ReloadArgs, Tier.T1,
+@tool("app_reload", "Reload the app on the simulator or phone while Metro is already running. To start Metro use script_run with start.", ReloadArgs, Tier.T1,
       summary=lambda a: "Reload the app")
 async def app_reload(a: ReloadArgs) -> dict:
     return await asyncio.to_thread(_reload, a)

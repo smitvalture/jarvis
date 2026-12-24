@@ -444,10 +444,7 @@ class WeatherArgs(Args):
 
 
 @tool("weather_get",
-      "Detailed weather and air quality: current conditions (feels-like, humidity, dew point, pressure, wind, "
-      "gusts, visibility, UV, cloud), the next hours, a 7-day forecast with sunrise and sunset, air quality on "
-      "the Indian, US and European scales with PM2.5, PM10, NO2, O3, SO2 and CO, official warnings and "
-      "advisories. Uses the user's location when none is given.",
+      "Weather now, the next hours and a 7-day forecast, air quality and official warnings, for any city or where the user is.",
       WeatherArgs, Tier.T0, summary=lambda a: f"Weather for {a.location or 'current location'}")
 async def weather_get(a: WeatherArgs) -> dict:
     report = await fetch_report(a.location, a.units)
