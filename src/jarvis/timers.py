@@ -53,16 +53,19 @@ class TimerManager:
         self._lock = threading.Lock()
         self._running = False
         self._checker: threading.Thread | None = None
+        self._wake_up = threading.Event()
 
     def start(self) -> None:
         if self._running:
             return
         self._running = True
+        self._wake_up.clear()
         self._checker = threading.Thread(target=self._check_reminders, name="jarvis-reminders", daemon=True)
         self._checker.start()
 
     def stop(self) -> None:
         self._running = False
+        self._wake_up.set()
         with self._lock:
             for t in self._timers.values():
                 t.timer.cancel()
@@ -134,8 +137,10 @@ class TimerManager:
                         self._on_fire("reminder", row["message"])
             except Exception:
                 log.debug("reminder check failed", exc_info=True)
-            time.sleep(30)
+            self._wake_up.wait(10)
 
     def close(self) -> None:
         self.stop()
+        if self._checker and self._checker.is_alive() and self._checker is not threading.current_thread():
+            self._checker.join(timeout=5)  # closing the database under a running query crashes the whole program
         self._db.close()

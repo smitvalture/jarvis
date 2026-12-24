@@ -15,7 +15,7 @@ from jarvis import config, fast_path, game_rest, hearing, host, kokoro, speech, 
 from jarvis.errors import ToolError
 from jarvis.gateway import validate_settings_patch
 from jarvis.policy import Tier
-from jarvis.providers import Completion
+from jarvis.providers import Completion, ToolCall
 from jarvis.store import Store
 from jarvis.tools import context, tidy_tools, work_tools
 
@@ -461,3 +461,11 @@ def test_old_messages_leave_in_one_go():
     assert starts == sorted(starts) and set(starts) == {0, 24, 48, 72}  # stays the same for a long time, then moves on
     assert steady.window([message(0, 0), message(1, 1), message(2, 30)])[0]["n"] == 2  # a pause: a new subject
     assert steady.window([message(0, 0), message(1, 0, 23_999), message(2, 0)])[0]["n"] == 2
+
+
+def test_a_local_model_keeps_its_list_of_tools():
+    from jarvis.orchestrator import _widen
+
+    assert _widen(ToolCall("c", "git_action", {}), lean=True) == set()
+    assert "device_list" in _widen(ToolCall("c", "git_action", {}))
+    assert 0 < len(_widen(ToolCall("c", "tool_search", {"query": "flight to goa"}), lean=True)) <= 4

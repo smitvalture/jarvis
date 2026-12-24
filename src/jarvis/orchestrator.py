@@ -341,7 +341,7 @@ class Orchestrator:
             if not completion.tool_calls:
                 break
             for call in completion.tool_calls:
-                offered |= _widen(call)
+                offered |= _widen(call, settings.get("tool_selection") == "lean")
                 tool = tools.REGISTRY.get(call.name)
                 if tool is None:
                     messages.append({"role": "tool", "tool_call_id": call.id, "name": call.name, "is_error": True,
@@ -458,7 +458,7 @@ class Orchestrator:
                 return
 
             for call in completion.tool_calls:
-                offered |= _widen(call)
+                offered |= _widen(call, lean)
                 result = await self._execute(run, call)
                 messages.append(result)
                 await self._db(self.store.add_message, run.conversation_id, result)
@@ -643,8 +643,11 @@ _COMPLEX = re.compile(
     r"review|research|step by step|figure out|investigate|refactor|how (do|can|would|should))\b")
 
 
-def _widen(call: ToolCall) -> set[str]:
+def _widen(call: ToolCall, lean: bool = False) -> set[str]:
     """Tools to add to the offered set after a call: what tool_search found, and the siblings of a tool in use."""
+    if lean:  # every new tool makes a local model read the whole list again, so only what was searched for
+        found = relevance.score(str((call.args or {}).get("query", ""))) if call.name == "tool_search" else []
+        return {t.name for _, t in found[:4]}
     if call.name == "tool_search":
         return relevance.after_search(str((call.args or {}).get("query", "")))
     return relevance.with_family({call.name}) if call.name in tools.REGISTRY else set()

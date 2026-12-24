@@ -45,6 +45,7 @@ class Server:
     def __init__(self) -> None:
         self._process: subprocess.Popen[bytes] | None = None
         self._tried = 0.0
+        self._job: Any = None  # keeps the Windows job open as long as Jarvis lives
 
     def start(self) -> bool:
         if self._process and self._process.poll() is None:
@@ -55,16 +56,38 @@ class Server:
         program = _program()
         if program is None:
             return False
+        argv = [program, "serve"]
+        if host.IS_MAC:  # a shell in between that looks every two seconds whether Jarvis is still there
+            argv = ["/bin/sh", "-c", '"$0" serve & c=$!; trap "kill $c" TERM INT; while kill -0 "$1" 2>/dev/null; do sleep 2; done; '
+                    'kill $c', program, str(os.getpid())]
         env = {**os.environ, "OLLAMA_HOST": "127.0.0.1:11434", "OLLAMA_FLASH_ATTENTION": "1",
                "OLLAMA_NO_CLOUD": "1"}  # Ollama can also send requests to its own servers; this one never does
         try:
-            self._process = subprocess.Popen([program, "serve"], env=env, stdin=subprocess.DEVNULL,
+            self._process = subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL,
                                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **host.child_kwargs())
         except OSError:
             log.warning("Ollama could not be started", exc_info=True)
             return False
+        if host.IS_WINDOWS:
+            self._bind_to_us(self._process.pid)
         log.info("started Ollama")
         return True
+
+    def _bind_to_us(self, pid: int) -> None:
+        """Windows ends everything in this job when Jarvis ends, however it ends."""
+        try:
+            import win32api
+            import win32con
+            import win32job
+
+            self._job = win32job.CreateJobObject(None, "")
+            info = win32job.QueryInformationJobObject(self._job, win32job.JobObjectExtendedLimitInformation)
+            info["BasicLimitInformation"]["LimitFlags"] = win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            win32job.SetInformationJobObject(self._job, win32job.JobObjectExtendedLimitInformation, info)
+            handle = win32api.OpenProcess(win32con.PROCESS_SET_QUOTA | win32con.PROCESS_TERMINATE, False, pid)
+            win32job.AssignProcessToJobObject(self._job, handle)
+        except Exception:  # noqa: BLE001 - then it stays until the computer restarts, which does no harm
+            log.debug("Ollama could not be bound to Jarvis", exc_info=True)
 
     def stop(self) -> None:
         if self._process and self._process.poll() is None:

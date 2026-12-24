@@ -32,6 +32,7 @@ SENTENCES = sys.argv[1:] or [
 def netted(tool):
     async def stop(args):
         raise ToolError("Not in this test.")
+    stop.__module__ = tool.handler.__module__  # tools that belong together are found by this
     return tool if tool.name in SAFE else dataclasses.replace(tool, handler=stop)
 
 
