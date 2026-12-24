@@ -29,6 +29,13 @@ log = logging.getLogger(__name__)
 
 ERROR_HOLD_S = 4.0
 
+_YES = frozenset({"yes", "yes please", "yeah", "yep", "ok", "okay", "sure", "do it", "go ahead", "yes do it", "allow", "yes jarvis"})
+_NO = frozenset({"no", "nope", "no thanks", "dont", "do not", "cancel", "stop", "deny", "never mind", "no jarvis"})
+# Cards whose text has to be read: a spoken yes is not enough
+_CLICK_ONLY = frozenset({"shell_run", "email_send", "whatsapp_send", "whatsapp_send_document", "telegram_send",
+                         "files_move", "files_write", "browser_click", "browser_type", "chrome_click", "chrome_type",
+                         "chrome_run_js", "claude_task", "script_run", "mcp_install", "community_install", "skill_install_github"})
+
 Broadcast = Callable[[dict[str, Any]], Awaitable[None]]
 
 SYSTEM_PROMPT = """You are {name}, a desktop assistant running locally on the user's {os} computer. \
@@ -36,6 +43,10 @@ You act on the machine through tools.
 
 How to work:
 - Do what was asked with the fewest tool calls. Prefer a dedicated tool over shell_run.{os_notes}
+- If the user asks for several things in one sentence, do all of them.
+- Speech recognition writes names its own way. Pass the name of an app, game or project on as you heard it; the tools \
+find the right one. Don't list apps or projects first.
+- Coding work goes to claude_task (Claude Code), which works in the background. Write the task out in full.
 - To operate a desktop app: focus its window, call ui_snapshot to see its controls, then act on a control by \
 its ref with ui_click / ui_type. Take a new snapshot after the screen changes; refs do not survive.
 - To use a website: browser_open, then browser_snapshot, then browser_click / browser_type by ref. This is \
@@ -133,12 +144,29 @@ class Orchestrator:
         return self._task is not None and not self._task.done()
 
     async def submit(self, text: str) -> None:
+        if self.busy and self._spoken_answer(text):
+            return
         if self.busy:
             await self._broadcast(msg("error", message="Still working on the previous request. Cancel it first.",
                                       code="busy"))
             return
         run = Run(uuid.uuid4().hex[:12], await self.conversation_id())
         self._task = asyncio.create_task(self._run_guarded(run, text))
+
+    def _spoken_answer(self, text: str) -> bool:
+        """"Yes" or "no" while a card is waiting. A voice could be anybody's, so yes only counts for the small things:
+        never for tier 3, and never after this run has read outside content (those cards cannot be remembered either)."""
+        word = re.sub(r"[^a-z ]", "", text.lower()).strip()
+        waiting = [p for p in self._pending.values() if not p.future.done()]
+        if len(waiting) != 1:
+            return False
+        if word in _NO:
+            waiting[0].future.set_result(("deny", False))
+            return True
+        if word in _YES and waiting[0].payload["can_remember"] and waiting[0].payload["tool"] not in _CLICK_ONLY:
+            waiting[0].future.set_result(("allow", False))
+            return True
+        return False
 
     async def cancel(self, reason: str = "Cancelled.") -> bool:
         """Kill switch (SEC-8): deny pending approvals, cancel the run and its child processes."""
@@ -206,7 +234,9 @@ class Orchestrator:
         name = "Jarvis"
         try:
             from . import location
-            loc = location.cached_display()  # never waits on the network: a stale place is refreshed in the background
+            # never waits on the network: a stale place is refreshed in the background, but not in local-only mode
+            local = self.store.get_settings().get("privacy_mode") == "local"
+            loc = location.known_display() if local else location.cached_display()
             if loc:
                 ctx += f" User location: {loc}."
         except Exception:
@@ -303,13 +333,17 @@ class Orchestrator:
             tool = tools.REGISTRY.get(fp.tool)
             if tool:
                 try:
-                    args = tool.validate(fp.args)
-                    await self._set_state("acting", fp.spoken)
+                    tool.validate(fp.args)
                     await self._broadcast(msg("assistant.start", run_id=run.id, provider="fast-path",
                                               provider_label="Fast Path", model="local"))
-                    result = await asyncio.wait_for(tool.handler(args), timeout=TOOL_TIMEOUT_S)
-                    reply = fp.spoken
-                    if isinstance(result, dict):
+                    # Through the same policy, approval and history as a call by the model: a quick phrase is not a yes.
+                    outcome = await self._execute(run, ToolCall(f"fp-{uuid.uuid4().hex[:8]}", fp.tool, fp.args))
+                    payload = json.loads(outcome["content"])
+                    if outcome["is_error"] and not run.denied:
+                        raise tools.ToolError(str(payload.get("error", "")))
+                    result = payload.get("result", payload.get("untrusted_content"))
+                    reply = "Okay, I left it as it is." if run.denied else fp.spoken
+                    if isinstance(result, dict) and not run.denied:
                         if result.get("summary") or result.get("spoken"):
                             reply = str(result.get("summary") or result.get("spoken"))
                         elif "stdout" in result:

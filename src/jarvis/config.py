@@ -15,7 +15,10 @@ UI_DIST = ROOT / "ui" / "dist"
 DB_PATH = DATA_DIR / "jarvis.db"
 LOG_PATH = DATA_DIR / "jarvis.log"
 
-HOST = "0.0.0.0"  # all interfaces so the mobile app can connect; auth is token-based (SEC-2)
+# Only this computer can connect. JARVIS_LAN=1 opens the door to the network for the Android app; then /api/pair
+# hands the token to any device that asks, so it is off unless the owner turns it on.
+LAN = os.environ.get("JARVIS_LAN") == "1"
+HOST = "0.0.0.0" if LAN else "127.0.0.1"
 PORT = int(os.environ.get("JARVIS_PORT", "47821"))
 DEV = os.environ.get("JARVIS_DEV") == "1"
 DEV_ORIGINS = ("http://127.0.0.1:5173", "http://localhost:5173")
@@ -80,14 +83,14 @@ PrivacyMode = Literal["local", "hybrid", "cloud"]
 DEFAULT_SETTINGS: dict[str, Any] = {
     "onboarding_complete": False,
     "assistant_name": "J.A.R.V.I.S",
-    "privacy_mode": "hybrid",
+    "privacy_mode": "local",  # nothing goes to a cloud model unless the owner chooses that in Settings
     "routing": {
         # auto: first ready provider in `order` · manual: one provider · best: the best model for each kind of
         # request across every ready provider
         "mode": "auto",
         "focus": "balanced",  # balanced | fastest | smartest | latest: what "best" leans towards
         "pins": {},  # use case (or "*" for all) -> {"provider", "model"}: a model the user asked for by name
-        "order": ["anthropic", "openai", "gemini", "nvidia", "openrouter", "groq", "lmstudio", "ollama"],
+        "order": ["ollama", "lmstudio", "anthropic", "openai", "gemini", "nvidia", "openrouter", "groq"],
         "manual_provider": None,
     },
     "models": {},  # provider id -> chosen model id
@@ -107,13 +110,16 @@ DEFAULT_SETTINGS: dict[str, Any] = {
                    "wake_when_closed": True},
     "max_steps": 25,
     # auto: offer the model only the tools a request is likely to need (much faster). all: offer every tool.
-    "tool_selection": "auto",
+    # lean: a short list, best for models on this computer (our default)
+    "tool_selection": "lean",
     # The Desk: add to-dos by itself for what the weather and urgent messages call for (each is labelled with its source).
     "desk": {"auto_todos": True},
     # A paired phone on the home network (off unless the user turns it on; plain HTTP, see phone.py).
     "phone": {"lan_enabled": False, "port": 47822},
     # Where the user is, when IP geolocation gets it wrong: {"city", "region", "country", "lat", "lon"}. {} = detect.
     "location": {},
+    "work": {"roots": []},  # folders with the owner's projects; [] = ~/Developer and the like
+    "game_rest": {"enabled": True, "games": []},  # step aside while a game runs; more names such as "mygame.exe"
     "autonomy": "guarded",  # guarded | trusted (see policy.decide)
     "email": {"address": "", "imap_host": "", "imap_port": 993, "smtp_host": "", "smtp_port": 465},
     "response_style": {"name": "default", "instruction": ""},

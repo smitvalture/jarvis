@@ -14,6 +14,7 @@ from ..config import ProviderSpec, all_specs
 from . import selector
 from .anthropic_native import AnthropicProvider
 from .base import Completion, Message, Provider, ProviderError, StreamEvent, TextDelta, ToolSchema
+from .ollama_native import OllamaProvider
 from .openai_compat import OpenAICompatProvider
 
 log = logging.getLogger(__name__)
@@ -67,6 +68,8 @@ BenchStore = Callable[[dict[str, Any] | None], dict[str, Any]]  # call with a pa
 
 
 def _default_factory(spec: ProviderSpec, key: str | None) -> Provider:
+    if spec.id == "ollama":
+        return OllamaProvider(spec, key)
     return AnthropicProvider(spec, key) if spec.kind == "anthropic" else OpenAICompatProvider(spec, key)
 
 

@@ -56,3 +56,7 @@ desktop.ini
 stitch_assets/
 stitch_*.zip
 scripts/
+
+# Our own tools folder: uv and Python
+.tools/
+.superpowers/

@@ -74,7 +74,7 @@ class MediaArgs(Args):
     action: str = Field(..., pattern="^(play_pause|next|previous|stop)$")
 
 
-@tool("media_control", "Send a media key: play_pause, next, previous or stop.", MediaArgs, Tier.T1,
+@tool("media_control", "Control the music or video that is playing: play_pause, next (skip this song), previous or stop.", MediaArgs, Tier.T1,
       summary=lambda a: f"Media: {a.action.replace('_', ' ')}")
 async def media_control(a: MediaArgs) -> dict:
     if host.IS_MAC:

@@ -233,7 +233,7 @@ def _close(a: WindowArgs) -> dict:
     return {"close_requested": w["title"]}
 
 
-@tool("window_close", "Ask a window to close. The app may prompt to save; unsaved work can be lost.", WindowArgs,
+@tool("window_close", "Close an app or window by name (title_contains). The app may ask to save; unsaved work can be lost.", WindowArgs,
       Tier.T2, summary=lambda a: f"Close window {_window_label(a)}")
 async def window_close(a: WindowArgs) -> dict:
     return await asyncio.to_thread(_close, a)

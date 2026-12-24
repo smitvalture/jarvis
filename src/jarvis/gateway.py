@@ -21,8 +21,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
 from . import (
-    __version__, ack, host, mcp_oauth, protocol, secrets, selfheal, speech, telemetry, tray, voice_training,
-    workflows,
+    __version__, ack, game_rest, host, mcp_oauth, protocol, secrets, selfheal, speech, telemetry, tray, voice_training,
+    work, workflows,
 )
 from . import wake as wake_mod
 from .agents import AgentManager, PlanManager
@@ -36,6 +36,7 @@ from .config import (
     DEV,
     DEV_ORIGINS,
     HOST,
+    LAN,
     NAME_RE,
     PORT,
     PROTOCOL_VERSION,
@@ -55,7 +56,7 @@ from .mcp_client import McpManager
 from .orchestrator import Orchestrator
 from .policy import normalise_web_url
 from .protocol import msg
-from .providers import Router, selector
+from .providers import Router, ollama_native, selector
 from .providers.base import Completion
 from .store import Store, now_iso
 from . import channels, desk, health, location, maps
@@ -71,7 +72,7 @@ from .wake import WakeListener
 log = logging.getLogger(__name__)
 
 HOTKEYS = host.HOTKEYS
-_SETTINGS_KEYS = {"onboarding_complete", "assistant_name", "privacy_mode", "routing", "models", "voice",
+_SETTINGS_KEYS = {"work", "game_rest", "onboarding_complete", "assistant_name", "privacy_mode", "routing", "models", "voice",
                   "max_steps", "autonomy", "email", "mcp_servers", "custom_providers", "integrations",
                   "theme", "persona", "response_style", "background", "tool_selection", "location", "desk", "phone"}
 
@@ -287,9 +288,20 @@ def validate_settings_patch(patch: dict[str, Any]) -> dict[str, Any]:
             if not isinstance(value, dict) or not set(value) <= {"auto_todos"} or not all(
                     isinstance(v, bool) for v in value.values()):
                 raise ValueError("desk settings must be true or false")
+        elif key == "work":
+            roots = value.get("roots") if isinstance(value, dict) else None
+            if not isinstance(value, dict) or set(value) != {"roots"} or not isinstance(roots, list) or len(roots) > 10 \
+                    or not all(isinstance(r, str) and 0 < len(r) <= 400 for r in roots):
+                raise ValueError("work.roots must be up to 10 folders")
+        elif key == "game_rest":
+            games = value.get("games", []) if isinstance(value, dict) else None
+            if not isinstance(value, dict) or not set(value) <= {"enabled", "games"} \
+                    or not isinstance(value.get("enabled", True), bool) or not isinstance(games, list) or len(games) > 60 \
+                    or not all(isinstance(g, str) and re.fullmatch(r"[\w .()'-]{1,80}\.exe", g) for g in games):
+                raise ValueError("game_rest needs enabled (true or false) and games, a list of .exe names")
         elif key == "tool_selection":
-            if value not in ("auto", "all"):
-                raise ValueError("tool_selection must be auto or all")
+            if value not in ("lean", "auto", "all"):
+                raise ValueError("tool_selection must be lean, auto or all")
         elif key == "location":
             if not isinstance(value, dict) or not set(value) <= {"city", "region", "country", "lat", "lon", "timezone"}:
                 raise ValueError("location must be a place with city, lat and lon (or empty to detect it)")
@@ -366,6 +378,7 @@ class Hub:
 
         self.ha = None
         self.telegram = None
+        self.game: str | None = None  # the game that is running, while Jarvis rests
 
         self.mcp = McpManager()
         self.mcp.on_change = self.broadcast_integrations
@@ -398,7 +411,9 @@ class Hub:
     async def start(self) -> None:
         self.loop = asyncio.get_running_loop()
         self._tasks = [asyncio.create_task(self._telemetry_loop()), asyncio.create_task(self._probe_loop()),
-                       asyncio.create_task(self._heal_loop()), asyncio.create_task(self._desk_loop())]
+                       asyncio.create_task(self._heal_loop()), asyncio.create_task(self._desk_loop()),
+                       asyncio.create_task(self._game_loop())]
+        work.JOBS.on_end = self._job_ended
         logging.getLogger().addHandler(self._fault_handler)
         settings = await asyncio.to_thread(self.store.get_settings)
         await self.mcp.sync(settings.get("mcp_servers") or {})
@@ -408,7 +423,8 @@ class Hub:
             await self.phone.apply(settings)
         except Exception:
             log.exception("the phone server could not be started")
-        location.cached()  # start finding the place now, so the first request does not wait for it
+        if settings.get("privacy_mode") != "local":  # otherwise only when the weather or the traffic is asked for
+            location.cached()  # start finding the place now, so the first request does not wait for it
         voice_memo_tools.recorder.on_limit = lambda: self.call_soon(self._memo_limit)
 
         self.clipboard.start()
@@ -544,6 +560,8 @@ class Hub:
         self.bg_engine.close()
         self.scheduler.close()
         await asyncio.to_thread(self.wake.stop)
+        await asyncio.to_thread(ollama_native.SERVER.stop)  # only if Jarvis started it
+        await asyncio.to_thread(work.JOBS.stop_all)  # dev servers must not stay behind without anybody knowing
         try:
             await self.phone.stop()
         except Exception:
@@ -593,13 +611,48 @@ class Hub:
         await asyncio.to_thread(telemetry.sample)  # prime CPU and network deltas
         while True:
             await asyncio.sleep(1.0)
-            if self.clients:
+            if self.clients and not self.game:
                 try:
                     sample = await asyncio.to_thread(telemetry.sample)
                     sample["wake"] = self.wake.live()
                     await self.broadcast(msg("telemetry", **sample))
                 except Exception:
                     log.exception("telemetry sample failed")
+
+    async def _game_loop(self) -> None:
+        """While a game runs, let go of the microphone and the graphics memory, and come back by itself."""
+        while host.IS_WINDOWS:
+            settings = await asyncio.to_thread(self.store.get_settings)
+            rest = settings.get("game_rest") or {}
+            game = await asyncio.to_thread(game_rest.running_game, rest.get("games")) if rest.get("enabled", True) else None
+            if game != self.game:
+                await self.set_game(game, settings)
+            await asyncio.sleep(game_rest.PLAYING_EVERY_S if self.game else game_rest.IDLE_EVERY_S)
+
+    async def set_game(self, game: str | None, settings: dict[str, Any]) -> None:
+        self.game = game
+        if game:
+            log.info("%s is running: resting", game)
+            await asyncio.to_thread(self.wake.stop)
+            await asyncio.to_thread(game_rest.free_models)
+            if self.window_control:
+                self.window_control("minimize")
+            await self.broadcast(msg("notice", level="info", message=f"Resting while {game} runs."))
+        else:
+            log.info("the game is over: back")
+            self._apply_wake(settings)
+            await self.broadcast(msg("notice", level="info", message="The game is over. I'm back."))
+
+    def _job_ended(self, job: work.Job) -> None:
+        """A script or a Claude Code task finished. Runs on the job's own thread."""
+        if job.state == "stopped" or job.kind == "emulator":
+            return
+        text = f"{job.title} is done." if job.state == "done" else f"{job.title} failed."
+        level = "info" if job.state == "done" else "warn"
+        self.call_soon(lambda: self.broadcast(msg("notice", level=level, message=f"{text} (job {job.id})")))
+        voice = (self._voice_settings or {}).get("voice") or {}
+        if not self.game and (voice.get("wake_word") or voice.get("speak")):
+            self._say(text)  # only this line: what the job printed is never read out by itself
 
     async def _probe_loop(self) -> None:
         while True:
@@ -747,6 +800,8 @@ class Hub:
         minute = 0
         while True:
             await asyncio.sleep(60.0)
+            if self.game:
+                continue
             minute += 1
             try:
                 changed = False
@@ -865,6 +920,9 @@ class Hub:
         return "Wake word starting", True
 
     def _apply_wake(self, settings: dict[str, Any]) -> None:
+        if self.game:  # settings changed during a game: they count when it is over
+            self._voice_settings = settings
+            return
         voice = settings.get("voice") or {}
         aliases = list(voice.get("wake_aliases") or [])
         custom_name = settings.get("assistant_name") or ""
@@ -1300,7 +1358,7 @@ def create_app(hub: Hub, port: int = PORT) -> FastAPI:
     async def pair(request: Request) -> JSONResponse:
         """Return the WebSocket token for mobile pairing."""
         host = request.headers.get("host", "")
-        if host not in allowed_hosts(port):
+        if not LAN or host not in allowed_hosts(port):  # any program here could ask for it, so it is off by default
             return JSONResponse({"error": "forbidden"}, status_code=403)
         req_host = host.rsplit(":", 1)[0]
         return JSONResponse({"token": hub.token, "version": __version__, "ws": f"ws://{req_host}:{port}/ws"})

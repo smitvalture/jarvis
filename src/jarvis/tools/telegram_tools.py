@@ -15,7 +15,7 @@ class TelegramSendArgs(Args):
 
 
 @tool("telegram_send", "Send a message to the user via Telegram.",
-      TelegramSendArgs, Tier.T1, sensitive=True, summary=lambda a: f"Telegram: {a.text[:40]}")
+      TelegramSendArgs, Tier.T2, sensitive=True, summary=lambda a: f"Telegram: {a.text[:40]}")
 async def telegram_send(a: TelegramSendArgs) -> dict:
     from . import context
     hub = context._hub  # type: ignore[attr-defined]

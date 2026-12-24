@@ -94,7 +94,7 @@ class ProjectLaunchArgs(Args):
 
 
 @tool("project_launch", "Launch a project (auto-detects package.json, Cargo.toml, etc).",
-      ProjectLaunchArgs, Tier.T1, summary=lambda a: f"Launch: {a.path[:40]}")
+      ProjectLaunchArgs, Tier.T2, sensitive=True, summary=lambda a: f"Launch: {a.path[:40]}")
 async def project_launch(a: ProjectLaunchArgs) -> dict:
     import re as _re
     p = Path(a.path).resolve()

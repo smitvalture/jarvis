@@ -65,18 +65,21 @@ _p(r"^(?:check for|find|look for|get) (?:new|the latest|newer) models[.!?]?$|^re
    "model_refresh", {}, "Checking providers for new models.")
 
 # Time
-_p(r"^what(?:'s| is) the time\??$", "shell_run", {"command": "Get-Date -Format 'hh:mm:ss tt'"}, "Checking the time.")
-_p(r"^what time is it\??$", "shell_run", {"command": "Get-Date -Format 'hh:mm:ss tt'"}, "Checking the time.")
+_p(r"^what(?:'s| is) the time\??$", "time_now", {}, "Checking the time.")
+_p(r"^what time is it\??$", "time_now", {}, "Checking the time.")
 
 # System
-_p(r"^(?:lock|lock\s+(?:the\s+)?(?:pc|computer|screen))$", "system_lock", {}, "Locking the screen.")
-_p(r"^(?:sleep|go\s+to\s+sleep|sleep\s+(?:the\s+)?(?:pc|computer))$", "system_sleep", {},
+_p(r"^(?:lock|lock\s+(?:the\s+)?(?:pc|computer|screen))$", "power_lock", {}, "Locking the screen.")
+_p(r"^(?:sleep|go\s+to\s+sleep|sleep\s+(?:the\s+)?(?:pc|computer))$", "power_action", {"action": "sleep"},
    "Putting the computer to sleep.")
 
 # Apps
-_p(r"^open\s+(.+)$", "app_launch", None, "Opening {0}.")
-_p(r"^(?:launch|start|run)\s+(.+)$", "app_launch", None, "Launching {0}.")
-_p(r"^close\s+(.+)$", "window_close", None, "Closing {0}.")
+# Only a plain name. "open beedee in cursor" or "close the app that eats my memory" is for the model to understand,
+# and so is "start …": that can be a game, a script or a simulator.
+_NAME = (r"((?!(?:the|my|a|an|this|that|it|all|everything)\b)[\w.+-]+"
+         r"(?:\s+(?!(?:in|on|and|then|for|with|to|at|from|project|repo|file|folder|page|site|website|app|please)\b)[\w.+-]+)?)[.!]?")
+_p(rf"^open\s+{_NAME}$", "apps_open", None, "Opening {0}.")
+_p(rf"^close\s+{_NAME}$", "window_close", None, "Closing {0}.")
 
 # Screenshot
 _p(r"^(?:take\s+a\s+)?screenshot$", "screen_capture", {}, "Taking a screenshot.")
@@ -86,7 +89,7 @@ _p(r"^(?:what(?:'s| is) (?:in|on) (?:my )?clipboard|show clipboard|paste)$",
    "clipboard_read", {}, "Reading clipboard.")
 
 # Timers
-_p(r"^(?:set\s+(?:a\s+)?)?timer\s+(?:for\s+)?(.+)$", "timer_set", None, "Setting timer for {0}.")
+_p(r"^(?:set\s+(?:a\s+)?)?timer\s+(?:for\s+)?(\d+\s*(?:s|m|h|sec|min|hour|second|minute)[a-z]*)[.!]?$", "timer_set", None, "Setting timer for {0}.")
 _p(r"^(?:start\s+)?stopwatch$", "stopwatch", {"action": "start"}, "Stopwatch started.")
 _p(r"^stop\s+stopwatch$", "stopwatch", {"action": "stop"}, "Stopwatch stopped.")
 _p(r"^lap$", "stopwatch", {"action": "lap"}, "Lap recorded.")
@@ -117,11 +120,9 @@ def _build_args(pattern_args: dict[str, Any] | None, tool: str, groups: tuple[st
     if tool == "weather_get" and groups and groups[0]:
         return {"location": groups[0].strip()}
 
-    if tool in ("app_launch", "window_close") and groups and groups[0]:
-        name = groups[0].strip()
-        if tool == "app_launch":
-            return {"name": name}
-        return {"title": name}
+    if tool in ("apps_open", "window_close") and groups and groups[0]:
+        name = groups[0].strip().rstrip(".!?")
+        return {"name": name} if tool == "apps_open" else {"title_contains": name}
 
     if tool == "timer_set" and groups and groups[0]:
         return {"duration": groups[0].strip(), "label": "Timer"}

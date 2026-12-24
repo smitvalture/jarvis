@@ -54,8 +54,8 @@ def test_tool_search_finds_tools_and_widens_the_offer():
 
 def test_schemas_are_cached_and_stable():
     first = tools.schemas(["weather_get", "shell_run"])
-    assert [s["name"] for s in first] == ["shell_run", "weather_get"]
-    assert tools.schemas(["weather_get"])[0] is first[1]
+    assert [s["name"] for s in first] == ["weather_get", "shell_run"]  # everyday tools first
+    assert tools.schemas(["weather_get"])[0] is first[0]
 
 
 # -- weather --------------------------------------------------------------------------------------------
@@ -454,7 +454,7 @@ def test_show_me_requests_skip_the_model():
     assert fast_path.match("show me my health data").args == {"card": "health"}
     assert fast_path.match("Show my to-do list").args == {"card": "todo"}
     assert fast_path.match("show me the calendar").args == {"card": "agenda"}
-    assert fast_path.match("open chrome").tool == "app_launch"
+    assert fast_path.match("open chrome").tool == "apps_open"
 
 
 # -- requests from outside the HUD (Telegram, a paired phone) -----------------------------------------------

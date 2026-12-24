@@ -14,7 +14,7 @@ from typing import Any
 from pydantic import Field
 
 from ..policy import Tier
-from .registry import REGISTRY, Args, Tool, tool
+from .registry import ALWAYS_FIRST, REGISTRY, Args, Tool, tool
 
 SMALL_REGISTRY = 60  # at or below this many tools, selection is not worth the risk of leaving one out
 MAX_OFFERED = 70
@@ -29,7 +29,25 @@ CORE: frozenset[str] = frozenset({
     "browser_open", "browser_snapshot", "browser_read", "browser_click", "browser_type",
     "weather_get", "timer_set", "reminder_set", "memory_remember", "memory_recall", "note_add",
     "model_switch", "model_current",
+    "project_open", "project_status", "script_run", "claude_task", "job_list",
 })
+
+# For models on this computer: always the same short list. They choose better from it, and as long as it stays the same
+# they don't have to read it again, which is most of the wait. Anything else is added only when the words clearly ask
+# for it, or found with tool_search.
+LEAN_CORE: frozenset[str] = frozenset({
+    "tool_search", "system_status", "apps_open", "window_close", "web_open", "files_search", "files_open",
+    "volume_set", "media_control", "timer_set", "reminder_set", "memory_remember", "memory_recall", "weather_get",
+    "game_start", "project_open", "project_status", "script_run", "claude_task", "git_action", "job_list",
+    "job_output", "job_stop", "project_list", "package_add", "app_reload", "device_start", "ping_check",
+    "files_sort", "files_rename_many", "files_undo_moves", "music_play", "youtube_play", "todo_add", "power_action",
+    "brightness_set", "window_focus", "time_now",
+})
+LEAN_EXTRAS = 5
+LEAN_CLEAR = 6.0  # two words of the request are in the tool's name
+ALWAYS_FIRST.update(LEAN_CORE)
+# Older doubles that want a path instead of a project's name; project_status, git_action and script_run do it better
+LEAN_HIDDEN = frozenset({"git_status", "project_launch", "quick_volume_set", "security_lock", "error_explain"})
 
 _STOP = frozenset("""a an the to of in on at for from with by and or is are was be it this that these those my me
 i you your we our can could would should will please do does did have has had what which who how when where
@@ -58,7 +76,13 @@ _SYNONYMS: dict[str, tuple[str, ...]] = {
     "screen": ("screen", "screenshot"), "summarise": ("research", "digest"), "summarize": ("research", "digest"),
     "miss": ("inbox", "briefing"), "unread": ("inbox", "email"), "brief": ("briefing",), "day": ("briefing", "todo"),
     "llm": ("model",), "faster": ("model", "switch"), "smarter": ("model", "switch"), "opus": ("model",),
-    "claude": ("model",), "gpt": ("model",), "gemini": ("model",), "llama": ("model",), "groq": ("model",),
+    "claude": ("model", "claude", "project"), "cursor": ("project", "open"), "code": ("project", "claude"),
+    "play": ("game", "music"), "valo": ("game",), "valorant": ("game",), "ping": ("ping",), "latency": ("ping",), "lag": ("ping",),
+    "hot": ("system", "status", "temperature"), "battery": ("system", "status"),
+    "metro": ("script", "app", "reload"), "simulator": ("device",), "emulator": ("device",), "iphone": ("device",),
+    "android": ("device", "script"), "ios": ("device", "script"), "deploy": ("script",), "lint": ("script",),
+    "server": ("script", "job"), "bug": ("claude",), "push": ("git",), "pull": ("git",), "tidy": ("sort", "files"),
+    "sort": ("sort", "files"), "rename": ("rename", "files"), "downloads": ("sort", "files"), "npm": ("package", "script"), "gpt": ("model",), "gemini": ("model",), "llama": ("model",), "groq": ("model",),
     "home": ("ha",), "post": ("buffer",), "tweet": ("buffer",), "skill": ("skill", "community"),
     "undo": ("undo",), "schedule": ("schedule", "routine"), "every": ("schedule", "routine"),
     "daily": ("routine", "schedule", "note"), "health": ("fitness",), "water": ("fitness",), "steps": ("fitness",),
@@ -141,7 +165,12 @@ def select(text: str, messages: list[dict[str, Any]] | None = None, mode: str = 
         return set(REGISTRY)
     # Earlier user turns matter too: "do the same for tomorrow" names nothing by itself.
     recent_user = [str(m.get("content") or "") for m in (messages or [])[-8:] if m.get("role") == "user"][-3:]
-    matched = [t.name for _, t in score(" ".join([*recent_user, text]))[:TOP_MATCHES]]
+    ranked = score(" ".join([*recent_user, text]))
+    matched = [t.name for _, t in ranked[:TOP_MATCHES]]
+    if mode == "lean":
+        used = {n for n in _used_in((messages or [])[-6:]) if n in REGISTRY}
+        clear = [t.name for value, t in score(text) if value >= LEAN_CLEAR and t.name not in LEAN_CORE | LEAN_HIDDEN]
+        return {n for n in LEAN_CORE if n in REGISTRY} | used | set(clear[:LEAN_EXTRAS])
     chosen = {n for n in CORE if n in REGISTRY}
     for group in (with_family(_used_in(messages or [])), with_family(set(matched))):
         for name in sorted(group):

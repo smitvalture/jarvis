@@ -20,7 +20,7 @@ from . import (  # noqa: F401
     whatsapp_tools, invoice_tools, runbook_tools, knowledge_tools, health_tools,
     briefing_tools, inbox_tools, situation_tools, dashboard_tools,
     voice_memo_tools, digital_human_tools, relevance, todo_tools, model_tools, calendar_tools,
-    traffic_tools,
+    traffic_tools, work_tools, tidy_tools, laptop_tools,
 )
 from .registry import REGISTRY, Tool, ToolError, schemas
 

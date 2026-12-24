@@ -48,7 +48,7 @@ class WhatsAppSendArgs(Args):
 
 
 @tool("whatsapp_send", "Send a WhatsApp message to a phone number.",
-      WhatsAppSendArgs, Tier.T1, sensitive=True,
+      WhatsAppSendArgs, Tier.T2, sensitive=True,
       summary=lambda a: f"WhatsApp → {a.to}: {a.text[:40]}")
 async def whatsapp_send(a: WhatsAppSendArgs) -> dict:
     wa = _get_wa_config()
@@ -82,7 +82,7 @@ class WhatsAppDocArgs(Args):
 
 
 @tool("whatsapp_send_document", "Send a document (PDF, invoice, etc.) via WhatsApp.",
-      WhatsAppDocArgs, Tier.T1, sensitive=True,
+      WhatsAppDocArgs, Tier.T2, sensitive=True,
       summary=lambda a: f"WhatsApp doc → {a.to}: {a.filename}")
 async def whatsapp_send_document(a: WhatsAppDocArgs) -> dict:
     wa = _get_wa_config()
@@ -136,7 +136,7 @@ class AutoReplySetArgs(Args):
 
 
 @tool("whatsapp_autoreply_set", "Configure WhatsApp auto-reply: schedule, default message, and VIP whitelist.",
-      AutoReplySetArgs, Tier.T1, sensitive=True,
+      AutoReplySetArgs, Tier.T2, sensitive=True,
       summary=lambda a: f"Auto-reply {'on' if a.enabled else 'off'}")
 async def whatsapp_autoreply_set(a: AutoReplySetArgs) -> dict:
     cfg = _load_autoreply()
@@ -155,7 +155,7 @@ class AutoReplyRuleArgs(Args):
 
 
 @tool("whatsapp_autoreply_rule", "Add a context-aware auto-reply rule that triggers on specific keywords.",
-      AutoReplyRuleArgs, Tier.T1,
+      AutoReplyRuleArgs, Tier.T2, sensitive=True,
       summary=lambda a: f"Auto-reply rule: '{a.keyword}'")
 async def whatsapp_autoreply_rule(a: AutoReplyRuleArgs) -> dict:
     cfg = _load_autoreply()

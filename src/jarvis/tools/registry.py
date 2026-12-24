@@ -93,7 +93,12 @@ def schema_of(t: Tool) -> dict[str, Any]:
     return built
 
 
+# Tools that are offered with nearly every request stand first, always in the same order: a model on this computer
+# then remembers having read them and starts to answer much sooner.
+ALWAYS_FIRST: set[str] = set()
+
+
 def schemas(names: Any = None) -> list[dict[str, Any]]:
     """Schemas in a stable order. `names` limits them to those tools; None means every tool."""
     chosen = REGISTRY.values() if names is None else [REGISTRY[n] for n in names if n in REGISTRY]
-    return [schema_of(t) for t in sorted(chosen, key=lambda t: t.name)]
+    return [schema_of(t) for t in sorted(chosen, key=lambda t: (t.name not in ALWAYS_FIRST, t.name))]

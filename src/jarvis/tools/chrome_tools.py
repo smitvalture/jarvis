@@ -120,7 +120,7 @@ class ChromeClickArgs(Args):
 
 
 @tool("chrome_click", "Click an element in Chrome by CSS selector.",
-      ChromeClickArgs, Tier.T1, summary=lambda a: f"Click: {a.selector[:40]}")
+      ChromeClickArgs, Tier.T2, summary=lambda a: f"Click: {a.selector[:40]}")
 async def chrome_click(a: ChromeClickArgs) -> dict:
     safe_sel = a.selector.replace("\\", "\\\\").replace("'", "\\'")
     result = await _cdp("Runtime.evaluate", {
@@ -139,7 +139,7 @@ class ChromeTypeArgs(Args):
 
 
 @tool("chrome_type", "Type text into a form field in Chrome.",
-      ChromeTypeArgs, Tier.T1, summary=lambda a: f"Type into: {a.selector[:30]}")
+      ChromeTypeArgs, Tier.T2, summary=lambda a: f"Type into: {a.selector[:30]}")
 async def chrome_type(a: ChromeTypeArgs) -> dict:
     safe_sel = a.selector.replace("\\", "\\\\").replace("'", "\\'")
     safe_text = a.text.replace("\\", "\\\\").replace("'", "\\'")
