@@ -14,12 +14,13 @@ from typing import Any
 
 import uvicorn
 
-from . import __version__, sentinel, tray
+from . import __version__, sentinel, tray, work
 from .config import DB_PATH, HOST, LOG_PATH, PORT, ensure_dirs
 from .gateway import Hub, create_app
 from .hotkeys import HotkeyThread
 from .store import Store
 from .protocol import msg
+from .providers import ollama_native
 from .secrets import redact
 
 
@@ -218,6 +219,9 @@ def main() -> None:
         hotkeys.stop()
         server.should_exit = True
         server_thread.join(timeout=8)
+        # The core does this too, but an open window can keep it from finishing in time
+        ollama_native.SERVER.stop()
+        work.JOBS.stop_all()
         if listen_after:
             try:  # Jarvis is quitting for real: a small listener stays so its name still brings it back
                 sentinel.spawn_sentinel()
