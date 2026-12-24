@@ -330,6 +330,12 @@ def test_typical_mishearings_are_put_right_and_nothing_else(heard, meant):
     assert hearing.put_right(heard) == meant
 
 
+def test_spelled_project_names_are_written_out():
+    names = ["BeeDee", "beedee-webapp", "declutter"]
+    assert hearing.put_right("what did I change in BD", names) == "what did I change in BeeDee"
+    assert hearing.put_right("open the PDF and the USB folder", names) == "open the PDF and the USB folder"
+
+
 # -- voice ------------------------------------------------------------------------------------------------------------
 
 def test_the_voice_gets_words_instead_of_signs():

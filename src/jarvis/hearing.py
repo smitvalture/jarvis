@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 
+from .work import spelled
+
 _FIXES: tuple[tuple[re.Pattern[str], str], ...] = tuple((re.compile(p, re.IGNORECASE), r) for p, r in (
     (r"^((?:please |can you |could you )?(?:open|show)\b.{2,60}?),? (?:and|an|on|with) (?:the )?cursor\b", r"\1 in Cursor"),
     (r"\b(?:cloud|clod|clawed|claud|clot|klaud) code\b", "Claude Code"),
@@ -17,7 +19,10 @@ _FIXES: tuple[tuple[re.Pattern[str], str], ...] = tuple((re.compile(p, re.IGNORE
 ))
 
 
-def put_right(text: str) -> str:
+def put_right(text: str, projects: list[str] | None = None) -> str:
     for pattern, right in _FIXES:
         text = pattern.sub(right, text)
+    if projects:  # "BD" is how Whisper writes a project called BeeDee
+        plain = {re.sub(r"[^a-z0-9]", "", p.lower()): p for p in projects}
+        text = re.sub(r"\b[A-Z]{2,4}\b", lambda m: plain.get(spelled(m[0]), m[0]), text)
     return text

@@ -105,7 +105,7 @@ export function Core({ listening, compact }: { listening: boolean; compact: bool
   const conn = useHud((s) => s.conn);
   const detail = useHud((s) => s.agentDetail);
   const hearing = useHud((s) => s.voice.active);
-  const visual: Visual = conn !== 'online' ? 'offline' : hearing ? 'listening' : agent === 'idle' && listening ? 'listening' : agent;
+  const visual: Visual = conn !== 'online' ? 'offline' : hearing ? 'listening' : agent; // only when the microphone is really used
   const live = useRef({
     visual, cpu: 0, ram: 0, gpu: 0, net: 0, hasGpu: false, pulse: 0, pulseAt: 0, hearing: false, voice: 0,
     mood: 'neutral', intensity: 1, pose: 'idle', human: false, morphMs: 1500, count: POINTS, speed: 1,
@@ -443,7 +443,7 @@ export function Core({ listening, compact }: { listening: boolean; compact: bool
     <div className={`core core--${visual}${compact && !hearing ? ' core--compact' : ''}${hearing ? ' core--hearing' : ''}`}>
       <canvas ref={canvasRef} className="core__canvas" aria-hidden="true" />
       <div className="core__readout" role="status" aria-live="polite">
-        <span className="core__label">{LABEL[visual]}</span>
+        <span className="core__label">{visual === 'idle' && listening ? 'READY' : LABEL[visual]}</span>
         {(visual === 'acting' || visual === 'awaiting_approval') && detail && <span className="core__detail">{detail}</span>}
       </div>
     </div>

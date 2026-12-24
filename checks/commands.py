@@ -88,7 +88,7 @@ async def main() -> None:
     half = len(CASES) // 2
     cases = {"first": CASES[:half], "second": CASES[half:]}.get(part, CASES)
     for text, want, inside in cases:
-        text = hearing.put_right(text)
+        text = hearing.put_right(text, ["BeeDee", "beedee-webapp"])
         quick = fast_path.match(text)
         if quick:
             called, seconds, said = [(quick.tool, quick.args)], 0.0, quick.spoken

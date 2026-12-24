@@ -125,11 +125,29 @@ def _likeness(said: str, name: str) -> float:
     return SequenceMatcher(None, a, b).ratio()
 
 
+_names: tuple[float, list[str]] = (0.0, [])
+NAMES_LAST_S = 600.0
+
+
+def known_names() -> list[str]:
+    """The names of the owner's projects. Looked up at most every ten minutes, so it costs nothing to ask."""
+    global _names
+    from .tools import context
+
+    if not _names[0] or time.monotonic() - _names[0] > NAMES_LAST_S:
+        roots = [str(r) for r in (context.settings().get("work") or {}).get("roots") or []]
+        try:
+            _names = (time.monotonic(), [p.name for p in find_projects(roots or None)])
+        except OSError:
+            _names = (time.monotonic(), _names[1])
+    return _names[1]
+
+
 _LETTERS = {"a": "ay", "b": "bee", "c": "see", "d": "dee", "e": "ee", "g": "gee", "j": "jay", "k": "kay", "p": "pee", "q": "cue",
             "r": "are", "t": "tee", "u": "you", "v": "vee", "y": "why"}
 
 
-def _spelled(said: str) -> str:
+def spelled(said: str) -> str:
     """Whisper writes "BeeDee" as "BD": short names in capitals, letter by letter the way they sound."""
     return re.sub(r"\b[A-Z]{2,4}\b", lambda m: "".join(_LETTERS.get(c.lower(), c.lower()) for c in m[0]), said)
 
@@ -138,7 +156,7 @@ def pick_project(said: str, projects: list[Project]) -> Project:
     """The project that was meant. Speech recognition spells names its own way, so close is good enough, unless two
     are equally close: then it asks instead of guessing."""
     said = re.sub(r"(?i)\b(the|my|project|repo|repository|app)\b", " ", said).strip() or said
-    ways = {said, _spelled(said)}
+    ways = {said, spelled(said)}
     ranked = sorted(((max(_likeness(w, n) for w in ways for n in (p.name, p.path.name)), p) for p in projects),
                     key=lambda pair: -pair[0])
     if not ranked or ranked[0][0] < 0.62:

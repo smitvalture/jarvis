@@ -16,7 +16,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from . import hearing, host, secrets, steady, tools
+from . import hearing, host, secrets, steady, tools, work
 from .config import APPROVAL_TIMEOUT_S, HISTORY_WINDOW, TOOL_TIMEOUT_S
 from .policy import Tier, canonical, decide, is_sensitive_path
 from .protocol import msg
@@ -168,12 +168,15 @@ class Orchestrator:
     async def submit(self, text: str) -> None:
         if self.busy and self._spoken_answer(text):
             return
+        if self.busy and self.pending_approvals():
+            await self._broadcast(msg("notice", level="info", message="This one needs your click on the card, or a no."))
+            return
         if self.busy:
             await self._broadcast(msg("error", message="Still working on the previous request. Cancel it first.",
                                       code="busy"))
             return
         self._warm_at = time.monotonic()
-        text = hearing.put_right(text)
+        text = hearing.put_right(text, await asyncio.to_thread(work.known_names))
         run = Run(uuid.uuid4().hex[:12], await self.conversation_id())
         self._task = asyncio.create_task(self._run_guarded(run, text))
 
@@ -284,8 +287,10 @@ class Orchestrator:
     def _system_prompt(self, user_text: str = "") -> str:
         now = datetime.now().astimezone()
         lean = self.store.get_settings().get("tool_selection") == "lean"
+        projects = ", ".join(work.known_names()[:30]) if lean else ""
         clock = "" if lean else f"Local time {now.strftime('%A %d %B %Y, %H:%M %Z')}. "
-        ctx = (f"{clock}OS {platform.system()} {platform.release()}. User home is ~ (use ~ in paths).")
+        ctx = (f"{clock}OS {platform.system()} {platform.release()}. User home is ~ (use ~ in paths)."
+               + (f" The user's software projects: {projects}." if projects else ""))
         name = "Jarvis"
         try:
             from . import location

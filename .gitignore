@@ -60,3 +60,5 @@ scripts/
 # Our own tools folder: uv and Python
 .tools/
 .superpowers/
+
+Jarvis.lnk
