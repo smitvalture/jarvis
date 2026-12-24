@@ -1,3 +1,5 @@
+> **Our own copy.** Start here: [docs/START.md](docs/START.md). Where it comes from: [NOTICE.md](NOTICE.md).
+
 <p align="center">
   <img src="assets/logo.svg" alt="JARVIS Logo" width="200"/>
 </p>

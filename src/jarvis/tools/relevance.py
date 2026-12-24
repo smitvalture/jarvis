@@ -39,7 +39,7 @@ LEAN_CORE: frozenset[str] = frozenset({
     "tool_search", "system_status", "apps_open", "window_close", "web_open", "files_search", "files_open",
     "volume_set", "media_control", "timer_set", "reminder_set", "memory_remember", "memory_recall", "weather_get",
     "game_start", "project_open", "project_status", "script_run", "claude_task", "git_action", "job_list",
-    "job_output", "job_stop", "project_list", "package_add", "app_reload", "device_start", "ping_check",
+    "job_output", "job_stop", "project_list", "package_add", "app_reload", "device_list", "device_start", "ping_check",
     "files_sort", "files_rename_many", "files_undo_moves", "music_play", "youtube_play", "todo_add", "power_action",
     "brightness_set", "window_focus", "time_now",
 })

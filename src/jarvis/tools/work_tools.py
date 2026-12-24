@@ -200,6 +200,13 @@ def _classify_git(a: GitActionArgs) -> tuple[Tier, str]:
         look = ["git", "status", "--short"] if a.action == "commit" else ["git", "log", "@{u}..", "--oneline"]
         _, text = work.run_quick(look, p.path)
         rows = text.splitlines()
+        if a.action == "commit":
+            if not rows:
+                raise ToolError(f"There is nothing to commit in {p.name}.")
+            keys = [r[3:].strip('"') for r in rows if is_sensitive_path(p.path / r[3:].strip('"'))]
+            if keys:
+                raise ToolError(f"{', '.join(keys[:5])} can hold keys or passwords and would be committed. Tell the user to add "
+                                "it to .gitignore or to commit by hand.")
         detail = "\n" + "\n".join(rows[:15]) + (f"\nand {len(rows) - 15} more" if len(rows) > 15 else "")
     if a.action == "push":
         _, branch = work.run_quick(["git", "branch", "--show-current"], p.path)
@@ -294,7 +301,7 @@ def _devices() -> list[dict[str, Any]]:
     return out
 
 
-@tool("device_list", "List the iOS simulators, Android emulators and connected Android phones, and which are on.",
+@tool("device_list", "The iOS simulators, Android emulators and connected phones, and which of them are running.",
       NoArgs, Tier.T0, summary=lambda a: "List simulators and phones")
 async def device_list(a: NoArgs) -> dict:
     found = await asyncio.to_thread(_devices)

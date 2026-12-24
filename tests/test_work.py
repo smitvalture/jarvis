@@ -160,6 +160,19 @@ def test_git_commit_switch_and_status(home):
             work_tools._git_plan(t.validate({"project": "beedee webapp", "action": "switch_branch", "text": bad}))
 
 
+def test_nothing_to_commit_and_key_files_are_said_before_asking(home):
+    folder = home / "beedee-webapp"
+    git(folder, "init", "-b", "main"), git(folder, "config", "user.name", "T"), git(folder, "config", "user.email", "t@example.invalid")
+    t = REG["git_action"]
+    args = t.validate({"project": "beedee webapp", "action": "commit", "text": "x"})
+    work_tools._git(args)
+    with pytest.raises(ToolError, match="nothing to commit"):
+        t.classify_call(args)
+    (folder / ".env.local").write_text("KEY=1")
+    with pytest.raises(ToolError, match=r"\.env\.local can hold keys"):
+        t.classify_call(args)
+
+
 def test_push_always_needs_a_click_and_is_never_forced(home):
     folder = home / "beedee-webapp"
     git(folder, "init", "-b", "main")

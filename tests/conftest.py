@@ -21,6 +21,7 @@ def original_defaults(request, monkeypatch):
     monkeypatch.setattr(work, "known_names", list)  # and never looks through the owner's projects
     if request.module.__name__ != "test_work":
         monkeypatch.setattr(Orchestrator, "warm_up", _nothing)  # their prepared answers are for the requests
+        monkeypatch.setitem(DEFAULT_SETTINGS["background"], "wake_when_closed", True)
         monkeypatch.setitem(DEFAULT_SETTINGS, "tool_selection", "auto")
         monkeypatch.setitem(DEFAULT_SETTINGS, "privacy_mode", "hybrid")
         monkeypatch.setitem(DEFAULT_SETTINGS["routing"], "order", ORIGINAL_ORDER)

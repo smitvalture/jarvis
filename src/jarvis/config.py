@@ -107,7 +107,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # Windows: closing the window keeps Jarvis running (wake word, hotkeys) behind a notification-area icon.
     "background": {"keep_running": True, "start_at_login": False,
                    # After a real quit, a small listener (own tray icon) keeps hearing the wake word. Needs voice.wake_word.
-                   "wake_when_closed": True},
+                   "wake_when_closed": False},  # ours: off, it would keep the microphone on, also in games
     "max_steps": 25,
     # auto: offer the model only the tools a request is likely to need (much faster). all: offer every tool.
     # lean: a short list, best for models on this computer (our default)
