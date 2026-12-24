@@ -72,6 +72,8 @@ async def main() -> None:
         async for event in provider.stream(model, system, said, offered):
             if isinstance(event, Completion):
                 done = event
+        if len(before) >= steady.MAX_MESSAGES:
+            before.clear()
         if talk and text:  # as in real use: one command after the other in the same conversation
             before.append(new)
             before.append({"role": "assistant", "content": done.text, "tool_calls": [
