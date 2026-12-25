@@ -147,7 +147,7 @@ export function reduce(s: HudState, m: ServerMessage): Partial<HudState> {
             : { kind: 'assistant' as const, id: nid(), text: h.text, streaming: false, provider: h.provider, model: h.model }),
       };
     case 'user.echo':
-      return { transcript: [...s.transcript, { kind: 'user', id: nid(), text: m.text }], busy: true, activity: [] };
+      return { transcript: [...s.transcript, { kind: 'user', id: nid(), text: m.text }], busy: true, ...(m.added ? {} : { activity: [] }) };
     case 'assistant.start':
       return {
         transcript: [...s.transcript,

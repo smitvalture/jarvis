@@ -195,12 +195,13 @@ function Exchange({ items, long }: { items: TranscriptItem[]; long: boolean }) {
 function CommandBar() {
   const [draft, setDraft] = useState('');
   const conn = useHud((s) => s.conn);
-  // While one card waits, a "yes" or "no" is an answer, not a new request. The core decides whether it is enough.
+  // While Jarvis works, a message adds to the request. While one card waits, a "yes" or "no" is an answer: the core
+  // decides whether it is enough. Only with several cards nobody knows which one is meant.
   const running = useHud((s) => s.busy);
   const speaking = useHud((s) => s.speaking !== null);
   const hearing = useHud((s) => s.voice.active);
   const waiting = useHud((s) => s.approvals.length === 1);
-  const busy = running && !waiting;
+  const several = useHud((s) => s.approvals.length > 1);
   const focusTick = useHud((s) => s.focusTick);
   const voice = useHud((s) => s.settings?.voice);
   const ready = useHud((s) => s.providers.some((p) => p.state === 'ok'));
@@ -216,20 +217,20 @@ function CommandBar() {
   const submit = useCallback((text: string) => {
     const clean = text.trim();
     disarm();
-    if (!clean || !online || busy) return;
+    if (!clean || !online || several) return;
     if (send({ type: 'user.message', text: clean })) { lastSent.current = clean; setDraft(''); }
-  }, [busy, disarm, online]);
+  }, [several, disarm, online]);
 
   // Disabled inputs cannot take focus, and a waiting question keeps it on its "No".
   useEffect(() => { if (online && !useHud.getState().approvals.length) ref.current?.focus(); }, [focusTick, online]);
-  // A command spoken after the wake word ("Jarvis, open Chrome") is sent straight away; if Jarvis is busy
+  // A command spoken after the wake word ("Jarvis, open Chrome") is sent straight away; with several open cards
   // or offline it is left in the bar for the user instead of being lost.
   const voiceCommand = useHud((s) => s.voiceCommand);
   useEffect(() => {
     if (!voiceCommand || useHud.getState().voiceCommand !== voiceCommand) return;
     useHud.setState({ voiceCommand: null }); // used up: this screen may be opened again
-    if (online && !busy) submit(voiceCommand.text); else setDraft(voiceCommand.text);
-  }, [voiceCommand, online, busy, submit]);
+    if (online && !several) submit(voiceCommand.text); else setDraft(voiceCommand.text);
+  }, [voiceCommand, online, several, submit]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.ctrlKey && e.key.toLowerCase() === 'l') { e.preventDefault(); ref.current?.focus(); } };
     window.addEventListener('keydown', onKey);
@@ -240,10 +241,10 @@ function CommandBar() {
     if (el) { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 132)}px`; }
   }, [draft]);
 
-  const reason = !online ? 'Not connected' : waiting ? 'Yes or no?' : busy ? 'Working…' : !ready ? 'No model ready — open Settings' : null;
+  const reason = !online ? 'Not connected' : waiting ? 'Yes or no?' : several ? 'Answer the cards first' : running ? 'Working… You can still add something' : !ready ? 'No model ready — open Settings' : null;
 
   return (
-    <div className={`command glass${armed ? ' command--armed' : ''}${busy ? ' command--busy' : ''}`}>
+    <div className={`command glass${armed ? ' command--armed' : ''}${running && !waiting ? ' command--busy' : ''}`}>
       <label className="sr-only" htmlFor="command-input">Command</label>
       <textarea id="command-input" ref={ref} rows={1} value={draft} disabled={!online}
         placeholder={reason ?? `Ask ${name}`} autoComplete="off" spellCheck={false}
@@ -252,7 +253,7 @@ function CommandBar() {
           const next = e.target.value;
           const verdict = classifyInput(draft.length, next.length, (e.nativeEvent as InputEvent).inputType);
           setDraft(next);
-          if (!voice?.auto_send || busy) return;
+          if (!voice?.auto_send || several) return;
           if (verdict === 'arm') {
             window.clearTimeout(armTimer.current);
             setArmed(true);
@@ -265,6 +266,11 @@ function CommandBar() {
           else if (e.key === 'ArrowUp' && !draft && lastSent.current) { e.preventDefault(); setDraft(lastSent.current); }
         }} />
       {armed && <span className="command__armed" role="status">Sending… <kbd>Esc</kbd> to hold</span>}
+      {running && !several && draft.trim() && (
+        <button className="btn btn--icon btn--primary" disabled={!online} onClick={() => submit(draft)} aria-label="Send" title="Send (Enter)">
+          <ArrowUp size={17} aria-hidden="true" />
+        </button>
+      )}
       {running || speaking ? (
         <button className="btn btn--icon btn--danger" onClick={() => send({ type: 'run.cancel' })} aria-label="Stop" title="Stop (Ctrl+.)">
           <Square size={13} fill="currentColor" aria-hidden="true" />

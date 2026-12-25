@@ -10,7 +10,7 @@ import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
@@ -72,6 +72,7 @@ you can foresee in one ui_steps call: the user is asked once, and it returns the
 ui_type do a single thing. Take a new snapshot after the screen changes; refs do not survive.
 - If the user asks where something is or how to do it themselves, show it: ui_snapshot, then screen_show with a short \
 note. Don't click it for them. One step at a time when the next one only appears after a click.
+- The user can add something while you work. The newest message counts; keep what still fits.
 - To use a website: browser_open, then browser_snapshot, then browser_click / browser_type by ref. This is \
 {name}'s own browser window with its own saved sign-ins. If a site needs a login, ask the user to sign in \
 there themselves; never type passwords, one-time codes or card numbers.
@@ -136,6 +137,7 @@ class Run:
     tainted: bool = False
     autonomy: str = "guarded"
     denied: bool = False  # the user said no: stop acting and let the model explain
+    said: list[str] = field(default_factory=list)  # what the user added while this runs; the model has not read it yet
 
 
 @dataclass
@@ -151,6 +153,7 @@ class Orchestrator:
         self._broadcast = broadcast
         self.state: str = "idle"
         self._task: asyncio.Task[None] | None = None
+        self._now: Run | None = None  # what `_task` is working on
         self._escape_task: asyncio.Task[None] | None = None
         self._pending: dict[str, _Pending] = {}
         self._session_grants: set[str] = set()
@@ -198,14 +201,21 @@ class Orchestrator:
         if self.busy and self.pending_approvals():
             await self._broadcast(msg("notice", level="info", message="This one needs your click on the card, or a no."))
             return
-        if self.busy:
-            await self._broadcast(msg("error", message="Still working on the previous request. Cancel it first.",
-                                      code="busy"))
+        if self.busy and re.sub(r"[^a-z ]", "", text.lower()).strip() in _NO:
+            await self.cancel()
             return
-        self._warm_at = time.monotonic()
+        if not self.busy:
+            self._warm_at = time.monotonic()
         text = hearing.put_right(text, await asyncio.to_thread(work.known_names))
-        run = Run(uuid.uuid4().hex[:12], await self.conversation_id())
-        self._task = asyncio.create_task(self._run_guarded(run, text))
+        conversation = await self.conversation_id()
+        if self.busy and self._now:  # looked at again: it may have ended during that wait
+            # Not a new request but a word in between: "put it on the right instead". The model reads it before its next step.
+            self._now.said.append(text)
+            computer.halt()
+            await self._broadcast(msg("user.echo", text=text, run_id=self._now.id, added=True))
+            return
+        self._now = Run(uuid.uuid4().hex[:12], conversation)
+        self._task = asyncio.create_task(self._run_guarded(self._now, text))
 
     def _spoken_answer(self, text: str) -> bool:
         """"Yes" or "no" while a card is waiting. A voice could be anybody's, so yes only counts for the small things:
@@ -277,6 +287,12 @@ class Orchestrator:
         try:
             await self._run(run, text)
             await self._set_state("idle")
+            while run.said:  # added after the model had looked for the last time. Nothing may wait between this and the end
+                later = "\n".join(run.said)
+                run.said.clear()
+                run.denied = False
+                await self._run(run, later, echoed=True)
+                await self._set_state("idle")
         except asyncio.CancelledError:
             await self._broadcast(msg("assistant.done", run_id=run.id, cancelled=True))
             await self._set_state("idle")
@@ -443,7 +459,7 @@ class Orchestrator:
             raise ProviderError("The model returned nothing.", retryable=False)
         return completion, route
 
-    async def _run(self, run: Run, text: str) -> None:
+    async def _run(self, run: Run, text: str, *, echoed: bool = False) -> None:
         settings = await self._db(self.store.get_settings)
         run.autonomy = settings.get("autonomy", "guarded")
         lean = settings.get("tool_selection") == "lean"
@@ -451,7 +467,8 @@ class Orchestrator:
         if lean:
             user_msg["note"] = await asyncio.to_thread(self._note, text)
         await self._db(self.store.add_message, run.conversation_id, user_msg)
-        await self._broadcast(msg("user.echo", text=text, run_id=run.id))
+        if not echoed:
+            await self._broadcast(msg("user.echo", text=text, run_id=run.id))
 
         # Fast-path: skip the LLM for simple unambiguous commands (FR-A7)
         from . import fast_path
@@ -527,13 +544,24 @@ class Orchestrator:
                 await self._broadcast(msg("notice", level="warn", message="The reply was cut off at the length limit."))
                 return
             if not completion.tool_calls:
-                return
+                return  # _run_guarded goes on with what the user has added
 
             for call in completion.tool_calls:
                 offered |= _widen(call, lean)
-                result = await self._execute(run, call)
+                if run.said:  # planned before the user spoke
+                    result = self._tool_message(call, {"error": "Not done: the user has just added something. Read it first."},
+                                                is_error=True)
+                else:
+                    result = await self._execute(run, call)
                 messages.append(result)
                 await self._db(self.store.add_message, run.conversation_id, result)
+            if run.said:
+                added = {"role": "user", "content": "\n".join(run.said)}
+                run.said.clear()
+                run.denied = False
+                messages.append(added)
+                await self._db(self.store.add_message, run.conversation_id, added)
+                offered |= relevance.select(added["content"], messages, str(settings.get("tool_selection", "auto")))
 
         await self._broadcast(msg("notice", level="warn",
                                   message=f"Stopped after {max_steps} steps. Say “continue” to carry on."))
@@ -555,7 +583,7 @@ class Orchestrator:
         if completion is None or route is None:
             raise ProviderError("The model returned nothing.", retryable=False)
         await self._broadcast(msg("assistant.done", run_id=run.id, cancelled=False,
-                                  has_tools=bool(completion.tool_calls),
+                                  has_tools=bool(completion.tool_calls or run.said),  # more is to come
                                   input_tokens=completion.input_tokens, output_tokens=completion.output_tokens))
         return completion, route
 

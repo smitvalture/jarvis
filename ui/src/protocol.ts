@@ -303,7 +303,7 @@ export type ServerMessage =
   | ({ type: 'telemetry' } & Telemetry)
   | { type: 'providers'; providers: ProviderStatus[] }
   | { type: 'history'; messages: HistoryItem[] }
-  | { type: 'user.echo'; text: string; run_id: string }
+  | { type: 'user.echo'; text: string; run_id: string; added?: boolean } // added: a word in between, the request goes on
   | { type: 'assistant.start'; run_id: string; provider: string; provider_label: string; model: string }
   | { type: 'assistant.delta'; run_id: string; text: string }
   | { type: 'assistant.done'; run_id: string; cancelled: boolean; has_tools?: boolean; input_tokens?: number; output_tokens?: number }

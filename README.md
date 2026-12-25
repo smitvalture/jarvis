@@ -106,6 +106,7 @@ standing figure of light that waves, points, presents, nods or types.
 - **Model choice by use**: every tool-capable model is ranked for acting, short commands, code, analysis, images and long documents from a live tool-call test, its speed and how recent it is; "Best" routing picks across all connected providers
 - **Switch by voice**: "switch to the fastest model", "use the Claude Opus model", "which model are you using", "check for new models", "go back to automatic"
 - **Streaming responses** with token-by-token output and model attribution
+- **A word in between**: say or type more while it works ("put it on the right instead") and it takes that into account before its next step
 
 ### Computer Control (335 tools across 84 modules)
 

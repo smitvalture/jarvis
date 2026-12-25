@@ -1,4 +1,5 @@
-"""Working on the screen: several steps after one question, the user's hands first, and showing instead of doing."""
+"""Working on the screen: several steps after one question, the user's hands first, showing instead of doing, and a
+word in between while Jarvis works."""
 
 from __future__ import annotations
 
@@ -206,7 +207,7 @@ def test_a_control_that_became_another_one_is_not_pressed(monkeypatch):
         host.mac.ui_locate(item)
 
 
-# -- Esc twice ----------------------------------------------------------------
+# -- a word in between, and Esc twice ----------------------------------------------------------------
 
 @pytest.fixture
 def slow(test_tools):  # noqa: F811
@@ -230,6 +231,42 @@ async def start(h, slow):
     await h.router.probe()
     await h.orch.submit("make a chart")
     await asyncio.wait_for(slow.started.wait(), 5)
+
+
+async def test_a_word_in_between_reaches_the_model_before_its_next_step(store, slow, test_tools):  # noqa: F811
+    h = Harness(store, [Completion("", [call("t_soft"), call("t_read", "x", "c2")], "tool_use"), Completion("On the right.")])
+    await start(h, slow)
+    await h.orch.submit("put it on the right")
+    slow.go.set()
+    await h.orch._task
+    seen = h.provider.seen[1]
+    assert [m["role"] for m in seen[-4:]] == ["assistant", "tool", "tool", "user"] and seen[-1]["content"] == "put it on the right"
+    assert "Not done" in seen[-2]["content"] and test_tools == []  # what was planned before is thought over again
+    assert [e.get("added") for e in h.events if e["type"] == "user.echo"] == [None, True] and "error" not in h.types()
+    stored = [m["role"] for m in store.get_messages(store.current_conversation(), 20)]
+    assert stored == ["user", "assistant", "tool", "tool", "user", "assistant"]
+
+
+async def test_a_word_after_the_last_look_is_not_lost(store, test_tools):  # noqa: F811
+    h = Harness(store, [Completion("Here it is."), Completion("In blue.")])
+    broadcast = h.orch._broadcast
+
+    async def late(m):
+        await broadcast(m)
+        if m["type"] == "assistant.done" and h.provider.calls == 1:
+            await h.orch.submit("make it blue")
+
+    h.orch._broadcast = late
+    await h.run("draw a line")
+    assert h.provider.calls == 2 and h.provider.seen[1][-1]["content"] == "make it blue" and not h.orch.busy
+    assert h.types().count("user.echo") == 2 and h.events[-1]["state"] == "idle"
+
+
+async def test_stop_as_a_word_stops(store, slow):
+    h = Harness(store, [Completion("", [call("t_soft")], "tool_use")])
+    await start(h, slow)
+    await h.orch.submit("Stop!")
+    assert not h.orch.busy and h.provider.calls == 1
 
 
 @pytest.mark.parametrize("tool, presses, stops", [("ui_test", 2, True), ("ui_test", 1, False), ("t_soft", 2, False)])

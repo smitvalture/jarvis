@@ -184,6 +184,7 @@ describe('the current request', () => {
   it('starts empty after a new message, a new conversation and a reconnect', () => {
     const used = run([step('1', 'load')]);
     expect(run([{ type: 'user.echo', text: 'next', run_id: 'r2' }], used).activity).toEqual([]);
+    expect(run([{ type: 'user.echo', text: 'on the right', run_id: 'r', added: true }], used).activity).toHaveLength(1); // a word in between
     expect(run([{ type: 'history', messages: [] }], used).activity).toEqual([]);
     expect(run([{ type: 'ready', history: [], approvals: [] } as unknown as ServerMessage], used).activity).toEqual([]);
   });

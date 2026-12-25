@@ -681,10 +681,6 @@ class Hub:
         elif kind == "state" and message.get("state") == "idle":  # also after a run that ended without an answer
             self._leave_talk()
             self._speak_reply = self._reply_open = False
-        elif kind == "error" and message.get("code") == "busy":  # the request before this one goes on
-            if self._speak_reply:
-                self._reply_turn = speech.turn()
-                self._say("One moment, I'm still on the last one.")
         elif kind == "error":
             self._leave_talk()
             if self._speak_reply:
@@ -1169,7 +1165,7 @@ class Hub:
             # The whole request has been heard: hand it to the agent, and answer aloud when it is done.
             self._speak_reply = True
             self._handed_over = time.monotonic()
-            if self.orchestrator.busy and len(self.orchestrator.pending_approvals()) != 1:
+            if self.orchestrator.busy and len(self.orchestrator.pending_approvals()) > 1:
                 self._reply_turn = speech.turn()  # the answer on its way may still be heard
                 self._say("I'm still on the last one. What you just said waits in the window.")
             self.call_soon(lambda: self.broadcast(msg("voice.session", state="final", text=text[:2000])))

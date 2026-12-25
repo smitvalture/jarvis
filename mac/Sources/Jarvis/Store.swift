@@ -117,8 +117,9 @@ import Observation
 
     var online: Bool { link == .online }
     var busy: Bool { agent != "idle" && agent != "error" }
-    /// While one question waits, a typed "yes" or "no" answers it. The core decides whether that is enough.
-    var canSend: Bool { online && (!busy || approvals.count == 1) }
+    /// While Jarvis works, a message adds to the request. While one question waits, a typed "yes" or "no" answers it:
+    /// the core decides whether that is enough.
+    var canSend: Bool { online && approvals.count <= 1 }
     var name: String {
         let n = settings.assistant_name.str.replacingOccurrences(of: ".", with: "")
         return n.isEmpty || n == "JARVIS" ? "Jarvis" : n
@@ -192,7 +193,7 @@ import Observation
             messages = history(m.messages); actions = []; approvals = []
         case "user.echo":
             add(.user, m.text.str)
-            actions = []
+            if !m.added.bool { actions = [] }  // a word in between: the steps so far still belong to it
             if !busy { agent = "thinking" }
         case "assistant.start":
             lastID += 1

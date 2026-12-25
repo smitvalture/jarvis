@@ -48,7 +48,7 @@ private func online(_ extra: [String: JSON] = [:]) -> (Store, () -> [JSON], () -
     let (s, sent, effects) = online()
     s.apply(["type": "state", "state": "acting"])
     s.apply(["type": "tool.start", "call_id": "c", "tool": "git_push", "tier": 3, "summary": "Push"])
-    #expect(!s.canSend)
+    #expect(s.canSend)  // a word in between
     s.apply(["type": "approval.request", "approval_id": "a", "call_id": "c", "tier": 3, "summary": "Push", "timeout_s": 60])
     #expect(s.approvals[0].needsClick && s.actions[0].status == "waiting" && s.canSend)
     #expect(effects().contains(.notify(id: "a", title: "Needs your click", body: "Push")))
@@ -70,7 +70,10 @@ private func online(_ extra: [String: JSON] = [:]) -> (Store, () -> [JSON], () -
     #expect(!s.voice.active && sent().last == ["type": "user.message", "text": "open Chrome"])
     s.apply(["type": "state", "state": "thinking"])
     s.apply(["type": "voice.session", "state": "final", "text": "and Safari"])
-    #expect(s.draft == "and Safari" && sent().count == 1)
+    #expect(s.draft.isEmpty && sent().last == ["type": "user.message", "text": "and Safari"])  // a word in between
+    for id in ["a", "b"] { s.apply(["type": "approval.request", "approval_id": .string(id), "call_id": .string(id), "tier": 1, "summary": "x", "timeout_s": 60]) }
+    s.apply(["type": "voice.session", "state": "final", "text": "yes"])  // to which of the two?
+    #expect(s.draft == "yes" && sent().count == 2)
 }
 
 @Test func reconnectingIsNotStuckOnWorking() {
@@ -300,6 +303,18 @@ private func online(_ extra: [String: JSON] = [:]) -> (Store, () -> [JSON], () -
     #expect(s.models.pull.isNull && s.models.used.isNull)
     s.model("delete", "a:1")
     #expect(sent().last == ["type": "models.action", "action": "delete", "name": "a:1"])
+}
+
+@Test func aWordInBetweenKeepsTheStepsOfTheRequest() {
+    let (s, sent, _) = online()
+    s.apply(["type": "user.echo", "text": "make a chart"])
+    s.apply(["type": "state", "state": "acting"])
+    s.apply(["type": "tool.start", "call_id": "c", "tool": "ui_steps", "tier": 2, "summary": "Click"])
+    #expect(s.submit("put it on the right") && sent().last?.text.string == "put it on the right")
+    s.apply(["type": "user.echo", "text": "put it on the right", "added": true])
+    #expect(s.actions.count == 1 && s.exchange.first?.text == "put it on the right")
+    s.apply(["type": "user.echo", "text": "something else"])
+    #expect(s.actions.isEmpty)
 }
 
 @Test func ringsLieAroundTheControlAndTheirNotesOnTheScreen() {

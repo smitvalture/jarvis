@@ -363,7 +363,7 @@ struct Composer: View {
                     Button("Stop", systemImage: "stop.fill") { store.send("run.cancel") }.help("Stop (⌘.)")
                         .labelStyle(.iconOnly).buttonStyle(.ion(.danger))
                 }
-                if !store.busy || store.approvals.count == 1 {
+                if !store.busy || store.approvals.count == 1 || (store.canSend && !store.draft.isEmpty) {
                     Button("Send", systemImage: "arrow.up", action: submit).help("Send (↩)")
                         .labelStyle(.iconOnly).buttonStyle(.ion(store.gold ? .attention : .primary))
                         .disabled(!store.canSend || store.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -379,7 +379,7 @@ struct Composer: View {
     private var placeholder: String {
         if !store.online { return "Not connected" }
         if store.approvals.count == 1 { return store.approvals[0].needsClick ? "Click the card, or type no" : "Yes or no?" }
-        return store.busy ? "Working…" : "Ask \(store.name)"
+        return store.busy ? "Working… You can still add something" : "Ask \(store.name)"
     }
 
     private func submit() {
