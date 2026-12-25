@@ -139,6 +139,7 @@ def test_only_what_is_said_after_the_name_goes_to_a_cloud_engine(monkeypatch):
     from jarvis import wake
 
     def hear(text):
+        w._restart = False                                   # the microphone thread has seen the new window
         w._queue("final", text, 0.0)
         write_down()
 
@@ -172,6 +173,19 @@ def test_only_what_is_said_after_the_name_goes_to_a_cloud_engine(monkeypatch):
     assert w.listen() and w._restart                         # and a sentence that is not finished is dropped
     write_down()
     assert sent == ["what is the weather"] and not w._capture_parts
+    w.hush()
+    hear("we should sell the house")                         # no window at all
+    w._queue("final", "do not tell anybody", 0.0)
+    assert w.listen()
+    w._queue("final", "or the neighbours", 0.0)              # ended in the very moment of the click
+    write_down()
+    assert sent == ["what is the weather"] and not w._capture_parts
+    w.hush()
+    w._last_fire = w._restart = 0
+    w._queue("final", "open the calculator", 0.0)            # the request first, then only the name
+    assert w._fire_early(0.9, "wake model")
+    hear("Jarvis")
+    assert sent[1:] == ["Jarvis"] and w._capture_parts == ["open the calculator"]
 
 
 def test_what_is_said_into_jarvis_own_voice():

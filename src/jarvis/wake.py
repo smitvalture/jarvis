@@ -461,6 +461,7 @@ class WakeListener:
         self.following = False  # this window was opened by a conversation, not by the name
         self._restart = False  # the microphone thread is to forget the sound so far: it was not meant for Jarvis
         self._mid_sentence = False  # somebody is talking right now
+        self._window = 0  # counts the listening windows: what was said before one opened is not part of the request
         self._capture_closing = False  # a "close" marker is already queued behind the pending utterances
         self.on_level: Callable[[float], None] | None = None  # microphone level while listening for a request
         self.near_misses: deque[str] = deque(maxlen=6)  # phrases the wake model half-recognised (memory only)
@@ -637,6 +638,8 @@ class WakeListener:
             self.wakes += 1
             if self.capture_enabled:
                 self._open_capture(now)
+                if source == "wake model":  # else the sentence with the name may be waiting in the queue already
+                    self._window += 1
         log.info("wake word heard via %s (confidence %.2f)", source, score)
         self._deliver(score, "", "early")
         return True
@@ -656,6 +659,7 @@ class WakeListener:
             if follow and (self.speech != "ready" or self._utterances.unfinished_tasks):
                 return False  # what was heard before is still being written down: it must not count as the request
             self._restart = True  # before the window opens: the sound so far was Jarvis, or talk in the room
+            self._window += 1
             self._open_capture(time.monotonic())
             if follow:
                 self.following = True
@@ -788,7 +792,7 @@ class WakeListener:
         self.load_second(stop)  # after "ready": the name can be heard meanwhile
         while not stop.is_set():
             try:
-                kind, pcm, hint, saying = utterances.get(timeout=0.3)
+                kind, pcm, hint, saying, window = utterances.get(timeout=0.3)
             except queue.Empty:
                 self._calibration_step(None)  # lets a calibration time out when nobody speaks
                 continue
@@ -828,9 +832,8 @@ class WakeListener:
                         so_far = " ".join([*self._capture_parts, (rest if woke else text).strip()]).strip()
                         self._deliver(0.0, so_far, "partial")
                     continue
-                if kind == "follow" and self.capturing and not self.following:
-                    continue  # said before the name or a click opened this window: not part of what is asked now
-                asked = self.capturing and training is None and self._calibration is None
+                before = self.capturing and window != self._window  # said before this window opened
+                asked = self.capturing and not before and training is None and self._calibration is None
                 text, other = self._hear_request(stt, pcm, called=kind != "follow") if asked else (transcribe(stt, pcm), "")
                 self.utterances += 1
                 if training is not None:
@@ -875,6 +878,9 @@ class WakeListener:
                     if phrase not in self.near_misses:
                         self.near_misses.append(phrase)
                         self._notify()
+                if before and not woke:  # not part of what is asked now, unless only the name follows it
+                    self._recent = (time.monotonic(), text.strip()) if len(text.split()) >= 2 else (0.0, "")
+                    continue
                 self._fire_final(1.0 if woke else hint, command, woke, text)
                 # A transcript that is neither addressed to Jarvis nor a request it is waiting for is dropped
                 # here: it is not stored on disk, logged or sent anywhere.
@@ -888,7 +894,7 @@ class WakeListener:
     def _queue_close(self) -> None:
         """Ask the transcriber to end the listening window once it has caught up. Must not be dropped."""
         try:
-            self._utterances.put(("close", None, 0.0, ""), timeout=2.0)
+            self._utterances.put(("close", None, 0.0, "", self._window), timeout=2.0)
         except queue.Full:
             self._finish_capture()  # the transcriber is stuck: close directly rather than listen forever
 
@@ -896,7 +902,8 @@ class WakeListener:
         if kind == "final" and self.capturing and self.following:
             kind = "follow"  # noted now: when it is written down, the name or a click may have opened another window
         try:
-            self._utterances.put_nowait((kind, pcm, hint, self.spoken()))
+            window = self._window - self._restart  # the microphone thread has not noticed the new window yet
+            self._utterances.put_nowait((kind, pcm, hint, self.spoken(), window))
         except queue.Full:
             pass  # the transcriber is behind (continuous speech nearby): skip, never block the microphone
 
