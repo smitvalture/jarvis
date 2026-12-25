@@ -176,6 +176,9 @@ publish both files of `dist/` with the tag `v<version>`. The installed apps look
 `smitvalture/jarvis` and take the file that ends in `-Mac.dmg` or `-Windows.zip`, checked against GitHub's fingerprint (`updates.py`).
 The last step is `mac/Sources/Jarvis/Update.swift` or `install/Update-Jarvis.ps1`. The Mac app is not notarized; that needs a paid
 Apple Developer account and would end the "Open Anyway" step and the repeated questions about the microphone.
+An update is as trustworthy as the GitHub account: the fingerprint comes from the same place as the file, and the Mac signature
+is ad hoc, so it proves only that the app is complete. To close that, sign the releases with a key that is kept away from GitHub
+(Ed25519; the public half goes into `updates.py`, checked before `unpack`). Whoever makes releases has to look after that key.
 Own names: `wake.called()` is the name of this computer, set by `WakeListener.apply(name=)`. With another name than Jarvis the
 "hey jarvis" model is not used, only the written words count, and the name counts only when somebody is addressed.
 macOS never asks an app to quit while a sheet is open; `AppDelegate.sheetOpened` switches that off for all sheets.
