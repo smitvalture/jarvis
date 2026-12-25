@@ -57,7 +57,7 @@ New installs launch a 6-step guided wizard: welcome screen with animated core vi
 
 ### Configurable Assistant Name
 
-Rename the assistant to anything you want from Settings or during onboarding. The name propagates everywhere: title bar, taskbar, wake word, console messages, voice prompts, and the LLM system prompt. The wake word system auto-registers the custom name as a voice alias alongside the built-in "Hey Jarvis" detector.
+Rename the assistant to anything you want from Settings or during onboarding. The name propagates everywhere: title bar, taskbar, wake word, console messages, voice prompts, and the LLM system prompt. Every computer has its own name, so two of them in one room can be called apart: a custom name replaces "Hey Jarvis" on that computer, and calling one ends the conversation of the other. See [docs/START.md](docs/START.md).
 
 ### The Desk
 
@@ -299,7 +299,7 @@ A Kotlin + Jetpack Compose mobile app that connects to your JARVIS instance over
 - Auto-reconnect with exponential backoff
 - Send commands and receive responses
 - Real-time status updates
-- Download the APK from the [latest release](https://github.com/ankitjha67/JARVIS/releases/latest)
+- The APK is on the [release page of the original project](https://github.com/ankitjha67/JARVIS/releases/latest); it is not part of the releases here
 
 ### Safety Model
 
@@ -554,21 +554,16 @@ JARVIS
 
 ### Easiest: install from a release
 
-Download the bundle for your system from the [latest release](https://github.com/ankitjha67/JARVIS/releases/latest)
-and unzip it anywhere (on Windows, a short path such as `C:\Jarvis` or `D:\Jarvis`).
+Download the file for your system from the [latest release](https://github.com/smitvalture/jarvis/releases/latest)
+(the project is private: sign in to GitHub first).
 
-- **Windows**: double-click `install\Install Jarvis (Windows).bat`. It asks before downloading anything, needs no
-  administrator rights, installs into the unzipped folder and adds Start Menu and Desktop shortcuts.
+- **Mac (Apple Silicon, macOS 14 or newer)**: open the `.dmg`, drag Jarvis onto Applications and open it there. The app is not
+  signed by Apple, so allow it once under System Settings → Privacy & Security → Open Anyway.
+- **Windows 10/11**: unpack the whole `.zip` and double-click `Install or Update Jarvis`. It needs no administrator rights.
   `install\Uninstall-Jarvis.ps1` removes the shortcuts again.
-- **macOS (Apple Silicon, beta)**: double-click `install/install-macos.command`. If macOS refuses to open it,
-  right-click it and choose Open, or run `xattr -dr com.apple.quarantine .` in the folder from Terminal.
-- **Android**: download the APK from the release page, enable "Install unknown apps" in your phone's settings,
-  and install it. The app connects to your JARVIS instance over Wi-Fi or Tailscale — enter the server's IP in
-  the app's settings tile.
 
-The bundles include the built display, so Node.js is not needed. The first install downloads Python packages
-(about 3 GB, mostly speech and OCR models' runtimes) and takes several minutes. Each bundle is installed and
-started on a clean Windows and Mac machine by CI before it is published.
+Node.js is not needed. The first start asks before it downloads Python and its packages, which takes several minutes.
+Later versions come from inside the app: Settings → General → Version → Check for Updates.
 
 To build from source instead, follow the steps below.
 
@@ -585,8 +580,8 @@ To build from source instead, follow the steps below.
 
 **Windows (PowerShell)**
 ```powershell
-git clone https://github.com/ankitjha67/JARVIS.git
-cd JARVIS
+git clone https://github.com/smitvalture/jarvis.git
+cd jarvis
 uv sync
 npm --prefix ui install
 npm --prefix ui run build
@@ -595,7 +590,7 @@ uv run jarvis
 
 **macOS (Terminal)**
 ```zsh
-git clone https://github.com/ankitjha67/JARVIS.git && cd JARVIS
+git clone https://github.com/smitvalture/jarvis.git && cd jarvis
 ./setup-macos.sh
 uv run jarvis
 ```

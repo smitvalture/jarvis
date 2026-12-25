@@ -6,6 +6,8 @@ This is a private copy of JARVIS by Ankit Jha, https://github.com/ankitjha67/JAR
 What was added here: work skills for Claude Code, Cursor and React Native, moving files with undo, resting
 while a game runs, and settings for local models only.
 
+The Mac download contains uv by Astral, https://github.com/astral-sh/uv, licensed MIT or Apache-2.0.
+
 The original is set as the git remote "upstream", so its updates can be merged:
 
     git fetch upstream

@@ -20,9 +20,16 @@ Report what you find with the **macOS test report** issue form:
 
 ## Install and run
 
+The app from the [release page](https://github.com/smitvalture/jarvis/releases/latest) needs neither uv nor Node.js, but macOS 14 or
+newer: see [START.md](START.md). It carries the core and sets it up in `~/Library/Application Support/Jarvis`: `app` (replaced by
+every update), `venv` (Python and packages), `data` (settings, conversations, log) and `app-before-update`. If a Jarvis built from
+the project was started on this Mac before, its `data` is copied once; the original stays.
+
+From the source:
+
 ```zsh
-git clone https://github.com/ankitjha67/JARVIS.git
-cd JARVIS
+git clone https://github.com/smitvalture/jarvis.git
+cd jarvis
 ./setup-macos.sh     # installs dependencies, builds the HUD, prints the doctor report
 uv run jarvis
 ```
@@ -64,7 +71,7 @@ They are registered through Carbon and need no extra permission. They work while
 | Area | macOS implementation | Status |
 |---|---|---|
 | Core: providers, routing, policy, approvals, audit, memory, scheduler, research, agents | Same code as Windows | CI Mac |
-| Mac app | SwiftUI, in `mac/`; built by `install/make-start.py` (needs Xcode or its command line tools) | Used by hand on an M5 Pro with macOS 27 |
+| Mac app | SwiftUI, in `mac/`; built by `install/make-start.py` or `install/make-release.py` (needs Xcode or its command line tools) | Used by hand on an M5 Pro with macOS 27 |
 | Web window | pywebview on WKWebView, frameless; what `uv run jarvis` opens and the fallback without Swift | CI Mac: the window opens. Look, drag, resize, buttons: **untried** |
 | Keys | macOS Keychain via `keyring` | CI Mac |
 | Shell | `zsh` instead of PowerShell, with its own destructive-command rules (rm, brew, defaults, launchctl, osascript, diskutil…) | CI Mac |
@@ -107,4 +114,4 @@ To run the automated desktop test on your own Mac (it takes over the keyboard fo
 JARVIS_DESKTOP_TESTS=1 uv run pytest tests/test_macos_desktop.py -v
 ```
 
-Logs are in `data/jarvis.log`. Nothing leaves your machine except the requests to the model provider you chose.
+Logs are in `data/jarvis.log` (the downloaded app: `~/Library/Application Support/Jarvis/data/jarvis.log`). Nothing leaves your machine except the requests to the model provider you chose.

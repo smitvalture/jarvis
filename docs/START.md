@@ -1,8 +1,31 @@
 # Jarvis: start here
 
+## Get it
+The files are on the [release page](https://github.com/smitvalture/jarvis/releases/latest). The project is private, so sign in to GitHub first.
+- **Mac** (Apple Silicon): open `Jarvis-…-Mac.dmg` and drag Jarvis onto Applications. macOS refuses the first start, because the
+  app is not signed by Apple: System Settings → Privacy & Security → scroll down → Open Anyway. That is needed once.
+- **Windows:** unpack the whole `Jarvis-…-Windows.zip` (right-click → Extract All) and double-click `Install or Update Jarvis`. If Windows
+  says that it protected your PC: More info → Run anyway. A Jarvis that is there already is updated.
+
+The first start on a Mac asks before it downloads Python and its packages (about 1.5 GB on the disk).
+For answers Jarvis needs [Ollama](https://ollama.com) with a model, or a key of a model provider.
+
+## Update it
+Settings → General → Version → Check for Updates, then Update and Restart. Settings and conversations stay. Jarvis asks GitHub only
+when you press the button. Because the project is private, it needs a sign-in: it uses the one of GitHub's `gh` program if
+that is on the computer. Otherwise make a key once on github.com (Settings → Developer settings → Fine-grained tokens;
+only the repository `jarvis`; Contents: Read-only) and paste it where the update page asks for it.
+The version before stays: on a Mac in the Trash, on Windows in `Jarvis-before-update-<date>` next to the Jarvis folder.
+
+## Give it a name
+Settings → General → Name. Every computer has its own, for example Jarvis on the Mac and Friday on the laptop. Then "Hey Friday" wakes only
+the laptop, and saying one name ends the conversation of the other. A name has letters only and up to three words. Take names that
+sound different: a computer called "Jarvis" would also answer to "Hey Jarvis Two". In a test with four computer voices Friday was
+heard 12 times out of 12, Edith and Nova 8 times, Miss Minutes 7 times. Voice training is kept for each name, and helps.
+
 ## Start it
 - **Windows:** double-click `Jarvis` in `C:\Users\<you>\Jarvis`. Closing the window keeps it next to the clock; right-click there to quit.
-- **Mac:** double-click `Jarvis` in the folder that holds the project. Closing the window keeps it in the menu bar; ⌘Q quits.
+- **Mac:** open `Jarvis` from Applications (or, built from the project, from the folder that holds it). Closing the window keeps it in the menu bar; ⌘Q quits.
 
 The first start takes about 15 seconds: it starts Ollama and lets the model read its instructions.
 
@@ -12,7 +35,7 @@ of the conversation. Click the globe to talk. Settings → General changes the c
 
 ## Let it listen
 Settings → Voice → turn on the wake word. From then on the microphone is on while Jarvis runs, and the sound stays on
-this computer. Say "Hey Jarvis", then what you want. "Voice training" there takes a few minutes and helps with accents.
+this computer. Say "Hey Jarvis" (or the name you gave it), then what you want. "Voice training" there takes a few minutes and helps with accents.
 The same page has the voice Jarvis speaks with. The natural voices also run on this computer.
 
 After an answer Jarvis listens again without its name, so you can simply go on. Say "stop" (or click the globe) to end it;
@@ -27,7 +50,7 @@ or to stop, double-click it to open Jarvis. It goes away while a game runs. To h
 Settings → Voice on Windows.
 
 On a Mac, System Settings → Privacy & Security also has to allow Jarvis: Microphone (to hear), Accessibility (to close
-windows and type), Screen Recording (only to look at the screen). macOS may ask for these again after the app was rebuilt.
+windows and type), Screen Recording (only to look at the screen). macOS may ask for these again after an update.
 
 ## Things to say
 | | |
@@ -44,7 +67,8 @@ windows and type), Screen Recording (only to look at the screen). macOS may ask 
 - **Blue, no card:** reading, opening, playing, everyday scripts. It just does it.
 - **Gold card, "May I?":** smaller things such as closing an app or a commit. A click, or say "yes".
 - **Red card, "Needs your click":** Claude Code changing files, git push, deploy, release and prod scripts, new packages, moving
-  many files, deleting (always to the bin). Only a click counts, never a voice.
+  many files, deleting (always to the bin). Only a click counts, never a voice. On a Mac it has to be a click of a real mouse or
+  trackpad: clicks made by a program or through screen sharing do not count.
 - **Never:** passwords, payments, administrator rights, keys and `.env` files.
 
 Ctrl+Alt+Backspace (Mac: Ctrl+Option+Delete) stops everything at once.
@@ -60,10 +84,10 @@ While a game runs on Windows, Jarvis turns the microphone off and takes its mode
     npm --prefix ui run build                         after a change in ui/, the Windows window
     swift test --package-path mac                     the tests of the Mac app
     .venv/bin/python install/make-start.py            builds the Mac app next to the project, after a change in mac/
+    .venv/bin/python install/make-release.py          makes both downloads of a release in dist/ (on a Mac)
 
 Ours: `work.py`, `steady.py`, `hearing.py`, `ears.py`, `phonon.py`, `models.py`, `kokoro.py`, `game_rest.py`, `providers/ollama_native.py`,
-`tools/work_tools.py`, `tools/tidy_tools.py`, `tools/laptop_tools.py`, `tests/test_work.py`, `checks/`.
-The two tests in `test_lan_models.py` about a loaded model fail while Ollama is running.
+`updates.py`, `tools/work_tools.py`, `tools/tidy_tools.py`, `tools/laptop_tools.py`, `tests/test_work.py`, `checks/`.
 
 Licences: this code MIT; the "Hey Jarvis" model CC BY-NC-SA (not for a product you sell); Kokoro Apache-2.0;
 espeak-ng GPL-3 (used to pronounce words).

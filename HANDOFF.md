@@ -170,7 +170,17 @@ window is parked beside the screens instead of hidden, because showing it again 
 
 Known limit: over loudspeakers no local model hears a "stop" spoken exactly while Jarvis's own voice sounds; it is caught in
 the pauses (`hearing.stops_over`). The way out would be to subtract the sound being played from the microphone (echo cancelling).
-Updating the Windows laptop: `install/Update Jarvis (Windows).bat` next to a `Jarvis-update.zip` made of the repo and `ui/dist`.
+
+A release: raise the version in `src/jarvis/__init__.py`, `pyproject.toml` and `uv.lock`, commit, run `install/make-release.py`, and
+publish both files of `dist/` with the tag `v<version>`. The installed apps look only at the latest release of
+`smitvalture/jarvis` and take the file that ends in `-Mac.dmg` or `-Windows.zip`, checked against GitHub's fingerprint (`updates.py`).
+The last step is `mac/Sources/Jarvis/Update.swift` or `install/Update-Jarvis.ps1`. The Mac app is not notarized; that needs a paid
+Apple Developer account and would end the "Open Anyway" step and the repeated questions about the microphone.
+Own names: `wake.called()` is the name of this computer, set by `WakeListener.apply(name=)`. With another name than Jarvis the
+"hey jarvis" model is not used, only the written words count, and the name counts only when somebody is addressed.
+macOS never asks an app to quit while a sheet is open; `AppDelegate.sheetOpened` switches that off for all sheets.
+
+Not tried: the new package and the updater on a real Windows PC, and two computers with different names in one room.
 
 Not tried: a real microphone conversation from start to end, and all of the speaking on a real Windows PC.
 Not tried at all: the floating globe on a real Windows PC (focus, taskbar, see-through, scaling, two monitors).
