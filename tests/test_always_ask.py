@@ -4,6 +4,7 @@ opening what starts a program, putting files into a project, and replacing a ski
 from __future__ import annotations
 
 import os
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -47,7 +48,8 @@ def front(monkeypatch):
     monkeypatch.setattr(computer, "_names", {"e1": "Run"})
 
     def put(*names: str, panels: tuple[str, ...] = (), point: tuple[str, ...] = ()) -> None:
-        shown["apps"] = [{"title": n, "process": n, "pid": 900_000_000 + n.__hash__() % 10_000} for n in names]
+        shown["apps"] = [{"title": n, "process": n, "pid": os.getpid() if n == "Jarvis" else 900_000_000 + hash(n) % 10_000}
+                         for n in names]
         shown["panels"] = [{"title": "", "process": n, "pid": 910_000_000} for n in panels]
         shown["point"] = [{"title": "", "process": n, "pid": os.getpid() if n == "Jarvis" else 920_000_000} for n in point]
     return put
@@ -85,10 +87,17 @@ def test_a_program_with_a_shell_in_it_is_a_terminal_whatever_its_name(front, mon
     def secret():
         raise computer.psutil.AccessDenied(1)
 
-    for children, asked in (((gone, lambda: "zsh"), True), ((secret,), True), ((gone, lambda: "helper"), False)):
-        inside = [SimpleNamespace(name=name) for name in children]
+    def shell(line: str):
+        return SimpleNamespace(name=lambda: line.split()[0], cmdline=line.split)
+
+    for child, asked in ((shell("zsh -il"), True), (shell("powershell.exe -noexit -command x"), True), (shell("fish -C x"), True),
+                         (shell("cmd.exe"), True), (SimpleNamespace(name=secret), True),
+                         (SimpleNamespace(name=lambda: "bash", cmdline=secret), True), (shell("helper -il"), False),
+                         (shell("cmd.exe /d /c helper.bat"), False), (shell("bash -lc make"), False),
+                         (shell("powershell.exe -NoProfile -Command x"), False)):
+        inside = [SimpleNamespace(name=gone), child]
         monkeypatch.setattr(computer.psutil, "Process", lambda pid, i=inside: SimpleNamespace(children=lambda recursive: i))
-        assert asks("ui_type", text="ls") == asked
+        assert asks("ui_type", text="ls") == asked, child
 
 
 @pytest.mark.skipif(not host.IS_MAC, reason="panels and a front app without a window are a matter of macOS")
@@ -154,6 +163,22 @@ async def test_a_terminal_that_comes_to_the_front_gets_nothing(front, monkeypatc
     assert len(pressed) == 2
 
 
+async def test_jarvis_window_that_slips_in_front_after_the_click_into_a_field_gets_no_text(front, monkeypatch):
+    if host.IS_MAC:
+        monkeypatch.setattr(host.mac, "click_at", lambda x, y: front("Jarvis"))
+        monkeypatch.setattr(host.mac, "type_text", lambda *a, **k: pytest.fail("typed into Jarvis"))
+    t = REGISTRY["ui_type"]
+    front("TextEdit")
+    checked = t.validate({"text": "yes", "ref": "e1"})
+    t.classify_call(checked)
+    if host.IS_MAC:
+        with pytest.raises(ToolError, match="own window"):
+            await t.handler(checked)
+    front("Jarvis")
+    with pytest.raises(ToolError, match="own window"):
+        computer._still_as_asked(checked)
+
+
 async def test_yes_in_jarvis_window_brings_the_other_window_back(front, monkeypatch):
     typed = []
     monkeypatch.setattr(computer, "_type", lambda a: typed.append(a.text) or {})
@@ -199,8 +224,12 @@ def test_opening_what_starts_a_program_is_asked(tmp_path, monkeypatch):
     if host.IS_MAC:
         (tmp_path / "Game.app").mkdir()
         (tmp_path / "Do.workflow/Contents").mkdir(parents=True)
+        (tmp_path / "other.txt").write_text("x")
+        assert not asks("files_open", path=str(tmp_path / "other.txt"))
         monkeypatch.setattr(host.mac, "opens_with", lambda path: "Terminal" if path.name == "notes.txt" else "TextEdit")
         assert asks("files_open", path=str(tmp_path / "notes.txt"))
+        subprocess.run(["xattr", "-w", "com.apple.LaunchServices.OpenWith", "x", str(tmp_path / "other.txt")], check=True)
+        assert asks("files_open", path=str(tmp_path / "other.txt"))
         assert asks("files_open", path=str(tmp_path / "Game.app")) and asks("files_open", path=str(tmp_path / "Do.workflow"))
 
 

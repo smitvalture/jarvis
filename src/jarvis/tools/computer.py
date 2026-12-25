@@ -62,10 +62,9 @@ _COMMAND_APPS = frozenset({
     "finder", "explorer", "searchhost", "searchapp", "searchui", "startmenuexperiencehost", "shellexperiencehost",
     "taskmgr", "powertoys.powerlauncher", "spotlight", "raycast", "alfred", "script editor", "automator", "shortcuts",
 })
-_SHELLS = frozenset({
-    "sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "csh", "nu", "cmd", "powershell", "pwsh", "wsl", "login",
-    "openconsole", "conhost",
-})
+_SHELLS = frozenset({"sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "csh", "nu", "cmd", "powershell", "pwsh", "wsl"})
+# With one of these a shell does one job and ends; browsers and many other programs start their helpers that way.
+_ONE_JOB = re.compile(r"-[a-z]*c|/[cC].*|-(?i:command|file|encodedcommand)")
 
 
 def _plain(process: str) -> str:
@@ -76,20 +75,23 @@ def is_command_app(name: str) -> bool:
     return _plain(name) in _COMMAND_APPS
 
 
-def _is_shell(process: psutil.Process) -> bool:
+def _waits_for_commands(process: psutil.Process) -> bool:
     try:
-        return _plain(process.name()) in _SHELLS
+        if _plain(process.name()) not in _SHELLS:
+            return False
+        words = process.cmdline()[1:]
     except psutil.NoSuchProcess:
         return False  # it has just ended; the others still count
+    return "-noexit" in map(str.lower, words) or not any(map(_ONE_JOB.fullmatch, words))
 
 
 def _runs_commands(app: dict[str, Any]) -> bool:
-    """A terminal, a file manager, a search box that starts programs, or anything with a shell running in it, such as a
-    code editor whose terminal is open. What cannot be looked into counts as one: then the user is asked."""
+    """A terminal, a file manager, a search box that starts programs, or anything in which a shell waits for commands,
+    such as a code editor whose terminal is open. What cannot be looked into counts as one: then the user is asked."""
     if is_command_app(app["process"]):
         return True
     try:
-        return any(map(_is_shell, psutil.Process(app["pid"]).children(recursive=True)))
+        return any(map(_waits_for_commands, psutil.Process(app["pid"]).children(recursive=True)))
     except (psutil.Error, OSError, ValueError):
         return True
 
@@ -121,7 +123,7 @@ def _is_mine(apps: list[dict[str, Any]]) -> bool:
 def _command_apps(apps: list[dict[str, Any]], ref: str | None = None) -> dict[int, str]:
     """pid -> name of what would run the next key press or click as a command. Empty: nothing would."""
     if _is_mine(apps):
-        return {}  # nothing is pressed there at all, see _ready
+        return {}  # nothing is pressed there at all, see _still_as_asked
     found = {app["pid"]: app["process"] for app in apps if _runs_commands(app)}
     if host.IS_MAC:
         found |= {p["pid"]: p["process"] for p in host.mac.panel_apps() if is_command_app(p["process"])}
@@ -148,7 +150,7 @@ def _bring_back(front: dict[str, Any]) -> None:
             desktop._focus(desktop.WindowArgs(id=rows[0]["id"]))
             time.sleep(0.4)
     except ToolError:
-        pass  # _ready says what to do
+        pass  # _still_as_asked says what to do
 
 
 def _ready(a: InputArgs | None) -> None:
@@ -156,16 +158,16 @@ def _ready(a: InputArgs | None) -> None:
     ref = getattr(a, "ref", None)
     if a is not None and a._front and _is_mine(_in_front(ref)):
         _bring_back(a._front)
-    if _is_mine(_in_front(ref)):
+    _still_as_asked(a)
+
+
+def _still_as_asked(a: InputArgs | None) -> None:
+    ref = getattr(a, "ref", None)
+    apps = _in_front(ref)
+    if _is_mine(apps):
         raise ToolError("Jarvis's own window is in front, and Jarvis does not click or type there. "
                         "Bring the other window forward first.")
-    if a is not None:
-        _still_as_asked(a)
-
-
-def _still_as_asked(a: InputArgs) -> None:
-    ref = getattr(a, "ref", None)
-    new = {pid: name for pid, name in _command_apps(_in_front(ref), ref).items() if pid not in a._asked}
+    new = {pid: name for pid, name in _command_apps(apps, ref).items() if pid not in a._asked} if a else {}
     if new:
         raise ToolError(f"{' and '.join(new.values())} came to the front, where this could start commands or programs. "
                         "Nothing was pressed. Look at the window again and repeat the step, so that the user is asked.")

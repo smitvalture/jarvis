@@ -192,10 +192,11 @@ class OpenArgs(Args):
 
 def _starts_code(path: Path) -> bool:
     """Opening it starts a program or a script. On a Mac that can be a folder (an app), a file without an ending that
-    is marked as a program, and any file that says it wants to be opened with Terminal."""
+    is marked as a program, one of a kind that a terminal or a launcher opens, and any file that names its own app."""
     if path.is_file():
         return is_executable_file(path) or (not host.IS_WINDOWS and not path.suffix and os.access(path, os.X_OK)) or (
-            host.IS_MAC and is_command_app(host.mac.opens_with(path)))
+            host.IS_MAC and (host.mac.names_its_app(path) or is_command_app(app := host.mac.opens_with(path))
+                             or "launcher" in app.casefold() or app == "Installer"))
     return host.IS_MAC and path.is_dir() and is_executable_file(path) and (
         path.suffix.lower() == ".app" or (path / "Contents").is_dir())
 

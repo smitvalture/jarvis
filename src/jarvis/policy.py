@@ -275,7 +275,7 @@ _EXECUTABLE_EXT = {
     ".fileloc", ".prefpane", ".saver", ".mobileconfig",
     # Windows: consoles, app packages, help files with scripts, links to programs
     ".msc", ".msix", ".msixbundle", ".appx", ".appxbundle", ".appinstaller", ".application", ".appref-ms", ".chm",
-    ".pyz", ".pyzw", ".ahk", ".settingcontent-ms", ".xll",
+    ".pyz", ".pyzw", ".pyc", ".pyo", ".jnlp", ".ahk", ".settingcontent-ms", ".xll",
 }
 
 

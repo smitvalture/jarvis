@@ -283,12 +283,19 @@ def apps_at(x: float, y: float) -> list[dict[str, Any]]:
 
 
 def opens_with(path: Path) -> str:
-    """The app a double click would start for this file, also when the file itself names one. "" when there is none."""
+    """The app a double click starts for files of this kind. "" when there is none."""
     from AppKit import NSWorkspace
     from Foundation import NSURL
 
     app = NSWorkspace.sharedWorkspace().URLForApplicationToOpenURL_(NSURL.fileURLWithPath_(str(path)))
     return Path(app.path()).stem if app else ""
+
+
+def names_its_app(path: Path) -> bool:
+    """The file itself says which app opens it ("Always Open With"); that can be any program, whatever its ending."""
+    import ctypes
+
+    return ctypes.CDLL(None).getxattr(os.fsencode(path), b"com.apple.LaunchServices.OpenWith", None, 0, 0, 0) >= 0
 
 
 def panel_apps() -> list[dict[str, Any]]:
