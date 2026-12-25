@@ -12,16 +12,11 @@ struct AuditView: View {
     var body: some View {
         let log = store.audit
         ScreenPage("Audit") {
-            TextField("Tool", text: $tool, prompt: Text("Filter by tool")).ionField().frame(width: 170)
-            Menu(Self.level(tier)) {
-                Picker("Level", selection: $tier) {
-                    ForEach([nil, 1, 2, 3], id: \.self) { Text(Self.level($0)).tag($0) }
-                }
-                .pickerStyle(.inline).labelsHidden()
+            Menu("Level", systemImage: tier == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill") {
+                Picker("Level", selection: $tier) { ForEach([nil, 1, 2, 3], id: \.self) { Text(Self.level($0)).tag($0) } }.pickerStyle(.inline)
             }
-            .menuStyle(.button).buttonStyle(.ion).fixedSize().accessibilityLabel("Level").accessibilityValue(Self.level(tier))
-            Button { query() } label: { Image(systemName: "arrow.clockwise") }
-                .buttonStyle(.ion).disabled(!store.online).help("Refresh").accessibilityLabel("Refresh")
+            .help(Self.level(tier)).accessibilityValue(Self.level(tier))
+            Button("Refresh", systemImage: "arrow.clockwise") { query() }.disabled(!store.online).help("Refresh")
         } content: {
             Help("Everything Jarvis tried to do and who allowed it. Entries cannot be edited or removed.")
             if !log.loaded {
@@ -38,6 +33,7 @@ struct AuditView: View {
                 }
             }
         }
+        .searchable(text: $tool, placement: .toolbar, prompt: "Filter by tool")
         .task(id: Filter(online: store.online, tool: tool, tier: tier)) {
             try? await Task.sleep(for: .milliseconds(250))  // wait until the typing stops
             if !Task.isCancelled { query() }
@@ -78,7 +74,7 @@ private struct AuditRow: View {
                     .foregroundStyle(status == "ok" ? Ion.dim : ["denied", "cancelled"].contains(status) ? Ion.amber : Ion.danger)
             }
         }
-        .disclosureGroupStyle(RowDisclosure())
+        .wholeLine()
         .padding(.vertical, 9)
         .overlay(alignment: .bottom) { Rectangle().fill(Ion.line).frame(height: 1) }
     }
@@ -87,24 +83,4 @@ private struct AuditRow: View {
 /// The core stores times in UTC with milliseconds; people read their own time.
 func localTime(_ iso: String) -> String {
     (try? Date(iso, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))?.formatted(date: .abbreviated, time: .standard) ?? iso
-}
-
-/// A disclosure that opens by a click anywhere on its label, not only on the small arrow.
-struct RowDisclosure: DisclosureGroupStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button { configuration.isExpanded.toggle() } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: configuration.isExpanded ? "chevron.down" : "chevron.right")
-                        .font(.caption2).foregroundStyle(Ion.faint).frame(width: 10).accessibilityHidden(true)
-                    configuration.label
-                }
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityValue(configuration.isExpanded ? "Open" : "Closed")
-            if configuration.isExpanded { configuration.content.padding(.leading, 18) }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
 }

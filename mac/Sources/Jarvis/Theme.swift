@@ -65,7 +65,7 @@ extension View {
         self.padding(padding).background(Ion.panel, in: .rect(cornerRadius: 12)).overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(edge) }
     }
 
-    /// Apple's Liquid Glass, for the few things that float: the message field, the rail, the cards around the globe.
+    /// Apple's Liquid Glass, for the few things that float: the message field, the cards around the globe.
     /// Never on text that is read for long, and never on top of other glass. Older systems get a frosted panel.
     @ViewBuilder func glassy(_ shape: some InsettableShape, tint: Color? = nil, interactive: Bool = false) -> some View {
         if #available(macOS 26, *) {
@@ -81,45 +81,57 @@ extension View {
     }
 }
 
-struct IonButton: ButtonStyle {
+/// Apple's own buttons: Liquid Glass from macOS 26 on, the standard bordered ones before.
+struct IonButton: PrimitiveButtonStyle {
     enum Kind { case plain, primary, attention, danger }
     var kind = Kind.plain
-    @Environment(\.isEnabled) private var enabled
-    @State private var over = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let color: Color = switch kind { case .plain: over ? Ion.ion : Ion.lineStrong; case .primary: Ion.ion; case .attention: Ion.amber; case .danger: Ion.danger }
-        let filled = kind == .primary || kind == .attention || (kind == .danger && over)
-        configuration.label
-            .font(.mono(12, medium: true)).lineLimit(1)
-            .foregroundStyle(filled ? Ion.void : kind == .danger ? Ion.danger : over ? Ion.bright : Ion.text)
-            .padding(.horizontal, 12).frame(minHeight: 30)
-            .background(filled ? color.opacity(over ? 0.85 : 1) : kind == .danger ? Ion.danger.opacity(0.13) : .white.opacity(over ? 0.12 : 0.07), in: .capsule)
-            .overlay { Capsule().strokeBorder(filled ? .clear : color.opacity(0.7)) }
-            .shadow(color: over && enabled ? color.opacity(0.5) : .clear, radius: 6)
-            .opacity(enabled ? 1 : 0.4)
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .contentShape(.capsule)
-            .onHover { over = $0 }
-            .animation(.easeOut(duration: 0.12), value: over)
+        let tint: Color? = switch kind { case .plain: nil; case .primary: Ion.ionDeep; case .attention: Ion.amber; case .danger: Ion.danger }
+        if #available(macOS 26, *) {
+            if let tint { Button(configuration).buttonStyle(.glassProminent).tint(tint) } else { Button(configuration).buttonStyle(.glass).tint(nil) }  // the app's own tint would make it solid blue
+        } else {
+            if let tint { Button(configuration).buttonStyle(.borderedProminent).tint(tint) } else { Button(configuration).buttonStyle(.bordered).tint(nil) }
+        }
     }
 }
 
-extension ButtonStyle where Self == IonButton {
+extension PrimitiveButtonStyle where Self == IonButton {
     static var ion: IonButton { IonButton() }
     static func ion(_ kind: IonButton.Kind) -> IonButton { IonButton(kind: kind) }
 }
 
-/// A text field on the dark background.
-struct IonField: ViewModifier {
-    @FocusState private var focused: Bool
-    func body(content: Content) -> some View {
-        content.textFieldStyle(.plain).font(.system(size: 14)).foregroundStyle(Ion.text).focused($focused)
-            .padding(.horizontal, 10).padding(.vertical, 7)
-            .background(Ion.panel, in: .rect(cornerRadius: 9)).overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(focused ? Ion.ion : Ion.lineStrong) }
+extension View {
+    /// Apple's tabs, for the screens and the parts of a screen. They have a style of their own from macOS 27 on.
+    @ViewBuilder func tabs() -> some View {
+        if #available(macOS 27, *) { pickerStyle(.tabs) } else { pickerStyle(.segmented) }
+    }
+
+    /// No title beside the tabs. (With `.hiddenTitleBar` the system would no longer blur what scrolls below the toolbar.)
+    @ViewBuilder func onlyTabsOnTop() -> some View {
+        if #available(macOS 15, *) { toolbar(removing: .title) } else { navigationTitle("") }
+    }
+
+    /// A menu that looks like the buttons beside it; a menu takes no button style but the system's own.
+    @ViewBuilder func glassMenu() -> some View {
+        if #available(macOS 26, *) { menuStyle(.button).buttonStyle(.glass).tint(nil) } else { menuStyle(.button).buttonStyle(.bordered).tint(nil) }
+    }
+
+    /// Details that open by a click anywhere on their line, not only on the small arrow.
+    func wholeLine() -> some View { disclosureGroupStyle(WholeLine()) }
+}
+
+private struct WholeLine: DisclosureGroupStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        DisclosureGroup(isExpanded: configuration.$isExpanded) {
+            configuration.content.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
+        } label: {
+            configuration.label.frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect).onTapGesture { configuration.isExpanded.toggle() }
+        }
+        .disclosureGroupStyle(.automatic)
     }
 }
-extension View { func ionField() -> some View { modifier(IonField()) } }
 
 /// A thin bar for a share of something. It turns amber when it is nearly full.
 struct Meter: View {
@@ -127,47 +139,37 @@ struct Meter: View {
     init(_ label: String, _ value: String, percent: Double?) { self.label = label; self.value = value; self.percent = percent }
     var body: some View {
         let share = min(max(percent ?? 0, 0), 100) / 100, hot = share >= 0.85
-        VStack(spacing: 5) {
+        ProgressView(value: share) {
             HStack {
                 Text(label).font(.mono(11)).foregroundStyle(Ion.dim)
                 Spacer()
                 Text(value).font(.mono(12, medium: true)).foregroundStyle(hot ? Ion.amber : Ion.text)
             }
-            Rectangle().fill(.white.opacity(0.14)).frame(height: 4).overlay(alignment: .leading) {
-                GeometryReader { g in
-                    Rectangle().fill(hot ? AnyShapeStyle(Ion.amber) : AnyShapeStyle(LinearGradient(colors: [Ion.ionDeep, Ion.bright], startPoint: .leading, endPoint: .trailing)))
-                        .frame(width: g.size.width * share)
-                }
-            }
-            .clipShape(.capsule)
         }
+        .tint(hot ? Ion.amber : Ion.ion)
         .accessibilityElement(children: .ignore).accessibilityLabel(label).accessibilityValue(value + (hot ? ", nearly full" : ""))
     }
 }
 
-/// The frame every screen beside the chat uses: a title, room for a few controls, and content that scrolls.
+/// The frame every screen beside the chat uses: its controls in the window's toolbar, a title, and content that scrolls below the glass.
 struct ScreenPage<Controls: View, Content: View>: View {
     let title: String
     @ViewBuilder let controls: Controls
     @ViewBuilder let content: Content
-    init(_ title: String, @ViewBuilder controls: () -> Controls = { EmptyView() }, @ViewBuilder content: () -> Content) {
+    init(_ title: String, @ViewBuilder controls: () -> Controls, @ViewBuilder content: () -> Content) {
         self.title = title; self.controls = controls(); self.content = content()
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                Text(title).font(.display(24)).foregroundStyle(Ion.text).accessibilityAddTraits(.isHeader)
-                Spacer()
-                controls
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                Text(title).font(.display(24)).accessibilityAddTraits(.isHeader)
+                content
             }
-            .padding(.horizontal, 28).padding(.top, 20).padding(.bottom, 14)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) { content }
-                    .frame(maxWidth: 1000, alignment: .leading)
-                    .padding(.horizontal, 28).padding(.bottom, 28)
-                    .frame(maxWidth: .infinity)
-            }
+            .frame(maxWidth: 1000, alignment: .leading)
+            .padding(.horizontal, 28).padding(.top, 14).padding(.bottom, 28)
+            .frame(maxWidth: .infinity)
         }
         .foregroundStyle(Ion.text)
+        .toolbar { ToolbarItemGroup(placement: .primaryAction) { controls } }
     }
 }

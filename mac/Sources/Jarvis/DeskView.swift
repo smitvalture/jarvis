@@ -27,7 +27,7 @@ struct DeskView: View {
         ScrollViewReader { proxy in
             ScreenPage(desk.greeting.string ?? "Desk") {
                 Button { if store.send("desk.get", ["fresh": true]) { working = "refresh" } } label: { label("Refresh", "arrow.clockwise", "refresh") }
-                    .buttonStyle(.ion).disabled(working != nil || !store.online)
+                    .labelStyle(.iconOnly).help("Refresh").disabled(working != nil || !store.online)
             } content: {
                 if !notice.isEmpty { noticeRow }
                 if desk.isNull {
@@ -83,10 +83,7 @@ struct DeskView: View {
     }
 
     private func label(_ title: String, _ symbol: String, _ action: String) -> some View {
-        HStack(spacing: 6) {
-            if working == action { ProgressView().controlSize(.mini) } else { Image(systemName: symbol) }
-            Text(title)
-        }
+        Label { Text(title) } icon: { if working == action { ProgressView().controlSize(.mini) } else { Image(systemName: symbol) } }
     }
 
     private var noticeRow: some View {
@@ -100,21 +97,8 @@ struct DeskView: View {
 
     private var parts: some View {
         let shown = Part.allCases.filter { $0 != .widgets || part == .widgets || !desk.widgets.array.isEmpty }
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 18) {
-                ForEach(shown) { p in
-                    Button { part = p } label: {
-                        Text(p.title).font(.mono(12, medium: true)).foregroundStyle(p == part ? Ion.bright : Ion.dim).fixedSize()
-                            .padding(.vertical, 6)
-                            .overlay(alignment: .bottom) { if p == part { Rectangle().fill(Ion.ion).frame(height: 2) } }
-                            .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain).accessibilityAddTraits(p == part ? .isSelected : [])
-                }
-            }
-            Picker("Section", selection: $part) { ForEach(shown) { Text($0.title).tag($0) } }.labelsHidden().fixedSize()
-        }
-        .accessibilityElement(children: .contain).accessibilityLabel("Desk sections")
+        let picker = Picker("Section", selection: $part) { ForEach(shown) { Text($0.title).tag($0) } }.labelsHidden().controlSize(.large).fixedSize()
+        return ViewThatFits(in: .horizontal) { picker.tabs(); picker.pickerStyle(.menu) }
     }
 
     @ViewBuilder private var section: some View {
@@ -159,7 +143,7 @@ struct DeskView: View {
     }
 
     private func check(_ todo: JSON) -> some View {
-        IconButton("square", "Mark done: \(todo.title.str)") { act("todo_done", id: todo.id.str) }
+        Toggle("Mark done: \(todo.title.str)", isOn: Binding(get: { false }, set: { _ in act("todo_done", id: todo.id.str) })).toggleStyle(.checkbox).labelsHidden().help("Mark done")
     }
     private var flag: some View { Text("!").font(.mono(13, medium: true)).foregroundStyle(Ion.amber).accessibilityLabel("Urgent") }
 
@@ -663,14 +647,8 @@ private func count(_ n: Int, _ one: String, _ many: String? = nil) -> String { "
 
 private struct IconButton: View {
     let symbol: String, title: String, action: () -> Void
-    @State private var over = false
     init(_ symbol: String, _ title: String, action: @escaping () -> Void) { self.symbol = symbol; self.title = title; self.action = action }
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(over ? Ion.bright : Ion.dim).frame(width: 26, height: 26).contentShape(.rect)
-        }
-        .buttonStyle(.plain).onHover { over = $0 }.help(title).accessibilityLabel(title)
-    }
+    var body: some View { Button(title, systemImage: symbol, action: action).labelStyle(.iconOnly).buttonStyle(.borderless).help(title) }
 }
 
 /// The to-do field. It keeps what was typed when the core is not there to take it.
@@ -680,27 +658,26 @@ private struct AddField: View {
     private var clean: String { String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300)) }
     var body: some View {
         HStack(spacing: 8) {
-            TextField("New to-do", text: $text, prompt: Text("Add a to-do, for example: Call the bank @ tomorrow 9am").foregroundStyle(Ion.faint))
-                .ionField().onSubmit(submit)
+            TextField("New to-do", text: $text, prompt: Text("Add a to-do, for example: Call the bank @ tomorrow 9am"))
+                .textFieldStyle(.roundedBorder).controlSize(.large).onSubmit(submit)
             Button("Add", action: submit).buttonStyle(.ion).disabled(clean.isEmpty)
         }
     }
     private func submit() { if !clean.isEmpty, add(clean) { text = "" } }
 }
 
-/// Details that stay closed until asked for. The whole line opens them, not only the arrow.
+/// Details that stay closed until asked for.
 private struct Fold<Content: View>: View {
     let title: String
     @ViewBuilder let content: Content
-    @State private var open = false
     init(_ title: String, @ViewBuilder content: () -> Content) { self.title = title; self.content = content() }
     var body: some View {
-        DisclosureGroup(isExpanded: $open) {
-            VStack(alignment: .leading, spacing: 14) { content }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 14) { content }.padding(.bottom, 8)
         } label: {
-            Text(title).font(.mono(12)).foregroundStyle(Ion.dim).frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(.rect).onTapGesture { open.toggle() }
+            Text(title).font(.mono(12)).foregroundStyle(Ion.dim)
         }
+        .wholeLine()
     }
 }
 

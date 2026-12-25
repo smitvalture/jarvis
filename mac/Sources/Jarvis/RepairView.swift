@@ -8,8 +8,7 @@ struct RepairView: View {
         let faults = store.selfheal.faults.array.filter { $0.status.string != "dismissed" }
         let recoveries = store.selfheal.repairs.array
         ScreenPage("Repair") {
-            Button { store.send("selfheal.action", ["action": "list"]) } label: { Image(systemName: "arrow.clockwise") }
-                .buttonStyle(.ion).disabled(!store.online).help("Refresh").accessibilityLabel("Refresh")
+            Button("Refresh", systemImage: "arrow.clockwise") { store.send("selfheal.action", ["action": "list"]) }.disabled(!store.online).help("Refresh")
         } content: {
             Help("Services that stop are started again by themselves. Code changes only when you click Apply on a repair you have read.")
             if faults.isEmpty {
@@ -29,7 +28,7 @@ struct RepairView: View {
                         }
                     }
                 } label: { BlockTitle("Restarted by itself", aside: String(recoveries.count)) }
-                .disclosureGroupStyle(RowDisclosure())
+                .wholeLine()
             }
         }
         .task(id: store.online) { store.send("selfheal.action", ["action": "list"]) }
@@ -78,7 +77,7 @@ private struct FaultCard: View {
                 Text("Seen \(fault.count.int == 1 ? "once" : "\(fault.count.int) times"), last on \(fault.last.str.replacingOccurrences(of: "T", with: " at "))")
                     .font(.callout).foregroundStyle(Ion.dim)
             }
-            .disclosureGroupStyle(RowDisclosure())
+            .wholeLine()
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)

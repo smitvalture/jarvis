@@ -8,18 +8,16 @@ struct ChatView: View {
     @State private var history = false
 
     var body: some View {
-        HStack(spacing: 0) {
-            GeometryReader { room in stage(room.size) }
-            if history {
-                Transcript().frame(width: 380).background(Ion.void.opacity(0.55))
-                    .overlay(alignment: .leading) { Rectangle().fill(Ion.line).frame(width: 1) }
-                    .transition(reduceMotion ? .opacity : .move(edge: .trailing))
+        GeometryReader { room in stage(room.size) }
+            .inspector(isPresented: $history) { Transcript().inspectorColumnWidth(min: 280, ideal: 360, max: 480) }
+            .toolbar {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Toggle("History", systemImage: "clock.arrow.circlepath", isOn: $history).help("Earlier in this conversation")
+                    Button("New Conversation", systemImage: "square.and.pencil") { store.send("conversation.new") }.help("New conversation (⌘N)")
+                        .disabled(!store.online || store.busy || store.messages.isEmpty)
+                }
             }
-        }
-        .ignoresSafeArea(edges: .top)
-        .overlay(alignment: .topTrailing) { corner }
-        .animation(reduceMotion ? nil : .spring(duration: 0.45, bounce: 0), value: history)
-        .onExitCommand { if store.busy || store.speaking != nil || store.voice.active { store.send("run.cancel") } else { history = false } }
+            .onExitCommand { if store.busy || store.speaking != nil || store.voice.active { store.send("run.cancel") } else { history = false } }
     }
 
     private func stage(_ size: CGSize) -> some View {
@@ -47,37 +45,15 @@ struct ChatView: View {
                     Exchange(messages: said, long: long)
                 }
             }
-            .padding(.horizontal, 64).padding(.top, top + globe + 2).padding(.bottom, 92)  // clear of the rail
+            .padding(.horizontal, 24).padding(.top, top + globe + 2).padding(.bottom, 92)
             .frame(maxHeight: .infinity, alignment: .top)
-            Composer().frame(maxWidth: 560).padding(.horizontal, 84).padding(.bottom, 24)
+            Composer().frame(maxWidth: 600).padding(.horizontal, 24).padding(.bottom, 24)
                 .frame(maxHeight: .infinity, alignment: .bottom)
         }
         .frame(width: size.width, height: size.height)
         .animation(reduceMotion ? nil : .spring(duration: 0.55, bounce: 0), value: share)
         .animation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.5, bounce: 0.1), value: store.panels)
         .animation(.easeOut(duration: 0.2), value: asking)
-    }
-
-    @ViewBuilder private var corner: some View {
-        if !store.messages.isEmpty {
-            HStack(spacing: 2) {
-                Button("History", systemImage: "clock.arrow.circlepath") { history.toggle() }.help("Earlier in this conversation")
-                    .foregroundStyle(history ? Ion.gold : Ion.text)
-                Button("New conversation", systemImage: "plus") { store.send("conversation.new") }.help("New conversation (⌘N)")
-                    .disabled(!store.online || store.busy)
-            }
-            .labelStyle(.iconOnly).buttonStyle(CornerButton())
-            .padding(3).glassy(.capsule, interactive: true).padding(.top, 12).padding(.trailing, 16)
-            .ignoresSafeArea(edges: .top)
-        }
-    }
-}
-
-private struct CornerButton: ButtonStyle {
-    @Environment(\.isEnabled) private var enabled
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 13, weight: .medium)).frame(width: 32, height: 28).contentShape(.rect)
-            .opacity(enabled ? configuration.isPressed ? 0.6 : 1 : 0.35)
     }
 }
 
@@ -171,7 +147,7 @@ private struct Transcript: View {
                 ForEach(store.messages) { MessageRow(message: $0, name: store.name) }
                 if !store.actions.isEmpty { Block("Steps") { ForEach(store.actions) { ActionRow(action: $0) } } }
             }
-            .padding(.horizontal, 20).padding(.top, 60).padding(.bottom, 24)
+            .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 24)
         }
         .defaultScrollAnchor(.bottom)  // follows new text until the user scrolls up
         .scrollIndicators(.never)
@@ -363,7 +339,7 @@ struct Composer: View {
                 .font(.system(size: 13)).foregroundStyle(Ion.dim)
             }
             HStack(alignment: .bottom, spacing: 8) {
-                TextField("Message", text: $store.draft, prompt: Text(""), axis: .vertical)
+                TextField("Message", text: $store.draft, prompt: Text(placeholder).foregroundStyle(.white.opacity(0.65)), axis: .vertical)
                     .textFieldStyle(.plain).font(.system(size: 15)).foregroundStyle(Ion.text).lineLimit(1...7)
                     .focused($focused)
                     .onKeyPress(keys: [.return], phases: .down) { press in
@@ -378,26 +354,22 @@ struct Composer: View {
                         return .handled
                     }
                     .onChange(of: store.draft) { old, new in dictated(from: old.count, to: new.count) }
-                    .overlay(alignment: .topLeading) {  // the system's own hint turns nearly black on glass
-                        if store.draft.isEmpty { Text(placeholder).font(.system(size: 15)).foregroundStyle(.white.opacity(0.65)).allowsHitTesting(false).accessibilityHidden(true) }
-                    }
-                    .accessibilityHint(placeholder)
-                    .padding(.vertical, 8)
+                    .padding(.horizontal, 16).padding(.vertical, 9)
+                    .glassy(.rect(cornerRadius: 18), interactive: true)
                 if autoSend != nil {
-                    Button("Hold") { hold() }.buttonStyle(.ion(.attention)).help("Do not send this by itself")
+                    Button("Hold") { hold() }.buttonStyle(.ion(.attention)).buttonBorderShape(.capsule).help("Do not send this by itself")
                 }
                 if store.busy || store.speaking != nil {
                     Button("Stop", systemImage: "stop.fill") { store.send("run.cancel") }.help("Stop (⌘.)")
-                        .labelStyle(.iconOnly).buttonStyle(RoundButton(color: Ion.danger))
+                        .labelStyle(.iconOnly).buttonStyle(.ion(.danger))
                 }
                 if !store.busy || store.approvals.count == 1 {
                     Button("Send", systemImage: "arrow.up", action: submit).help("Send (↩)")
-                        .labelStyle(.iconOnly).buttonStyle(RoundButton(color: store.gold ? Ion.gold : Ion.ion))
+                        .labelStyle(.iconOnly).buttonStyle(.ion(store.gold ? .attention : .primary))
                         .disabled(!store.canSend || store.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
-            .padding(.leading, 20).padding(.trailing, 7).padding(.vertical, 6)
-            .glassy(.rect(cornerRadius: 25), interactive: true)
+            .buttonBorderShape(.circle).controlSize(.extraLarge).glassGroup()
         }
         .onAppear { focused = true }
         .onChange(of: store.focusTick) { focused = true }
@@ -432,17 +404,6 @@ struct Composer: View {
             try? await Task.sleep(for: .milliseconds(pause))
             if !Task.isCancelled { submit() }
         }
-    }
-}
-
-/// The round button inside the message field. A plain fill: glass never lies on glass.
-private struct RoundButton: ButtonStyle {
-    @Environment(\.isEnabled) private var enabled
-    let color: Color
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 14, weight: .bold)).foregroundStyle(enabled ? Ion.void : Ion.dim).frame(width: 36, height: 36)
-            .background(enabled ? color : .white.opacity(0.08), in: .circle)
-            .scaleEffect(configuration.isPressed ? 0.94 : 1).contentShape(.circle)
     }
 }
 

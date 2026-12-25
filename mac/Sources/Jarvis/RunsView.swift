@@ -16,9 +16,9 @@ struct RunsView: View {
     var body: some View {
         let page = store.runs
         ScreenPage("Runs") {
-            Button("Handover") { act("handover") }.buttonStyle(.ion).disabled(!store.online)
+            Button("Handover") { act("handover") }.disabled(!store.online)
                 .help("Sum up what happened since the last handover")
-            Button(form == nil ? "Compare two files" : "Close") { editing = nil; form = form == nil ? Comparison() : nil }.buttonStyle(.ion)
+            Button(form == nil ? "Compare two files" : "Close") { editing = nil; form = form == nil ? Comparison() : nil }
         } content: {
             if !store.approvals.isEmpty {
                 Button(store.approvals.count == 1 ? "A job waits for your answer" : "\(store.approvals.count) questions wait for your answer") { store.screen = .chat }
@@ -52,7 +52,7 @@ struct RunsView: View {
             }
             ForEach(page.tasks.array, id: \.id.str) { job in
                 let id = job.id.str, status = job.status.str
-                HStack(alignment: .top, spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
                     DisclosureGroup(isExpanded: Binding(get: { selected == id }, set: { selected = $0 ? id : nil })) {
                         if page.detail.id.string == id { RunDetail(run: page.detail).id(id) } else { Text("Loading…").foregroundStyle(Ion.dim) }
                     } label: {
@@ -62,9 +62,8 @@ struct RunsView: View {
                             Text(status == "running" ? "Running, \(num(.number((job.progress.double ?? 0) * 100)))%" : Self.names[status] ?? status)
                                 .font(.mono(11)).foregroundStyle(status == "failed" ? Ion.danger : status == "running" ? Ion.ion : Ion.dim)
                         }
-                        .frame(minHeight: 30)  // as high as the button beside it
                     }
-                    .disclosureGroupStyle(RowDisclosure())
+                    .wholeLine()
                     if ["queued", "running", "paused"].contains(status) {
                         ConfirmButton("Stop job", question: "Stop “\(job.name.str)”?", detail: "It cannot be continued later.") { act("cancel", job.id) }
                             .buttonStyle(.ion(.danger)).disabled(!store.online)
@@ -92,12 +91,12 @@ struct RunsView: View {
                         Button("Check inputs") { act("health", flow.id) }
                         Button("Schedule…") { scheduling = flow.id.str }
                     }
-                    .menuStyle(.button).buttonStyle(.ion).fixedSize()
+                    .glassMenu().fixedSize()
                 }
                 .disabled(!store.online)
                 if scheduling == flow.id.str {
                     HStack(spacing: 10) {
-                        TextField("Schedule", text: $schedule, prompt: Text("every 2h, or daily 09:00 (UTC)")).ionField().onSubmit { plan(flow.id) }
+                        TextField("Schedule", text: $schedule, prompt: Text("every 2h, or daily 09:00 (UTC)")).textFieldStyle(.roundedBorder).controlSize(.large).onSubmit { plan(flow.id) }
                         Button("Schedule") { plan(flow.id) }.buttonStyle(.ion(.primary)).disabled(!store.online || schedule.allSatisfy(\.isWhitespace))
                         Button("Close") { scheduling = nil }.buttonStyle(.ion)
                     }
@@ -146,7 +145,7 @@ struct RunsView: View {
                         Button("Test with sample rows") { act("test") }.buttonStyle(.ion).disabled(!store.online)
                     }
                 }
-                .disclosureGroupStyle(RowDisclosure())
+                .wholeLine()
                 HStack(spacing: 10) {
                     Button("Compare") {
                         if let editing { act("run", .string(editing), ["inputs": form.wrappedValue.inputs]) }
@@ -198,7 +197,7 @@ private struct Entry: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(label).font(.mono(11)).foregroundStyle(Ion.dim).accessibilityHidden(true)
-            TextField(label, text: $text, prompt: Text(prompt)).ionField()
+            TextField(label, text: $text, prompt: Text(prompt)).textFieldStyle(.roundedBorder).controlSize(.large)
         }
     }
 }
@@ -238,7 +237,7 @@ private struct RunDetail: View {
             if !problem.isEmpty { Text(problem).foregroundStyle(Ion.danger) }
             if run.goal.string == "workflow/reconcile", run.status.string == "done" {
                 HStack(spacing: 10) {
-                    TextField("Workflow name", text: $name, prompt: Text("Name it to use it again")).ionField().frame(maxWidth: 280).onSubmit(save)
+                    TextField("Workflow name", text: $name, prompt: Text("Name it to use it again")).textFieldStyle(.roundedBorder).controlSize(.large).frame(maxWidth: 280).onSubmit(save)
                     Button("Save workflow", action: save).buttonStyle(.ion).disabled(!store.online || cleanName.isEmpty)
                 }
             }
@@ -302,7 +301,7 @@ private struct RawDetails: View {
             }
             .frame(maxHeight: 260).fixedSize(horizontal: false, vertical: true)
         }
-        .disclosureGroupStyle(RowDisclosure())
+        .wholeLine()
     }
 }
 

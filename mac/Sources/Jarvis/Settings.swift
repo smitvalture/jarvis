@@ -109,7 +109,6 @@ struct SettingsWindow: View {
             }
         }
         .frame(width: 640, height: 620)
-        .toolbarBackground(Ion.void, for: .windowToolbar).toolbarBackground(.visible, for: .windowToolbar)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // The core answers a refused setting with an error message; show it here, where the change was made.
             if let error = store.messages.last(where: { $0.kind == .error && $0.id > seen }) {

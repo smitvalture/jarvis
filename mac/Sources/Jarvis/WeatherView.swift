@@ -13,15 +13,11 @@ struct WeatherView: View {
     var body: some View {
         let report = store.weather
         ScreenPage("Weather") {
-            TextField("City", text: $query, prompt: Text("Another city")).ionField().frame(width: 170).onSubmit { place = clean }
-            Button { place = clean } label: { Image(systemName: "magnifyingglass") }
-                .buttonStyle(.ion).disabled(clean.isEmpty).help("Look up").accessibilityLabel("Look up")
-            if !place.isEmpty { Button("My location") { query = ""; place = "" }.buttonStyle(.ion) }
-            Button(metric ? "°C" : "°F") { metric.toggle() }.buttonStyle(.ion)
+            if !place.isEmpty { Button("My Location", systemImage: "location") { query = ""; place = "" }.help("Back to my location") }
+            Button(metric ? "°C" : "°F") { metric.toggle() }
                 .help(metric ? "Switch to Fahrenheit and miles" : "Switch to Celsius and kilometres")
                 .accessibilityLabel(metric ? "Switch to Fahrenheit and miles" : "Switch to Celsius and kilometres")
-            Button { load(fresh: true) } label: { Image(systemName: "arrow.clockwise") }
-                .buttonStyle(.ion).disabled(!store.online || store.weatherLoading).help("Refresh").accessibilityLabel("Refresh")
+            Button("Refresh", systemImage: "arrow.clockwise") { load(fresh: true) }.disabled(!store.online || store.weatherLoading).help("Refresh")
         } content: {
             if !store.weatherError.isEmpty {
                 Label(store.weatherError, systemImage: "exclamationmark.triangle").foregroundStyle(Ion.amber).textSelection(.enabled)
@@ -38,6 +34,8 @@ struct WeatherView: View {
                 Text(store.online ? "Looking at the sky…" : "Not connected.").foregroundStyle(Ion.dim)
             }
         }
+        .searchable(text: $query, placement: .toolbar, prompt: "Another city")
+        .onSubmit(of: .search) { place = clean }
         .task(id: Ask(online: store.online, place: place, metric: metric)) {
             while !Task.isCancelled && store.online {
                 load()
@@ -92,7 +90,7 @@ struct WeatherView: View {
                 }
             }
         } label: { BlockTitle("More") }
-        .disclosureGroupStyle(RowDisclosure())
+        .wholeLine()
     }
 }
 
@@ -316,7 +314,7 @@ private struct AirBlock: View {
             if !main.advice.isEmpty { Text(main.advice).foregroundStyle(Ion.dim).fixedSize(horizontal: false, vertical: true) }
         }
         if air.isNull { Text("No air quality readings for this place right now.").foregroundStyle(Ion.dim) } else {
-            DisclosureGroup("What is in the air") { details }.disclosureGroupStyle(RowDisclosure())
+            DisclosureGroup("What is in the air") { details }.wholeLine()
         }
     }
 

@@ -31,11 +31,12 @@ SwiftUI does not exist on Windows, so "runs on both" means: everything Jarvis *d
 gets the front end that suits it.
 
 ## The Mac app (`mac/`)
-- **Window:** real window buttons on the dark background, narrow icon rail (Chat, Desk, Weather, Runs, Audit, Repair), ⌘1 to ⌘6. ⌘N new conversation,
+- **Window:** Apple's tabs in the window's toolbar (Chat, Desk, Weather, Runs, Audit, Repair), ⌘1 to ⌘6; each screen's buttons and search stand beside them. ⌘N new conversation,
   ⌘L message field, ⌘. stop, ⌘, Settings.
 - **Chat:** globe, state, the last request with its answer, message field. Cards of the current request stand beside the globe,
-  joined to it by a thin line. Approvals stand under it. Earlier conversation waits behind the history button.
-- **Material:** Apple's Liquid Glass for what floats (rail, message field, cards), never glass on glass; plain material before macOS 26.
+  joined to it by a thin line. Approvals stand under it. Earlier conversation waits behind the history button, in an inspector.
+- **Controls:** the system's own tabs, buttons, fields, menus and search; nothing drawn by hand that macOS has. Liquid Glass from macOS 26 on, the
+  standard controls before. macOS gives them only to an app marked as built with that SDK, so `install/make-start.py` sets the mark and checks it.
 - **Menu bar:** status, open, wake word, stop everything, quit. Closing the window leaves Jarvis running.
 - **Notifications** when Jarvis is not in front: a question that waits, a finished answer. A notification can only open the
   app; it cannot approve anything.

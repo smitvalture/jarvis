@@ -19,7 +19,6 @@ struct JarvisApp: App {
                 .modifier(WindowOpener(app: app))
                 .preferredColorScheme(.dark).tint(Ion.ion)
         }
-        .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1100, height: 760)
         .commands { JarvisCommands(store: app.store) }
 
@@ -216,66 +215,47 @@ struct MainWindow: View {
     @Environment(Store.self) private var store
 
     var body: some View {
-        ZStack(alignment: .leading) {
-            Group {
-                switch store.screen {
-                case .chat: ChatView()
-                case .desk: DeskView()
-                case .weather: WeatherView()
-                case .runs: RunsView()
-                case .audit: AuditView()
-                case .repair: RepairView()
-                }
+        @Bindable var store = store
+        Group {
+            switch store.screen {
+            case .chat: ChatView()
+            case .desk: DeskView()
+            case .weather: WeatherView()
+            case .runs: RunsView()
+            case .audit: AuditView()
+            case .repair: RepairView()
             }
-            .padding(.leading, store.screen == .chat ? 0 : 76)  // the globe stays in the middle; pages make room for the rail
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .safeAreaInset(edge: .top, spacing: 0) { LinkBanner() }
-            Rail().padding(.leading, 16)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .safeAreaInset(edge: .top, spacing: 0) { LinkBanner() }
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker("Screen", selection: $store.screen) {
+                    ForEach(Store.Screen.allCases, id: \.self) { screen in
+                        let n = waiting(screen)
+                        Text(n > 0 ? "\(screen.title) \(n)" : screen.title).tag(screen)
+                            .accessibilityLabel(n > 0 ? "\(screen.title), \(n) waiting" : screen.title)
+                    }
+                }
+                .tabs().labelsHidden()
+            }
+            ToolbarItem(placement: .navigation) { SettingsLink().help("Settings (⌘,)") }
+        }
+        .onlyTabsOnTop()
+        .toolbarBackground(store.screen == .chat ? .hidden : .automatic, for: .windowToolbar)  // nothing scrolls under it there
         .background { Backdrop(calm: store.screen != .chat).animation(.easeOut(duration: 0.4), value: store.screen) }
         .frame(minWidth: 780, minHeight: 520)
         .sheet(isPresented: .constant(store.online && store.settings.onboarding_complete == false)) { WelcomeSheet().preferredColorScheme(.dark).tint(Ion.ion) }
     }
-}
 
-/// The way to the other screens: one piece of glass that floats at the left edge.
-private struct Rail: View {
-    @Environment(Store.self) private var store
-
-    var body: some View {
-        VStack(spacing: 2) {
-            ForEach(Array(Store.Screen.allCases.enumerated()), id: \.element) { i, screen in
-                Button { store.screen = screen } label: { RailIcon(symbol: screen.symbol, on: store.screen == screen, badge: badge(screen)) }
-                    .buttonStyle(.plain).help("\(screen.title) (⌘\(i + 1))").accessibilityLabel(screen.title)
-                    .accessibilityValue(badge(screen) > 0 ? "\(badge(screen)) waiting" : "").accessibilityAddTraits(store.screen == screen ? .isSelected : [])
-            }
-            SettingsLink { RailIcon(symbol: "gearshape", on: false, badge: 0) }.buttonStyle(.plain).help("Settings (⌘,)").accessibilityLabel("Settings")
-        }
-        .padding(6)
-        .glassy(.capsule, interactive: true)
-    }
-
-    private func badge(_ screen: Store.Screen) -> Int {
+    /// What waits for the user on a screen; the tab shows the number.
+    private func waiting(_ screen: Store.Screen) -> Int {
         switch screen {
         case .chat: store.screen == .chat ? 0 : store.approvals.count
         case .desk: store.desk.waiting.array.count
         case .repair: store.openFaults
         default: 0
         }
-    }
-}
-
-private struct RailIcon: View {
-    let symbol: String, on: Bool, badge: Int
-    @State private var over = false
-    var body: some View {
-        Image(systemName: symbol).font(.system(size: 16)).foregroundStyle(on ? .white : over ? Ion.text : Ion.dim)
-            .frame(width: 38, height: 38)
-            .background(on ? Ion.ion.opacity(0.28) : over ? .white.opacity(0.08) : .clear, in: .circle)
-            .overlay(alignment: .topTrailing) {
-                if badge > 0 { Text("\(badge)").font(.mono(10, medium: true)).foregroundStyle(Ion.void).padding(.horizontal, 4).background(Ion.gold, in: .capsule) }
-            }
-            .contentShape(.rect).onHover { over = $0 }
     }
 }
 

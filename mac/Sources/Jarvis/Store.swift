@@ -9,16 +9,6 @@ import Observation
         case chat, desk, weather, runs, audit, repair
         var id: Self { self }
         var title: String { rawValue.capitalized }
-        var symbol: String {
-            switch self {
-            case .chat: "bubble.left.and.text.bubble.right"
-            case .desk: "square.grid.2x2"
-            case .weather: "cloud.sun"
-            case .runs: "checklist"
-            case .audit: "list.bullet.clipboard"
-            case .repair: "wrench.and.screwdriver"
-            }
-        }
     }
 
     struct Message: Identifiable, Equatable {

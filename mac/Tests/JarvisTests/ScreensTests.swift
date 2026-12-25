@@ -35,3 +35,26 @@ import Testing
     #expect(sent.allSatisfy { ["", "list"].contains($0.action.str) }, "\(sent)")
     withExtendedLifetime(windows) {}
 }
+
+/// ⌘↩ answers a question that may be answered by key. Nothing on the keyboard answers one that needs a click.
+@Test func onlyAClickAnswersARedCard() async throws {
+    for tier in [2, 3] {
+        let store = Store()
+        var sent: [JSON] = []
+        store.transport = { sent.append(JSON(text: $0)!) }
+        store.apply(["type": "ready", "state": "idle"])
+        store.apply(["type": "approval.request", "approval_id": "a", "call_id": "a", "tool": "t", "tier": .number(Double(tier)), "summary": "Do it?", "timeout_s": 60])
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 480, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: ApprovalCard(approval: store.approvals[0], first: true).environment(store))
+        window.contentView?.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(200))
+        for (key, code, flags) in [("\r", 36, NSEvent.ModifierFlags.command), ("\r", 36, []), (" ", 49, [])] {
+            let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: window.windowNumber,
+                                                      context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: UInt16(code)))
+            if !window.performKeyEquivalent(with: event) { window.sendEvent(event) }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(sent.count { $0.type.str.hasPrefix("approval") } == (tier == 2 ? 1 : 0), "tier \(tier): \(sent)")
+    }
+}
