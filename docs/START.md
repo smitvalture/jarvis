@@ -1,11 +1,10 @@
 # Jarvis: start here
 
 ## Get it
-The files are on the [release page](https://github.com/smitvalture/jarvis/releases/latest). The project is private, so sign in to GitHub first.
-- **Mac** (Apple Silicon): open `Jarvis-…-Mac.dmg` and drag Jarvis onto Applications. macOS refuses the first start, because the
-  app is not signed by Apple: System Settings → Privacy & Security → scroll down → Open Anyway. That is needed once.
-- **Windows:** open `Jarvis-…-Setup.exe`. If Windows says that it protected your PC: More info → Run anyway. A Jarvis that is there
-  already is updated. To remove it: Settings → Apps → Installed apps → Jarvis; settings and conversations stay unless you tick them.
+- **Mac** (Apple Silicon): from the [private project](https://github.com/smitvalture/jarvis/releases/latest), after signing in to GitHub.
+  Open `Jarvis-…-Mac.dmg` and drag Jarvis onto Applications. macOS refuses the first start, because the app is not signed by Apple: System Settings → Privacy & Security → scroll down → Open Anyway. That is needed once.
+- **Windows:** from the [download page](https://github.com/smitvalture/jarvis-downloads/releases/latest), without signing in.
+  Open `Jarvis-…-Setup.exe`. If Windows says that it protected your PC: More info → Run anyway. A Jarvis that is there already is updated. To remove it: Settings → Apps → Installed apps → Jarvis; settings and conversations stay unless you tick them.
 
 Python and its packages are downloaded once: about 3 GB on Windows, about 1.5 GB on a Mac, which asks at the first start.
 For answers Jarvis needs [Ollama](https://ollama.com) with a model, or a key of a model provider.
@@ -14,10 +13,10 @@ For answers Jarvis needs [Ollama](https://ollama.com) with a model, or a key of 
 It updates itself. Once a day Jarvis asks GitHub for a newer version, downloads it quietly and installs it the next time Jarvis
 starts, or at once with Settings → General → Restart Now. The switch "Install updates automatically" is there too; without it,
 Check for Updates does the same by hand. Settings and conversations stay. An update that did not work is not tried again by itself.
-Every update carries the owner's signature; Jarvis leaves anything else alone, even when it comes from the right GitHub project.
+Every update carries the owner's signature; Jarvis leaves anything else alone, even when it comes from the right GitHub page.
 
-Once per device it needs a sign-in, because the project is private: it uses the one of GitHub's `gh` program if
-that is on the computer. Otherwise make a key once on github.com (Settings → Developer settings → Fine-grained tokens;
+On Windows it needs no sign-in. On a Mac it needs one, once, because the Mac app is in the private project: it uses the one of
+GitHub's `gh` program if that is on the computer. Otherwise make a key once on github.com (Settings → Developer settings → Fine-grained tokens;
 only the repository `jarvis`; Contents: Read-only) and paste it where the update page asks for it.
 The version before stays: on a Mac in the Trash, on Windows in `Jarvis-before-update-<date>` next to the Jarvis folder.
 
@@ -64,9 +63,9 @@ Settings still look on: press "Allow…" once more.
 ## Things to say
 | | |
 |---|---|
-| Projects | "Open BeeDee in Cursor" · "What did I change in BeeDee?" · "Start Metro for BeeDee" · "Run the tests of declutter" |
-| Claude Code | "Ask Claude to fix the crash on the login screen in BeeDee" · "Ask Claude how the payment works in Practena" |
-| Git | "Commit BeeDee with the message fix login" · "Push BeeDee" · "New branch login-screen in BeeDee" |
+| Projects | "Open the shop app in Cursor" · "What did I change in the shop app?" · "Start Metro for the shop app" · "Run the tests of the website" |
+| Claude Code | "Ask Claude to fix the crash on the login screen in the shop app" · "Ask Claude how the payment works in the website" |
+| Git | "Commit the shop app with the message fix login" · "Push the shop app" · "New branch login-screen in the shop app" |
 | Phones | "Which simulators are running?" · "Start the iPhone 17 Pro" · "Reload the app" |
 | Computer | "Open Spotify and set the volume to thirty" · "Close Discord" · "What is my ping?" · "Start Valorant" |
 | Files | "Tidy up my Downloads" · "Find my resume" · "Put the files back" |

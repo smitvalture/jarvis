@@ -71,9 +71,22 @@ def test_only_something_newer_is_offered():
 
 
 @pytest.mark.parametrize("status", [401, 403, 404])
-def test_a_private_project_asks_for_a_sign_in(status):
+def test_a_private_project_asks_for_a_sign_in(monkeypatch, status):
+    monkeypatch.setattr(updates, "PUBLIC", False)
     with pytest.raises(updates.SignInNeeded):
         updates.check(github(status=status))
+    monkeypatch.setattr(updates, "PUBLIC", True)  # nobody has to sign in there: it is a limit or a fault of GitHub
+    with pytest.raises(updates.UpdateError, match=f"error .{status}.. Try again later") as error:
+        updates.check(github(status=status))
+    assert not isinstance(error.value, updates.SignInNeeded)
+
+
+def test_the_public_project_never_sees_a_key(monkeypatch):
+    monkeypatch.setattr(updates, "_token", lambda: "a key")
+    for public in (True, False):
+        monkeypatch.setattr(updates, "PUBLIC", public)
+        with updates._client() as client:
+            assert ("Authorization" in client.headers) is not public
 
 
 def test_the_download_is_checked():

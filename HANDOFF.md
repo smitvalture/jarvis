@@ -172,9 +172,12 @@ Known limit: over loudspeakers no local model hears a "stop" spoken exactly whil
 the pauses (`hearing.stops_over`). The way out would be to subtract the sound being played from the microphone (echo cancelling).
 
 A release: raise the version in `src/jarvis/__init__.py`, `pyproject.toml` and `uv.lock`, commit, run `install/make-release.py`
-(needs Xcode and `brew install makensis`), and publish the four files of `dist/` with the tag `v<version>`. The installed apps look
-only at the latest release of `smitvalture/jarvis` and take the file that ends in `-Mac.dmg` or `-Setup.exe`, with the owner's
-signature from `-Signatures.json` (`updates.py`). 1.8.0 and 1.8.1 on Windows look for `-Windows.zip`; drop the zip when nobody has those any more.
+(needs Xcode and `brew install makensis`), and publish the four files of `dist/` with the tag `v<version>`. Then publish `-Setup.exe` and
+`-Signatures.json`, and nothing else, with the same tag in the public project `smitvalture/jarvis-downloads`. Windows looks there from
+1.8.5 on, without a key; the Mac, and Windows up to 1.8.4, look at the latest release of `smitvalture/jarvis`. They take the file that ends
+in `-Mac.dmg` or `-Setup.exe`, with the owner's signature from `-Signatures.json` (`updates.py`). The setup file is public for good: only
+what `SHIPPED` in `make-release.py` names goes in, and `PRIVATE` there lists the words that stop it. Add new project names to that list.
+The Mac app stays private, because its certificate names the owner. 1.8.0 and 1.8.1 on Windows look for `-Windows.zip`; drop the zip when nobody has those any more.
 
 Automatic updates: `Hub._update_loop` looks once a day, `data/update/waiting.json` says what waits. It is installed at the next start:
 on a Mac before the first window (`Update.installWaiting`), on Windows by the setup file with `/UPDATE` (`_setup_takes_over` in
@@ -203,7 +206,7 @@ Own names: `wake.called()` is the name of this computer, set by `WakeListener.ap
 macOS never asks an app to quit while a sheet is open; `AppDelegate.sheetOpened` switches that off for all sheets.
 
 Tried on a real Windows 11 laptop: the setup file (new, update, removal), a failing update, the waiting update and "Restart now".
-Not tried: the daily look on Windows with a real GitHub sign-in, and two computers with different names in one room.
+Not tried: the daily look on Windows with the real GitHub, from start to end, and two computers with different names in one room.
 
 Not tried: a real microphone conversation from start to end, and all of the speaking on a real Windows PC.
 Not tried at all: the floating globe on a real Windows PC (focus, taskbar, see-through, scaling, two monitors).

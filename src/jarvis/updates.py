@@ -4,8 +4,9 @@ On a Mac the app swaps itself (mac/Sources/Jarvis/Update.swift). On Windows it i
 GitHub is asked when the user presses the button and, unless that is switched off, once a day (Hub._update_loop).
 What the daily look finds waits in data/update and is installed the next time Jarvis starts, never while it is used.
 
-The project is private: GitHub answers only with a sign-in. That is the key called "github" in the settings, or else
-the sign-in of GitHub's own `gh` program when it is there. It goes to api.github.com and nowhere else.
+Windows looks in a public project that holds nothing but the setup file, so it needs no key and sends none. The Mac app
+stays in the private project, because its certificate names the owner. There GitHub answers only with a sign-in: the key
+called "github" in the settings, or else the one of GitHub's own `gh` program. It goes to api.github.com and nowhere else.
 
 GitHub only delivers. What counts is the owner's signature over the file's name and fingerprint (install/signing.py): the
 name holds the version, so an older file cannot be passed off as a new one either.
@@ -34,7 +35,8 @@ from .config import DATA_DIR, ROOT
 
 log = logging.getLogger(__name__)
 
-REPO = "smitvalture/jarvis"
+PUBLIC = sys.platform == "win32"
+REPO = "smitvalture/jarvis-downloads" if PUBLIC else "smitvalture/jarvis"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
 PAGE = f"https://github.com/{REPO}/releases/latest"
 ENDING = "-Setup.exe" if sys.platform == "win32" else "-Mac.dmg"
@@ -143,7 +145,7 @@ def _token() -> str | None:
 
 
 def _client() -> httpx.Client:
-    token = _token()
+    token = None if PUBLIC else _token()
     # httpx drops the Authorization header when GitHub sends the download on to its file server.
     return httpx.Client(headers={"User-Agent": "Jarvis", "X-GitHub-Api-Version": "2022-11-28",
                                  **({"Authorization": f"Bearer {token}"} if token else {})},
@@ -155,7 +157,7 @@ def check(client: httpx.Client | None = None) -> dict[str, Any] | None:
     try:
         with client or _client() as http:
             answer = http.get(API, headers={"Accept": "application/vnd.github+json"})
-            if answer.status_code in (401, 403, 404):  # GitHub says "not found" about private projects
+            if not PUBLIC and answer.status_code in (401, 403, 404):  # GitHub says "not found" about private projects
                 raise SignInNeeded("GitHub shows this private project only after a sign-in.")
             if answer.status_code != 200:
                 raise UpdateError(f"GitHub answered with an error ({answer.status_code}). Try again later.")

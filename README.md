@@ -554,8 +554,8 @@ JARVIS
 
 ### Easiest: install from a release
 
-Download the file for your system from the [latest release](https://github.com/smitvalture/jarvis/releases/latest)
-(the project is private: sign in to GitHub first).
+Windows: from the [public download page](https://github.com/smitvalture/jarvis-downloads/releases/latest).
+Mac: from the [latest release](https://github.com/smitvalture/jarvis/releases/latest) of this private project, after signing in to GitHub.
 
 - **Mac (Apple Silicon, macOS 14 or newer)**: open the `.dmg`, drag Jarvis onto Applications and open it there. The app is not
   signed by Apple, so allow it once under System Settings → Privacy & Security → Open Anyway.
