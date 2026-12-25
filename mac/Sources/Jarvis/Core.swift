@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// Starts the Python core, keeps the connection to it, and stops it cleanly.
 final class Core {
@@ -7,6 +7,15 @@ final class Core {
     private var socket: Task<Void, Never>?
     private var connection: URLSessionWebSocketTask?
     private var stopping = false
+    private var settingUp = false
+    private let setup = Setup()
+    private var gone = DispatchSemaphore(value: 0)
+    /// Nothing between this app and its core goes through a proxy.
+    private let session = {
+        let config = URLSessionConfiguration.ephemeral
+        config.connectionProxyDictionary = [:]
+        return URLSession(configuration: config)
+    }()
     private(set) var address: (port: Int, token: String)?
 
     init(store: Store) {
@@ -18,18 +27,31 @@ final class Core {
 
     // MARK: process
 
-    /// The project folder: written into the app when it is built, or given by hand while developing.
-    static var root: URL? {
-        let path = Bundle.main.object(forInfoDictionaryKey: "JarvisRoot") as? String
-            ?? ProcessInfo.processInfo.environment["JARVIS_ROOT"]
-        return path.map { URL(filePath: $0) }
+    func start() {
+        guard process == nil, !settingUp else { return }
+        guard let bundled = Home.bundled, Setup.needed else { return launch() }
+        guard Setup.allowed() else { return NSApp.terminate(nil) }
+        settingUp = true
+        store.link = .settingUp("Setting up…")
+        Task {
+            do {
+                try await setup.run(bundled) { [store] in store.link = .settingUp($0) }
+                settingUp = false
+                if !stopping { launch() }
+            } catch {
+                settingUp = false
+                if !stopping { fail(error.localizedDescription) }
+            }
+        }
     }
 
-    func start() {
-        guard process == nil else { return }
+    private func launch() {
         store.link = .starting
-        guard let root = Self.root else { return fail("This copy of Jarvis does not know where its project folder is. Build it again with install/make-start.py.") }
-        let python = root.appending(path: ".venv/bin/python")
+        guard let root = Home.root, let python = Home.environment?.appending(path: "bin/python"), let data = Home.data else {
+            return fail("This copy of Jarvis does not know where its project folder is. Build it again with install/make-start.py.")
+        }
+        // The downloaded app finds the settings of this one here (see Setup.bringData).
+        if Home.bundled == nil, Bundle.main.bundleIdentifier != nil { UserDefaults.standard.set(root.path, forKey: "JarvisRoot") }
         guard FileManager.default.isExecutableFile(atPath: python.path) else {
             return fail("Jarvis is not set up in \(root.path). Run setup-macos.sh there first.")
         }
@@ -39,12 +61,15 @@ final class Core {
         p.currentDirectoryURL = root
         var environment = ProcessInfo.processInfo.environment
         environment["PYTHONUNBUFFERED"] = "1"
+        environment["JARVIS_DATA_DIR"] = environment["JARVIS_DATA_DIR"] ?? data.path
         environment["JARVIS_PORT"] = environment["JARVIS_PORT"] ?? String(Self.freePort(preferring: 47821))
         p.environment = environment
         let output = Pipe()
         p.standardOutput = output
         p.standardError = FileHandle.nullDevice  // the core writes the same lines to data/jarvis.log
-        p.terminationHandler = { [weak self] ended in
+        gone = DispatchSemaphore(value: 0)
+        p.terminationHandler = { [weak self, gone] ended in
+            gone.signal()
             Task { @MainActor in self?.ended(ended) }
         }
         do { try p.run() } catch { return fail("Python could not be started: \(error.localizedDescription)") }
@@ -64,14 +89,26 @@ final class Core {
 
     /// Interrupts the core so that it also stops Ollama and the jobs it started. Forced only if it hangs.
     func stop() async {
-        stopping = true
-        socket?.cancel()
-        connection?.cancel(with: .goingAway, reason: nil)
-        guard let p = process, p.isRunning else { return }
-        p.interrupt()
+        guard let p = interrupt() else { return }
         for _ in 0..<120 where p.isRunning { try? await Task.sleep(for: .milliseconds(100)) }
         if p.isRunning { p.terminate() }
         process = nil
+    }
+
+    /// The same while the app quits. No task gets a turn then, so this one holds the app until the core is gone (about 2 s).
+    func stopNow() {
+        guard let p = interrupt() else { return }
+        if gone.wait(timeout: .now() + 12) == .timedOut { p.terminate() }
+    }
+
+    private func interrupt() -> Process? {
+        stopping = true
+        setup.stop()
+        socket?.cancel()
+        connection?.cancel(with: .goingAway, reason: nil)
+        guard let p = process, p.isRunning else { return nil }
+        p.interrupt()
+        return p
     }
 
     private func ended(_ which: Process) {
@@ -117,11 +154,8 @@ final class Core {
 
     private func connect(port: Int, token: String) {
         address = (port, token)
-        let config = URLSessionConfiguration.ephemeral
-        config.connectionProxyDictionary = [:]  // this never leaves the computer
-        let session = URLSession(configuration: config)
         socket?.cancel()
-        socket = Task { [weak self] in
+        socket = Task { [weak self, session] in
             var attempt = 0
             while !Task.isCancelled {
                 let ws = session.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)/ws")!)
@@ -154,7 +188,7 @@ final class Core {
               let url = URL(string: "http://127.0.0.1:\(address.port)/api/runs/\(safe)/workbook") else { throw URLError(.badURL) }
         var request = URLRequest(url: url)
         request.setValue("Bearer \(address.token)", forHTTPHeaderField: "Authorization")
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
         return data
     }

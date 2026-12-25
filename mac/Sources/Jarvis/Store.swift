@@ -3,7 +3,7 @@ import Observation
 
 /// Everything the windows show. `apply` is the only place a message from the core changes it.
 @Observable final class Store {
-    enum Link: Equatable { case starting, online, reconnecting, failed(String) }
+    enum Link: Equatable { case starting, online, reconnecting, settingUp(String), failed(String) }
 
     enum Screen: String, CaseIterable, Identifiable {
         case chat, desk, weather, runs, audit, repair

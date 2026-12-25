@@ -55,7 +55,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Hotkeys.shared.register(summon: { [weak self] in self?.summon() },
                                 stop: { [weak self] in self?.stopEverything() })
         floating = FloatingGlobe(store: store) { [weak self] in self?.summon() }
+        // macOS refuses to quit while a sheet is open, without even asking the app. An open question must not keep Jarvis alive.
+        NotificationCenter.default.addObserver(self, selector: #selector(sheetOpened), name: NSWindow.willBeginSheetNotification, object: nil)
         core.start()
+    }
+
+    @objc private func sheetOpened(_ note: Notification) {
+        guard let parent = note.object as? NSWindow else { return }
+        DispatchQueue.main.async { parent.sheets.forEach { $0.preventsApplicationTerminationWhenModal = false } }  // attached only after this notice
     }
 
     /// Closing the window leaves Jarvis in the menu bar, so the wake word and the shortcuts keep working.
@@ -63,8 +70,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidBecomeActive(_ notification: Notification) { notifier.clear() }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        Task { await core.stop(); sender.reply(toApplicationShouldTerminate: true) }
-        return .terminateLater
+        sender.windows.forEach { $0.orderOut(nil) }
+        core.stopNow()
+        return .terminateNow
     }
 
     func summon() {
@@ -123,7 +131,7 @@ struct JarvisCommands: Commands {
 struct WakeWordToggle: View {
     let store: Store
     var body: some View {
-        Toggle("Listen for “Hey Jarvis”", isOn: Binding(
+        Toggle("Listen for “Hey \(store.name)”", isOn: Binding(
             get: { store.settings.voice.wake_word.bool },
             set: { store.patch(["voice": ["wake_word": .bool($0)]]) }))
             .disabled(!store.online)
@@ -174,6 +182,7 @@ extension Store {
     var statusText: String {
         switch link {
         case .starting: return "Starting…"
+        case .settingUp: return "Setting up…"
         case .reconnecting: return "Reconnecting…"
         case .failed: return "Not running"
         case .online: break
@@ -182,7 +191,7 @@ extension Store {
         if voice.active { return "Listening to you" }
         if speaking != nil { return "Speaking" }
         if busy { return agent == "acting" ? "Working" : "Thinking" }
-        return settings.voice.wake_word.bool ? "Ready, listening for “Hey Jarvis”" : "Ready"
+        return settings.voice.wake_word.bool ? "Ready, listening for “Hey \(name)”" : "Ready"
     }
 }
 
@@ -259,6 +268,7 @@ struct LinkBanner: View {
     var body: some View {
         switch store.link {
         case .online: EmptyView()
+        case .settingUp(let step): banner { ProgressView().controlSize(.small); Text(step).lineLimit(1) }
         case .starting: banner { ProgressView().controlSize(.small); Text("Starting Jarvis…") }
         case .reconnecting: banner { ProgressView().controlSize(.small); Text("Lost the connection to the core. Reconnecting…") }
         case .failed(let why):
@@ -266,7 +276,7 @@ struct LinkBanner: View {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Ion.amber)
                 Text(why).textSelection(.enabled)
                 Spacer()
-                if let log = Core.root?.appending(path: "data/jarvis.log"), FileManager.default.fileExists(atPath: log.path) {
+                if let log = Home.data?.appending(path: "jarvis.log"), FileManager.default.fileExists(atPath: log.path) {
                     Button("Show Log") { NSWorkspace.shared.activateFileViewerSelecting([log]) }
                 }
                 Button("Restart") { core?.restart() }.buttonStyle(.ion(.primary))
