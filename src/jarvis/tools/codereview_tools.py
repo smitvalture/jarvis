@@ -16,7 +16,8 @@ from .registry import Args, ToolError, tool
 
 # Looking at a repository must not run what its own settings name: hooks, a file watcher, a signature or diff program,
 # a filter, something that fetches missing files, or anything set up in a repository inside it (a submodule).
-_LOOK = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "log.showSignature=false")
+_LOOK = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "log.showSignature=false",
+         "-c", "color.ui=false", "-c", "color.status=false", "-c", "color.diff=false")
 _LOOK_ENV = {"GIT_OPTIONAL_LOCKS": "0", "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "none"}
 _STATUS = ("status", "--ignore-submodules=dirty")
 _DIFF = ("diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", "--submodule=short")
@@ -26,22 +27,29 @@ def look(args: Sequence[str], cwd: str | Path) -> tuple[int, str, str]:
     """Read-only git: exit code, output, errors. Every filter is off, so a large file (LFS) that git has to read again
     can be listed as changed although it isn't."""
     git = work.program("git")
-    if git is None:
+    if git is None or git.lower().endswith((".cmd", ".bat")):  # cmd.exe would act on signs in the arguments
         raise ToolError("Git is not installed.")
 
-    def run(*argv: str) -> tuple[int, str, str]:
+    def run(*argv: str) -> tuple[int, bytes, bytes]:
         done = subprocess.run([git, *_LOOK, *argv], cwd=cwd, env={**work.child_env(), **_LOOK_ENV}, timeout=30,
                               stdin=subprocess.DEVNULL, capture_output=True, check=False, creationflags=host.NO_WINDOW)
-        return done.returncode, done.stdout.decode("utf-8", errors="replace"), done.stderr.decode("utf-8", errors="replace")
+        return done.returncode, done.stdout, done.stderr
+
+    def filters(*off: str) -> set[bytes]:
+        """The filter settings that name a program. The last one counts when a setting is there twice."""
+        code, out, err = run(*off, "config", "-z", "--list")
+        if code:
+            raise ToolError(f"The settings of this repository can't be read: {err.decode('utf-8', 'replace')[:300]}")
+        values = dict(entry.partition(b"\n")[::2] for entry in out.split(b"\0"))
+        return {k for k, v in values.items() if v and k.startswith(b"filter.") and k.endswith((b".clean", b".smudge", b".process"))}
 
     try:
-        keys = run("config", "-z", "--name-only", "--get-regexp", r"^filter\.")[1].split("\0")
-        off = []
-        for name in sorted({k.rpartition(".")[0] for k in keys if k}):
-            if "=" in name:  # -c would cut the name there and leave the filter on
-                raise ToolError("This repository has a filter with a name that Jarvis can't switch off, so it does not look into it.")
-            off += [x for end in ("clean=", "smudge=", "process=", "required=false") for x in ("-c", f"{name}.{end}")]
-        return run(*off, *args)
+        names = {k.rpartition(b".")[0].decode("utf-8", "replace") for k in filters()}
+        off = [x for name in sorted(names) for end in ("clean=", "smudge=", "process=", "required=false") for x in ("-c", f"{name}.{end}")]
+        if names and filters(*off):  # a name that can't be passed on as it is, with "=" or broken letters
+            raise ToolError("This repository has a filter that Jarvis can't switch off, so it does not look into it.")
+        code, out, err = run(*off, *args)
+        return code, out.decode("utf-8", errors="replace"), err.decode("utf-8", errors="replace")
     except subprocess.TimeoutExpired as exc:
         raise ToolError(f"git {args[0]} took too long.") from exc
     except OSError as exc:

@@ -199,16 +199,20 @@ def _classify_git(a: GitActionArgs) -> tuple[Tier, str]:
     detail = ""
     if a.action in ("commit", "push"):
         # every new file and the new name of a moved one, because each is checked for keys below
-        ask = [*_STATUS, "--short", "--untracked-files=all", "--no-renames"] if a.action == "commit" else ["log", "@{u}..", "--oneline"]
-        text = look(ask, p.path)[1]
-        rows = text.splitlines()
+        ask = [*_STATUS, "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"] if a.action == "commit" else \
+            ["log", "@{u}..", "--oneline", "-z"]
+        code, text, err = look(ask, p.path)
+        if code and a.action == "commit":
+            raise ToolError(f"Git could not say what has changed in {p.name}: {err[:300]}")
+        rows = [r for r in text.split("\0") if r]
         if a.action == "commit":
             if not rows:
                 raise ToolError(f"There is nothing to commit in {p.name}.")
-            keys = [r[3:].strip('"') for r in rows if is_sensitive_path(p.path / r[3:].strip('"'))]
+            keys = [r[3:] for r in rows if is_sensitive_path(p.path / r[3:])]
             if keys:
                 raise ToolError(f"{', '.join(keys[:5])} can hold keys or passwords and would be committed. Tell the user to add "
                                 "it to .gitignore or to commit by hand.")
+        rows = [re.sub(r"[\x00-\x1f\x7f]", "?", r) for r in rows]  # a file name must not add lines to the question
         detail = "\n" + "\n".join(rows[:15]) + (f"\nand {len(rows) - 15} more" if len(rows) > 15 else "")
     if a.action == "push":
         branch = look(["branch", "--show-current"], p.path)[1].strip()

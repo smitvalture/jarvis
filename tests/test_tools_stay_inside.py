@@ -103,18 +103,25 @@ async def test_looking_at_a_repository_changes_and_starts_nothing(repo, tmp_path
     assert (await call("project_status", project="repo"))["git"]["last_commit"].startswith("with inner")
     assert "a.txt" in work_tools._classify_git(work_tools.GitActionArgs(project="repo", action="commit", text="x"))[1]
     assert not ran.exists()
-    git("config", "filter.a=b.clean", str(script))
-    with pytest.raises(ToolError, match="can't switch off"):
-        await call("git_status", path=str(folder))
-    assert not ran.exists()
+    settings = folder / ".git/config"
+    before = settings.read_bytes()
+    for name in (b"a=b", b"a\xff"):
+        settings.write_bytes(before + b'[filter "' + name + b'"]\n\tclean = ' + str(script).encode() + b"\n")
+        (folder / ".gitattributes").write_bytes(b"a.txt filter=" + name + b"\n")
+        with pytest.raises(ToolError, match="can't switch off"):
+            await call("git_status", path=str(folder))
+        assert not ran.exists()
 
 
 @pytest.mark.skipif(not shutil.which("git"), reason="needs git")
-@pytest.mark.parametrize("how", ["changed", "in a new folder", "moved"])
+@pytest.mark.parametrize("how", ["changed", "in a new folder", "moved", "in colour"])
 def test_a_key_file_is_never_committed(repo, monkeypatch, how):
     folder, git = repo
     monkeypatch.setattr(work_tools, "_project", lambda _: work.Project("repo", folder, "git", {}, ""))
-    if how == "changed":  # first in the list, where git's line starts with a space
+    if how == "in colour":
+        git("config", "color.status", "always")
+        git("config", "color.ui", "always")
+    if how in ("changed", "in colour"):  # first in the list, where git's line starts with a space
         (folder / ".env").write_text("A=1")
         git("add", ".")
         git("commit", "-qm", "oops")
