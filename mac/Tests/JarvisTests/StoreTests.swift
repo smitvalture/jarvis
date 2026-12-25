@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Testing
 @testable import Jarvis
 
@@ -193,4 +193,37 @@ private func online(_ extra: [String: JSON] = [:]) -> (Store, () -> [JSON], () -
     #expect(s.voice.waiting && s.screen == .audit)
     s.apply(["type": "voice.session", "state": "listening", "text": "and tomorrow"])
     #expect(!s.voice.waiting && s.voice.active)
+}
+
+@Test func anUpdateIsInstalledOnlyWhenItIsReady() {
+    let (s, _, effects) = online()
+    s.apply(["type": "update", "state": "downloading", "percent": 40])
+    #expect(s.update.percent.int == 40 && effects().isEmpty)
+    s.apply(["type": "update", "state": "ready", "path": "/tmp/new/Jarvis.app"])
+    #expect(effects() == [.install(path: "/tmp/new/Jarvis.app")])
+}
+
+@Test func theNewAppTakesThePlaceOfTheOldOne() throws {
+    let files = FileManager.default, folder = files.temporaryDirectory.appending(path: UUID().uuidString)
+    let app = folder.appending(path: "Jarvis Old \(UUID().uuidString).app"), fresh = folder.appending(path: "new/Jarvis.app")
+    for (url, text) in [(app, "old"), (fresh, "new")] {
+        try files.createDirectory(at: url, withIntermediateDirectories: true)
+        try text.write(to: url.appending(path: "is"), atomically: true, encoding: .utf8)
+    }
+    try Update.install(fresh, over: app)
+    #expect(try String(contentsOf: app.appending(path: "is"), encoding: .utf8) == "new")
+    #expect(throws: (any Error).self) { try Update.install(folder.appending(path: "missing.app"), over: app) }
+    #expect(try String(contentsOf: app.appending(path: "is"), encoding: .utf8) == "new")
+    let trash = try files.url(for: .trashDirectory, in: .userDomainMask, appropriateFor: nil, create: false).appending(path: app.lastPathComponent)
+    try? files.removeItem(at: trash)
+    try files.removeItem(at: folder)
+}
+
+@Test func aClickMadeByAProgramDoesNotCount() throws {
+    func click(from pid: Int64) throws -> NSEvent {
+        let event = try #require(CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: .zero, mouseButton: .left))
+        event.setIntegerValueField(.eventSourceUnixProcessID, value: pid)
+        return try #require(NSEvent(cgEvent: event))
+    }
+    #expect(try Mouse.byHand(click(from: 0)) && !Mouse.byHand(click(from: 4242)))
 }

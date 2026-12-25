@@ -160,10 +160,16 @@ class HealthAction(_Client):
     path: str = Field("", max_length=1000)
 
 
+class UpdateAction(_Client):
+    """Settings, About: look for a newer Jarvis, install it, or open the download page."""
+    type: Literal["update.action"]
+    action: Literal["check", "install", "page"]
+
+
 ClientMessage = Annotated[
     Hello | UserMessage | RunCancel | ApprovalRespond | ConversationNew | SettingsSet | SecretSet
     | ProvidersRefresh | AuditQuery | WindowControl | WakeCalibrate | VoiceTrain | VoicePreview | VoiceListen | WindowOpen | SelfHeal | ClientError | RunCenter
-    | WeatherGet | DeskGet | DeskAction | ConnectionsGet | PhoneAction | HealthAction,
+    | WeatherGet | DeskGet | DeskAction | ConnectionsGet | PhoneAction | HealthAction | UpdateAction,
     Field(discriminator="type"),
 ]
 client_adapter: TypeAdapter[ClientMessage] = TypeAdapter(ClientMessage)
@@ -172,14 +178,14 @@ CLIENT_TYPES = frozenset({
     "hello", "user.message", "run.cancel", "approval.respond", "conversation.new", "settings.set", "secret.set",
     "providers.refresh", "audit.query", "window.control", "wake.calibrate", "voice.train", "voice.preview", "voice.listen", "window.open",
     "selfheal.action", "client.error", "runs.action", "weather.get", "desk.get", "desk.action", "connections.get",
-    "phone.action", "health.action",
+    "phone.action", "health.action", "update.action",
 })
 
 SERVER_TYPES = frozenset({
     "ready", "state", "telemetry", "providers", "history", "user.echo", "assistant.start", "assistant.delta",
     "assistant.done", "tool.start", "tool.end", "approval.request", "approval.resolved", "settings",
     "audit.page", "ui.focus", "notice", "error", "integrations", "wake.calibration", "voice.training", "voice.session", "voice.level", "voice.speaking",
-    "selfheal", "weather", "desk", "avatar", "desk.show", "connections",
+    "selfheal", "weather", "desk", "avatar", "desk.show", "connections", "update",
     "memory.update", "schedule.fire", "agent.update", "clipboard.new", "screen.capture",
     "telegram.message", "ha.state",
     "bg_task.update", "bg_task.step", "research.progress", "research.done",

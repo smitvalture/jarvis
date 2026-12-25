@@ -183,7 +183,7 @@ private struct GeneralSettings: View {
                 Label("Another app already uses \(Hotkeys.shared.taken.joined(separator: " and ")).", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
             }
         }
-        Section { LabeledContent("Version", value: store.version) }
+        UpdateSection()
     }
 
     private func setLogin(_ on: Bool) {

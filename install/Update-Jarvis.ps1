@@ -5,13 +5,22 @@
 .DESCRIPTION
   Settings, conversations and models (the "data" folder) are not touched. Every file that gets replaced is kept in a
   folder called Jarvis-before-update-<date> beside Jarvis. Asks before it downloads anything. No administrator rights.
+
+.PARAMETER Go
+  Started by Jarvis itself after a click on "Update and restart": ask nothing, wait until Jarvis has quit, start it again.
 #>
-param([string]$Target = (Join-Path $env:USERPROFILE 'Jarvis'))
+param([string]$Target = (Join-Path $env:USERPROFILE 'Jarvis'), [switch]$Go)
 
 $ErrorActionPreference = 'Stop'
 $source = (Resolve-Path (Split-Path -Parent $PSScriptRoot)).Path
 
 function Say($text) { Write-Host "  $text" }
+
+trap {
+    Write-Host "  $_" -ForegroundColor Red
+    if ($Go) { Read-Host '  Press Enter to close this window' }
+    exit 1
+}
 
 function Copy-New([string]$backup) {
     foreach ($file in Get-ChildItem -LiteralPath $source -Recurse -File -Force) {
@@ -43,13 +52,14 @@ if (-not (Test-Path -LiteralPath (Join-Path $Target 'pyproject.toml'))) {
     return
 }
 
+$waited = 0
 while (Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$Target\", 'OrdinalIgnoreCase') }) {
+    if ($Go -and $waited -lt 60) { if (-not $waited) { Say 'Waiting until Jarvis has closed...' }; $waited++; Start-Sleep -Seconds 1; continue }
     Read-Host '  Jarvis is running. Right-click its icon near the clock and choose Quit (if a second icon appears, that one too), then press Enter'
 }
 
-Say 'This needs two more Python packages from pypi.org (ptts and transcribe-cpp).'
-Say 'The natural voice and the better hearing then load about 600 MB from huggingface.co, once, when voice is on.'
-if ((Read-Host '  Go on? [Y/n]') -match '^[Nn]') { Say 'Nothing was changed.'; return }
+Say 'New Python packages, if this version needs any, are downloaded from pypi.org.'
+if (-not $Go -and (Read-Host '  Go on? [Y/n]') -match '^[Nn]') { Say 'Nothing was changed.'; return }
 
 Copy-New $backup
 if (-not (Test-Path -LiteralPath $backup)) { $backup = "$Target-before-update-... (from an earlier run)" }
@@ -73,4 +83,4 @@ if ($LASTEXITCODE -ne 0) { throw "The start icon could not be made. The old file
 & $python -m jarvis --doctor
 Write-Host ''
 Write-Host 'Jarvis is up to date.' -ForegroundColor Green
-if ((Read-Host '  Start it now? [Y/n]') -notmatch '^[Nn]') { Start-Process -FilePath (Join-Path $Target 'Jarvis.lnk') }
+if ($Go -or (Read-Host '  Start it now? [Y/n]') -notmatch '^[Nn]') { Start-Process -FilePath (Join-Path $Target 'Jarvis.lnk') }

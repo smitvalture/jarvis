@@ -184,7 +184,11 @@ def main() -> None:
         if globe:
             hub.floats = lambda: globe.visible
 
-    hub.summon = bring_forward
+    def quit_for_update() -> None:
+        background["updating"] = True
+        quit_app()
+
+    hub.summon, hub.quit_for_update = bring_forward, quit_for_update
     hotkeys = HotkeyThread(summon, kill)
     if not args.exit_with_parent:  # the Mac app has its own
         hotkeys.start()
@@ -238,7 +242,7 @@ def main() -> None:
         # The core does this too, but an open window can keep it from finishing in time
         ollama_native.SERVER.stop()
         work.JOBS.stop_all()
-        if listen_after:
+        if listen_after and not background.get("updating"):  # it would hold on to the files that are to be replaced
             try:  # Jarvis is quitting for real: a small listener stays so its name still brings it back
                 sentinel.spawn_sentinel()
             except OSError:

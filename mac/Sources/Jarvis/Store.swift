@@ -79,7 +79,7 @@ import Observation
     }
 
     /// What a message asks of the rest of the app.
-    enum Effect: Equatable { case summon, notify(id: String, title: String, body: String) }
+    enum Effect: Equatable { case summon, notify(id: String, title: String, body: String), install(path: String) }
 
     var link = Link.starting
     var screen = Screen.chat
@@ -113,6 +113,7 @@ import Observation
     var selfheal = JSON.null
     var calibration = JSON.null
     var training = JSON.null
+    var update = JSON.null
 
     @ObservationIgnored var transport: (String) -> Void = { _ in }
     @ObservationIgnored var effect: (Effect) -> Void = { _ in }
@@ -252,6 +253,9 @@ import Observation
         case "connections": connections = m
         case "selfheal": selfheal = m
         case "avatar": avatar = m
+        case "update":
+            update = m
+            if m.state.string == "ready", let path = m.path.string { effect(.install(path: path)) }
         case "audit.page":
             audit = (m.append.bool ? audit.items + m.items.array : m.items.array, m.has_more.bool, true)
         case "runs.page": mergeRuns(m)

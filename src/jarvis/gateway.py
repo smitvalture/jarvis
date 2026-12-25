@@ -7,9 +7,11 @@ import hmac
 import json
 import logging
 import re
+import sys
 import tempfile
 import threading
 import time
+import webbrowser
 from collections.abc import Callable
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
@@ -23,8 +25,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
 from . import (
-    __version__, ack, ears, game_rest, hearing, host, kokoro, mcp_oauth, phonon, protocol, secrets, selfheal, speech, telemetry, tray, voice_training,
-    work, workflows,
+    __version__, ack, ears, game_rest, hearing, host, kokoro, mcp_oauth, phonon, protocol, secrets, selfheal, speech, telemetry, tray, updates,
+    voice_training, work, workflows,
 )
 from . import wake as wake_mod
 from .agents import AgentManager, PlanManager
@@ -428,6 +430,9 @@ class Hub:
         self._converse = True  # the setting
         self._conversing = False  # Jarvis listens again after every answer, until "stop"
         self._handed_over = 0.0  # when a spoken request went to the window, which sends it back as a message
+        self.quit_for_update: Callable[[], None] | None = None  # set by the entry point (Windows)
+        self._release: dict[str, Any] | None = None  # the newer version that was found
+        self._updating = False
         self.floats: Callable[[], bool] = bool  # set by the entry point: the floating globe shows what goes on
         self.window_control = window_control
         self.can_background = False  # set by the entry point once the notification-area icon is up
@@ -1339,6 +1344,39 @@ class Hub:
             avatar=await asyncio.to_thread(digital_human_tools.current_state),
         )
 
+    async def _update(self, install: bool) -> None:
+        """Look for a newer release and, once the user has said so, fetch it and hand it over."""
+        async def tell(state: str, **more: Any) -> None:
+            await self.broadcast(msg("update", state=state, **more))
+
+        try:
+            if not install or not self._release:
+                await tell("checking")
+                self._release = await asyncio.to_thread(updates.check)
+            if not (release := self._release):
+                await tell("current")
+                return
+            about = {"version": release["version"], "notes": release["notes"], "size": release["size"]}
+            if not install:
+                await tell("available", **about)
+                return
+            await tell("downloading", percent=0, **about)
+            file = await asyncio.to_thread(updates.download, release, lambda percent: self.call_soon(
+                lambda: tell("downloading", percent=percent, **about)))
+            ready = await asyncio.to_thread(updates.unpack, file, release["version"])
+            await tell("ready", path=str(ready), **about)  # the Mac app takes over from here
+            if sys.platform == "win32":
+                await asyncio.to_thread(updates.start_windows_updater, ready)
+                if self.quit_for_update:
+                    await asyncio.to_thread(self.quit_for_update)
+        except updates.UpdateError as exc:
+            await tell("signin" if isinstance(exc, updates.SignInNeeded) else "failed", error=str(exc))
+        except OSError as exc:
+            log.warning("the update failed", exc_info=True)
+            await tell("failed", error=f"The update could not be installed: {exc}")
+        finally:
+            self._updating = False
+
     # -- message dispatch -----------------------------------------------------------------------
 
     async def _run_center(self, ws: WebSocket, request: protocol.RunCenter) -> None:
@@ -1542,6 +1580,12 @@ class Hub:
                 elif m.action == "dismiss":
                     self.healer.dismiss(m.fault_id)
                 await ws.send_text(json.dumps(msg("selfheal", **self.faults.snapshot())))
+            case protocol.UpdateAction():
+                if m.action == "page":
+                    await asyncio.to_thread(webbrowser.open, updates.PAGE)
+                elif not self._updating:
+                    self._updating = True
+                    self.call_soon(lambda: self._update(m.action == "install"))
             case protocol.WindowControl():
                 if self.window_control:
                     await asyncio.to_thread(self.window_control, m.action)

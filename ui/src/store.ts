@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type {
   AvatarState, ClientMessage, Connections, DeskSnapshot, WeatherReport,
-  AgentState, ApprovalRequest, AuditItem, CalibrationItem, Fault, Integrations, Panel, ProviderStatus, Recovery, RunPage, ServerMessage, Settings, Telemetry, Tier, ToolStatus, VoiceTraining,
+  AgentState, ApprovalRequest, AuditItem, CalibrationItem, Fault, Integrations, Panel, ProviderStatus, Recovery, RunPage, ServerMessage, Settings, Telemetry, Tier, ToolStatus, UpdateState, VoiceTraining,
 } from './protocol';
 
 export type View = 'console' | 'desk' | 'weather' | 'audit' | 'repair' | 'settings' | 'runs';
@@ -54,6 +54,7 @@ export interface HudState {
   calibration: { state: 'idle' | 'listening' | 'done' | 'unavailable'; items: CalibrationItem[] };
   selfheal: { faults: Fault[]; repairs: Recovery[] };
   training: VoiceTraining | null;
+  update: UpdateState | null;
   speaking: number | null; // how loud Jarvis's own voice is right now; null = silent
   // A spoken request in progress: Jarvis heard its name and is listening until the user finishes.
   voice: { active: boolean; text: string; level: number; startedAt: number; windowS: number };
@@ -239,6 +240,10 @@ export function reduce(s: HudState, m: ServerMessage): Partial<HudState> {
       const { type: _type, ...state } = m;
       return { avatar: state };
     }
+    case 'update': {
+      const { type: _type, ...update } = m;
+      return { update };
+    }
     case 'selfheal':
       return { selfheal: { faults: m.faults, repairs: m.repairs } };
     case 'wake.calibration':
@@ -288,6 +293,7 @@ export const initialState = {
   calibration: { state: 'idle' as const, items: [] as CalibrationItem[] },
   selfheal: { faults: [] as Fault[], repairs: [] as Recovery[] },
   training: null,
+  update: null as UpdateState | null,
   speaking: null as number | null,
   voice: { active: false, text: '', level: 0, startedAt: 0, windowS: 10 },
 };

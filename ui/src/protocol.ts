@@ -47,6 +47,11 @@ export interface VoiceTraining {
   index: number; total: number; sentence: string; heard?: string; note?: string; accepted?: boolean; result?: TrainingResult;
 }
 
+export interface UpdateState {
+  state: 'checking' | 'current' | 'available' | 'downloading' | 'ready' | 'signin' | 'failed';
+  version?: string; notes?: string; size?: number; percent?: number; error?: string; path?: string;
+}
+
 export interface CalibrationItem { text: string; recognised: boolean; alias: string }
 
 export interface ToolInfo { name: string; description: string; tier: Tier; module: string }
@@ -310,6 +315,7 @@ export type ServerMessage =
   | { type: 'ui.focus'; reason?: 'hotkey' | 'wake'; text?: string } // text: command spoken after the wake word
   | ({ type: 'integrations' } & Integrations)
   | { type: 'selfheal'; faults: Fault[]; repairs: Recovery[] }
+  | ({ type: 'update' } & UpdateState)
   | { type: 'wake.calibration'; state: 'listening' | 'done' | 'unavailable'; items: CalibrationItem[] }
   | ({ type: 'voice.training' } & VoiceTraining)
   /** `follow`: the conversation goes on after an answer. window_s 0: no end in sight. */
@@ -346,6 +352,7 @@ export type ClientMessage =
   | { type: 'connections.get' }
   | { type: 'phone.action'; action: 'enable' | 'disable' | 'pair' | 'cancel_pairing' | 'revoke' | 'revoke_all' | 'push_token'; id?: string }
   | { type: 'health.action'; action: 'sync' | 'import'; path?: string }
+  | { type: 'update.action'; action: 'check' | 'install' | 'page' }
   | { type: 'desk.action'; action: 'todo_done' | 'todo_add' | 'inbox_read' | 'inbox_archive' | 'inbox_sync'
       | 'feeds_refresh' | 'feeds_add_local' | 'memo_start' | 'memo_stop' | 'memo_delete'; id?: string; text?: string }
   | { type: 'user.message'; text: string }

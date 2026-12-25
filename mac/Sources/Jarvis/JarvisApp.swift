@@ -90,6 +90,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch effect {
         case .summon: summon()
         case .notify(let id, let title, let body): notifier.show(id: id, title: title, body: body)
+        case .install(let path):
+            do {
+                try Update.install(URL(filePath: path))
+                try Update.reopen()
+                NSApp.terminate(nil)
+            } catch { store.update = ["state": "failed", "error": .string(error.localizedDescription)] }
         }
     }
 }
