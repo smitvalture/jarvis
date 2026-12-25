@@ -24,9 +24,9 @@ export function AutonomySection({ settings }: { settings: SettingsT }) {
           <span>Jarvis asks before each click, keystroke or page action once it has read a screen, page, file or email. Safest.</span>
         </button>
         <button role="radio" aria-checked={trusted} className={trusted ? 'is-on is-warn' : ''}
-          onClick={() => { if (trusted || window.confirm('In Trusted mode Jarvis clicks, types and browses without asking, including after reading web pages and emails that could contain misleading instructions.\n\nSending email, calls, shell commands, file writes, deletions, power actions and external servers will still ask.\n\nTurn on Trusted mode?')) patch({ autonomy: 'trusted' }); }}>
+          onClick={() => { if (trusted || window.confirm('In Trusted mode Jarvis clicks, types and browses without asking, including after reading web pages and emails that could contain misleading instructions.\n\nSending email, calls, shell commands, file writes, deletions, power actions and external servers will still ask. So will clicks and typing in a terminal or a file manager, opening programs and scripts, putting files into your projects and replacing a skill.\n\nTurn on Trusted mode?')) patch({ autonomy: 'trusted' }); }}>
           <strong>Trusted</strong>
-          <span>Jarvis operates apps and websites hands-off. It still asks before sending email, calling, running shell commands, writing or deleting files, and power actions.</span>
+          <span>Jarvis operates apps and websites hands-off. It still asks before sending email, calling, running shell commands, writing or deleting files, and power actions, and each time before it types in a terminal, opens a program file, puts files into a project or replaces a skill.</span>
         </button>
       </div>
       {trusted && (

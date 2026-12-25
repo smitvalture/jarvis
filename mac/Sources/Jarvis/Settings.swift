@@ -168,7 +168,7 @@ private struct GeneralSettings: View {
             .confirmationDialog("Let Jarvis click, type and browse without asking?", isPresented: $askTrusted) {
                 Button("Let It Work Without Asking", role: .destructive) { store.set(nil, "autonomy", "trusted") }
             } message: {
-                Text("A web page or email could contain text that tries to mislead it. It still asks before it sends email, calls, runs commands, writes or deletes files, or turns this Mac off.")
+                Text("A web page or email could contain text that tries to mislead it. It still asks before it sends email, calls, runs commands, writes or deletes files, or turns this Mac off, and each time before it types in a terminal, clicks in Finder, opens a program file, puts files into a project or replaces a skill.")
             }
             Help(store.settings.autonomy.string == "trusted"
                  ? "On. Watch what it does, and press ⌃⌥⌫ to stop everything."
