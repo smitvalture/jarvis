@@ -3,7 +3,7 @@ Our own defaults (local only) are tested in test_work.py."""
 
 import pytest
 
-from jarvis import work
+from jarvis import models, work
 from jarvis.config import DEFAULT_SETTINGS
 from jarvis.orchestrator import Orchestrator
 from jarvis.providers import ollama_native
@@ -18,6 +18,7 @@ async def _nothing(self):
 @pytest.fixture(autouse=True)
 def original_defaults(request, monkeypatch):
     monkeypatch.setattr(ollama_native.SERVER, "start", lambda: False)  # a test never starts a program of the owner
+    monkeypatch.setattr(models, "fetch", lambda *a: None)  # or downloads 600 MB because it turned the voice on
     monkeypatch.setattr(work, "known_names", list)  # and never looks through the owner's projects
     if request.module.__name__ != "test_work":
         monkeypatch.setattr(Orchestrator, "warm_up", _nothing)  # their prepared answers are for the requests

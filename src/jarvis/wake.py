@@ -4,10 +4,13 @@ Two local stages listen to the default microphone. Nothing is recorded to disk o
 
 1. Fast path — openWakeWord (ONNX) scores every 80 ms frame. It was trained on "hey Jarvis" and fires
    almost instantly on that phrase, but measurements showed plain "Jarvis" is unreliable in room noise.
-2. Speech path — an energy detector cuts the audio into utterances and a small local Whisper model
+2. Speech path — a small voice detector cuts the audio into utterances and a small local Whisper model
    transcribes each one. If the text contains "Jarvis" anywhere, Jarvis wakes and the rest of what
    was said becomes the request. Measured on synthesized speech at 0, -30 and -40 dB with noise: "Jarvis" and
    "Jarvis, open Chrome" recognised every time; "Travis…", "service", "harvest" never matched.
+
+The request after the name is heard by two models (see ears.py). While Jarvis itself is talking, what the microphone
+picks up of its own voice is ignored.
 
 Transcripts of speech that does not contain the wake word are discarded immediately and never logged.
 """
@@ -26,6 +29,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from . import ears, hearing
 from .config import DATA_DIR
 from .voice_training import apply_corrections
 from .voiceprint import Voiceprint, trim
@@ -47,8 +51,9 @@ DEBUG_HEARD = os.environ.get("JARVIS_WAKE_DEBUG") == "1"
 EARLY_FRAMES = 9  # ~0.7 s into an utterance, transcribe what there is so the name is caught before it ends
 RING_FRAMES = 24  # ~1.9 s of recent audio kept in memory for those checks
 LISTEN_WINDOW_S = 10.0  # default: how long Jarvis keeps listening after its name (Settings: 5-30 s)
-LISTEN_PAUSE_S = 2.5  # default: act sooner once the user has been quiet this long (0 = always use the full window)
+LISTEN_PAUSE_S = 1.2  # default: act sooner once the user has been quiet this long (0 = always use the full window)
 LOOKBACK_S = 6.0  # "open the calculator… Jarvis": a sentence finished this recently before the name is the request
+FOLLOW_WINDOW_S = 300.0  # in a conversation: go back to sleep after this long without a word
 LISTEN_OVERRUN_S = 6.0  # if the user is mid-sentence when the window ends, let them finish (up to this long)
 PARTIAL_EVERY_FRAMES = 11  # refresh the live transcript about every 0.9 s
 SILENCE_PEAK = 3  # of 32767: only true digital silence (a muted or blocked device) counts
@@ -147,6 +152,32 @@ def normalise_phrase(text: str) -> str:
     return " ".join(m.group(0).lower() for m in _WORD_RE.finditer(text))
 
 
+def _name_at(text: str, aliases: tuple[str, ...] = ()) -> tuple[int, int] | None:
+    """Where the name stands in the text, with a greeting before it: (start, end)."""
+    words = list(_WORD_RE.finditer(text))
+    lowered = [w.group(0).lower() for w in words]
+    for i, word in enumerate(lowered):
+        spans = [len(a.split()) for a in aliases if a.split() and lowered[i:i + len(a.split())] == a.split()]
+        span = spans[0] if spans else 1 if _is_name(word) else 0
+        if not span and i + 1 < len(lowered) and lowered[i + 1] in _SPLIT_NAMES.get(word, ()):
+            span = 2
+        if span:
+            return words[i - 1 if i >= 1 and lowered[i - 1] in _GREETINGS else i].start(), words[i + span - 1].end()
+    return None
+
+
+def without_own_voice(text: str, saying: str, aliases: tuple[str, ...] = (), called: bool = False) -> str:
+    """Jarvis was talking when its name was called, and the microphone heard both: keep what begins with the name.
+    `called`: the name was heard by its sound, so its own sentences go even if the name is not among the words."""
+    at = _name_at(text, aliases)
+    if at is None and called:
+        sentences = re.split(r"(?<=[.?!]) +", text)
+        while sentences and hearing.is_echo(sentences[0], saying):
+            sentences.pop(0)
+        return " ".join(sentences)
+    return text[at[0]:] if at and hearing.is_echo(text[:at[0]], saying) else text
+
+
 def find_wake(text: str, aliases: tuple[str, ...] = ()) -> tuple[bool, str]:
     """Does the transcript contain the wake word, and what is being asked?
 
@@ -154,28 +185,10 @@ def find_wake(text: str, aliases: tuple[str, ...] = ()) -> tuple[bool, str]:
     Chrome" all give the request "open Chrome" (the name and a greeting before it are taken out).
     `aliases` are extra spellings learned from the user's own voice (normalised phrases of 1-3 words).
     """
-    words = list(_WORD_RE.finditer(text))
-    lowered = [w.group(0).lower() for w in words]
-    hit: tuple[int, int] | None = None  # (index of first word of the name, number of words it spans)
-    for i, word in enumerate(lowered):
-        for alias in aliases:
-            parts = alias.split()
-            if parts and lowered[i:i + len(parts)] == parts:
-                hit = (i, len(parts))
-                break
-        if hit is None and _is_name(word):
-            hit = (i, 1)
-        if hit is None and i + 1 < len(lowered) and lowered[i + 1] in _SPLIT_NAMES.get(word, ()):
-            hit = (i, 2)
-        if hit:
-            break
-    if hit is None:
+    at = _name_at(text, aliases)
+    if at is None:
         return False, ""
-    first, span = hit
-    cut_from = first - 1 if first >= 1 and lowered[first - 1] in _GREETINGS else first
-    before = text[:words[cut_from].start()]
-    after = text[words[first + span - 1].end():]
-    after = after.removeprefix("'s")
+    before, after = text[:at[0]], text[at[1]:].removeprefix("'s")
     before, after = before.strip(" .,!?;:-"), after.strip(" .,!?;:-")
     command = f"{before} {after}" if before and after else before or after
     return True, re.sub(r"\s+", " ", command).strip(" .,!?;:-")
@@ -205,41 +218,91 @@ def match_wake(text: str, aliases: tuple[str, ...], hint: float) -> tuple[bool, 
     return woke, command
 
 
-def transcribe(stt: Any, pcm: Any) -> str:
+def request_in(text: str, aliases: tuple[str, ...] = (), other: str = "") -> tuple[bool, str]:
+    """The same for a sentence that is known to begin with the name, which may be misheard ("Travis, open Chrome").
+
+    `other` is a second transcript of the same audio that may have left the name out."""
+    woke, command = find_wake(text, aliases)
+    if woke:
+        return True, command
+    words, rest = normalise_phrase(text).split(), normalise_phrase(other).split()
+    if rest and len(words) - len(rest) in (1, 2) and words[-len(rest):] == rest:
+        return True, other
+    # The model that knows what to expect writes the request without the name ("Jarvis, open Chrome" -> "Open Chrome").
+    if words == rest and (len(words) > 2 or ears.known(text)):
+        return True, text
+    return loose_wake(text) if len(words) > 3 else (False, "")
+
+
+def transcribe(stt: Any, pcm: Any, hint: str = "") -> str:
     """int16 mono 16 kHz → text. The level is normalised first because laptop array mics are very quiet."""
     import numpy as np
 
     audio = pcm.astype(np.float32)
     audio = audio / max(1.0, float(np.abs(audio).max())) * 0.6
-    # No prompt or hotwords: measured on base.en, either one makes the model treat a leading "Jarvis" as
+    # No hint while listening for the name: measured on base.en, either one makes the model treat a leading "Jarvis" as
     # already said and drop it ("Jarvis, good morning" -> "Good morning"), which defeats the wake word.
     beam = 5 if len(audio) < SAMPLE_RATE * 3 else 2  # short clips are cheap: search harder for the right words
     segments, _info = stt.transcribe(audio, language="en", beam_size=beam, vad_filter=False,
-                                     condition_on_previous_text=False, without_timestamps=True)
+                                     condition_on_previous_text=False, without_timestamps=True,
+                                     initial_prompt=hint or None)
     return " ".join(s.text.strip() for s in segments).strip()
 
 
-class SpeechSegmenter:
-    """Cuts a stream of 80 ms frames into utterances using energy against an adapting noise floor."""
+class SpeechDetector:
+    """How likely it is that a frame holds a human voice: Silero, the tiny model that comes with faster-whisper.
 
-    START_FRAMES = 2      # consecutive loud frames that begin an utterance
+    It replaced a loudness test, which took a fan or an open microphone for one endless sentence."""
+
+    WINDOW, CONTEXT = 512, 64  # samples: the sizes the model was made for
+
+    def __init__(self) -> None:
+        import numpy as np
+        from faster_whisper.vad import get_vad_model
+
+        self._np = np
+        self._session = get_vad_model().session
+        self._h = self._c = np.zeros((1, 1, 128), dtype=np.float32)
+        self._rest = np.zeros(self.CONTEXT, dtype=np.float32)
+        self._peak = 0.0
+        self._last = 0.0
+
+    def __call__(self, samples: Any) -> float:
+        np = self._np
+        self._peak = max(float(np.abs(samples.astype(np.float32)).max()), self._peak * 0.98)
+        gain = min(4.0, max(1.0, 8000.0 / max(self._peak, 1.0)))  # a soft voice on a quiet laptop microphone
+        audio = np.concatenate([self._rest, samples.astype(np.float32) / 32768.0 * gain])
+        at, best = 0, 0.0
+        while at + self.CONTEXT + self.WINDOW <= len(audio):
+            out, self._h, self._c = self._session.run(
+                None, {"input": audio[None, at:at + self.CONTEXT + self.WINDOW], "h": self._h, "c": self._c})
+            best = max(best, float(np.asarray(out).reshape(-1)[0]))
+            at += self.WINDOW
+        self._rest = audio[at:]
+        self._last = best if at else self._last
+        return self._last
+
+
+class SpeechSegmenter:
+    """Cuts a stream of 80 ms frames into utterances: from the first frames with a voice until it has been quiet."""
+
+    START_FRAMES = 2      # consecutive frames with a voice that begin an utterance
     END_FRAMES = 8        # 640 ms of quiet ends it
     MAX_FRAMES = 75       # 6 s cap
     MIN_SPEECH_FRAMES = 3
-    PRE_ROLL = 4          # frames kept from before the start so the first consonant is not clipped
+    PRE_ROLL = 5          # frames kept from before the start so the first consonant is not clipped
+    BEGIN, GO_ON = 0.5, 0.35  # how sure the detector must be: a little less once somebody is talking
 
-    def __init__(self) -> None:
-        self.noise = 12.0
+    def __init__(self, detector: Callable[[Any], float] | None = None) -> None:
+        self._voice = detector or SpeechDetector()
+        self.noise = 12.0  # the room's own level: for the log, and left out of the live level
         self._pre: deque[Any] = deque(maxlen=self.PRE_ROLL)
         self._frames: list[Any] = []
         self._loud = 0
         self._quiet = 0
         self._speech = 0
+        self.silence = 0  # frames since a voice was last heard
         self.active = False
-
-    def threshold(self) -> float:
-        # Low enough for a soft voice on a quiet laptop microphone; the noise floor adapts to the room.
-        return max(self.noise * 2.2, 22.0)
 
     def frames_so_far(self) -> int:
         return len(self._frames) if self.active else 0
@@ -250,17 +313,24 @@ class SpeechSegmenter:
 
         return np.concatenate(self._frames) if self.active and self._frames else None
 
+    def take(self) -> Any | None:
+        """The same, and the utterance ends here: its words must not come back in a later one."""
+        so_far = self.partial()
+        self.active, self._frames, self._speech, self._quiet = False, [], 0, 0
+        return so_far
+
     def feed(self, samples: Any, rms: float) -> Any | None:
         """Returns a finished utterance (int16 array) or None."""
         import numpy as np
 
-        loud = rms > self.threshold()
+        loud = self._voice(samples) > (self.GO_ON if self.active else self.BEGIN)
+        self.silence = 0 if loud else self.silence + 1
         if not self.active:
             if loud:
                 self._loud += 1
             else:
                 self._loud = 0
-                self.noise += (rms - self.noise) * 0.05  # track the room only while nobody is speaking
+                self.noise += (rms - self.noise) * 0.05
             self._pre.append(samples.copy())
             if self._loud >= self.START_FRAMES:
                 self.active = True
@@ -292,7 +362,7 @@ class WakeListener:
         self._thread: threading.Thread | None = None
         self._stt_thread: threading.Thread | None = None
         self._stop = threading.Event()
-        self._utterances: queue.Queue[Any] = queue.Queue(maxsize=5)
+        self._utterances: queue.Queue[Any] = queue.Queue(maxsize=8)
         self._last_fire = 0.0
         self._fire_lock = threading.Lock()
         self.threshold = 0.5
@@ -312,18 +382,25 @@ class WakeListener:
         self._training: Callable[[Any, str], None] | None = None  # set while a training run is reading
         self._calibration: dict[str, Any] | None = None
         self._early_at = 0.0  # when the current utterance's early wake fired (0 = none pending)
+        self._over = ""  # what Jarvis was saying when its name was called
         self.capture_enabled = True  # after the name, keep listening for the whole request (like a phone assistant)
         self.listen_window = LISTEN_WINDOW_S
         self.listen_pause = LISTEN_PAUSE_S
         self._capture_until = 0.0  # when the listening window closes; 0 = not listening for a request
         self._capture_parts: list[str] = []  # everything said since the name, one entry per utterance
+        self.following = False  # this window was opened by a conversation, not by the name
+        self._restart = False  # the microphone thread is to forget the sound so far: it was Jarvis talking
         self._capture_closing = False  # a "close" marker is already queued behind the pending utterances
         self.on_level: Callable[[float], None] | None = None  # microphone level while listening for a request
-        self._heard_in_window = False  # part of a request has been gathered in the current listening window
         self.near_misses: deque[str] = deque(maxlen=6)  # phrases the wake model half-recognised (memory only)
         self.request_stt: Callable[[Any], str] | None = None  # a cloud engine for the request (never for the name)
         self._recent: tuple[float, str] = (0.0, "")  # the last thing said before the name (memory only, a few seconds)
         self.voiceprint = Voiceprint()  # the owner's own way of saying the name, matched by sound (see voiceprint.py)
+        self.names: Callable[[], list[str]] = list  # the owner's projects: words to expect in a request
+        self.spoken: Callable[[], str] = str  # what Jarvis is saying right now, or was a moment ago
+        self.on_stop: Callable[[], None] | None = None  # "stop" was said to Jarvis
+        self.engaged: Callable[[], bool] = bool  # a conversation is on, so a "stop" without the name is meant for Jarvis
+        self._second: Callable[[Any], str] | None = None  # the stronger model for the request (see ears.py)
 
     def live(self) -> dict[str, float] | None:
         """Mic level and recent best match while listening; None otherwise."""
@@ -349,8 +426,9 @@ class WakeListener:
         self.threshold = min(0.9, max(0.15, 1.0 - float(sensitivity)))
         running = self._thread is not None and self._thread.is_alive()
         if enabled and not running:
+            self.hush()  # a window left behind by a microphone that failed
             self._stop = threading.Event()
-            self._utterances = queue.Queue(maxsize=5)
+            self._utterances = queue.Queue(maxsize=8)
             self._set("starting")
             self._thread = threading.Thread(target=self._run, args=(self._stop,), name="jarvis-wake", daemon=True)
             self._stt_thread = threading.Thread(target=self._run_stt, args=(self._stop, self._utterances),
@@ -361,16 +439,15 @@ class WakeListener:
             self.stop()
 
     def stop(self) -> None:
-        self._capture_until = 0.0
-        self._capture_parts = []
-        self._capture_closing = False
-        self._stop.set()
+        self._stop.set()  # first, so that no new listening window opens behind it
+        self.hush()
         threads = [self._thread, self._stt_thread]
         self._thread = self._stt_thread = None
         for thread in threads:
             if thread and thread.is_alive() and thread is not threading.current_thread():
                 thread.join(timeout=4)
         self.speech = "off"
+        self._second = None  # half a gigabyte: a game or the language model can use it better
         self._set("off")
 
     def set_training(self, handler: Callable[[Any, str], None] | None) -> bool:
@@ -479,6 +556,7 @@ class WakeListener:
             if now - self._last_fire <= COOLDOWN_S or self._capture_until > 0:
                 return False  # another path already woke Jarvis for this word, or it is already listening
             self._last_fire = self._early_at = now
+            self._over = self.spoken()
             self.wakes += 1
             if self.capture_enabled:
                 self._open_capture(now)
@@ -491,7 +569,37 @@ class WakeListener:
         self._capture_until = now + self.listen_window
         self._capture_parts = []
         self._capture_closing = False
-        self._heard_in_window = False
+        self.following = False
+
+    def listen(self, follow: bool = False) -> bool:
+        """Listen for a request without the name: after a click, or to `follow` up on an answer."""
+        with self._fire_lock:
+            if self.state != "listening" or self._stop.is_set() or not self.capture_enabled or self._capture_until > 0:
+                return False
+            if follow and (self.speech != "ready" or self._utterances.unfinished_tasks):
+                return False  # what was heard before is still being written down: it must not count as the request
+            self._restart = follow or bool(self.spoken())  # before the window opens: the sound so far was Jarvis
+            self._open_capture(time.monotonic())
+            if follow:
+                self.following = True
+                self._capture_until += FOLLOW_WINDOW_S - self.listen_window
+            return True
+
+    def hush(self, unless_heard: bool = False) -> bool:
+        """Close the listening window and drop what was said. `unless_heard`: only if nothing was said yet."""
+        with self._fire_lock:
+            if self._capture_until == 0 or unless_heard and (self._capture_parts or self._capture_closing):
+                return False
+            self._capture_until = 0.0
+            self._capture_parts = []
+            self._capture_closing = False
+            return True
+
+    def _done_asking(self, segmenter: SpeechSegmenter) -> bool:
+        """The user has been quiet for a moment, and what they said was more than the name."""
+        pause = self.listen_pause or (LISTEN_PAUSE_S if self.following else 0)  # nobody waits for the end of minutes
+        return (pause > 0 and bool(self._capture_parts) and not segmenter.active
+                and segmenter.silence * FRAME >= pause * SAMPLE_RATE)
 
     def _fire_final(self, score: float, command: str, heard_name: bool, text: str = "") -> None:
         """An utterance ended. `command` is what followed the name in it; `text` is everything that was said.
@@ -535,7 +643,6 @@ class WakeListener:
                 piece = " ".join(piece.split()).strip(" ,;:-")
                 if piece:
                     self._capture_parts.append(piece)
-                    self._heard_in_window = True  # part of a request has been gathered: the pause rule now applies
                     deliver.append(("partial", " ".join(self._capture_parts)))
         for stage, payload in deliver:
             if stage == "early":
@@ -554,6 +661,26 @@ class WakeListener:
         self._deliver(1.0 if request else 0.0, request, "final" if request else "ended")
 
     _close_capture = _finish_capture  # kept for callers that close a window that gathered nothing
+
+    def _hear_request(self, stt: Any, pcm: Any) -> tuple[str, str]:
+        """What was asked, as well as this computer can hear it: (the text, what the hinted model wrote)."""
+        if self.request_stt is not None:
+            try:
+                return self.request_stt(pcm), ""  # the user has addressed Jarvis: use the engine they chose
+            except Exception as exc:  # noqa: BLE001 - offline, bad key, rate limit: fall back to local
+                log.warning("cloud speech-to-text failed, using the local model: %s", str(exc)[:160])
+        names = self.names()
+        hinted = transcribe(stt, pcm, ears.hint(names))
+        second = self._second or (lambda p: transcribe(stt, p))  # without a hint, which keeps the name in
+        return ears.choose(second(pcm), hinted, names), hinted
+
+    def load_second(self, stop: threading.Event | None = None) -> None:
+        """Get the stronger model ready, also while already listening (it has just been downloaded)."""
+        stop = stop or self._stop
+        if self.capture_enabled and self._second is None and self.speech == "ready":
+            second = ears.load()
+            if not stop.is_set():
+                self._second = second
 
     # -- speech path ---------------------------------------------------------------------------------
 
@@ -575,9 +702,10 @@ class WakeListener:
         self.voiceprint = Voiceprint.load()
         self.speech = "ready"
         self._notify()
+        self.load_second(stop)  # after "ready": the name can be heard meanwhile
         while not stop.is_set():
             try:
-                kind, pcm, hint = utterances.get(timeout=0.3)
+                kind, pcm, hint, saying = utterances.get(timeout=0.3)
             except queue.Empty:
                 self._calibration_step(None)  # lets a calibration time out when nobody speaks
                 continue
@@ -588,8 +716,13 @@ class WakeListener:
                     # wake-model match). Skipped while training, calibrating, listening, or right after a wake.
                     if (training is None and self._calibration is None and not self.capturing
                             and time.monotonic() - self._last_fire > COOLDOWN_S):
-                        text = apply_corrections(transcribe(stt, pcm), self.corrections)
-                        hit = match_wake(text, self.aliases, hint)[0]
+                        hear = self._second if saying and self._second else lambda p: transcribe(stt, p)
+                        text = apply_corrections(hear(pcm), self.corrections)  # the stronger model hears "stop" in a pause
+                        if saying and self.on_stop and (hearing.is_stop(text) or hearing.stops_over(text, saying)):
+                            self.on_stop()
+                            continue
+                        hit = (match_wake(text, self.aliases, hint)[0]
+                               and not hearing.is_echo(without_own_voice(text, saying, self.aliases), saying))
                         if DEBUG_HEARD:
                             log.info("debug early look: score %.2f heard %r -> %s", hint, text[:80], hit)
                         if hit:
@@ -603,19 +736,17 @@ class WakeListener:
                 if kind == "partial":
                     # Words so far, for the live display. Only while Jarvis is listening for a request.
                     if self.capturing and utterances.qsize() == 0:
-                        text = apply_corrections(transcribe(stt, pcm), self.corrections)
+                        text = apply_corrections((self._second or (lambda p: transcribe(stt, p)))(pcm), self.corrections)
+                        if self._early_at:
+                            text = without_own_voice(text, self._over, self.aliases, True)
+                        if self.following and hearing.is_nothing(text):
+                            continue
                         woke, rest = find_wake(text, self.aliases)
                         so_far = " ".join([*self._capture_parts, (rest if woke else text).strip()]).strip()
                         self._deliver(0.0, so_far, "partial")
                     continue
-                text = ""
-                if self.capturing and self.request_stt is not None and training is None and self._calibration is None:
-                    try:
-                        text = self.request_stt(pcm)  # the user has addressed Jarvis: use the engine they chose
-                    except Exception as exc:  # noqa: BLE001 - offline, bad key, rate limit: fall back to local
-                        log.warning("cloud speech-to-text failed, using the local model: %s", str(exc)[:160])
-                if not text:
-                    text = transcribe(stt, pcm)
+                asked = self.capturing and training is None and self._calibration is None
+                text, other = self._hear_request(stt, pcm) if asked else (transcribe(stt, pcm), "")
                 self.utterances += 1
                 if training is not None:
                     training(pcm, text)  # a training run is reading: nothing wakes, nothing is corrected
@@ -623,7 +754,26 @@ class WakeListener:
                 if self._calibration_step(text, pcm):
                     continue
                 text = apply_corrections(text, self.corrections)
-                woke, command = match_wake(text, self.aliases, 0.0 if self.capturing else hint)
+                saying = saying or (self._over if self._early_at else "")
+                text = without_own_voice(text, saying, self.aliases, asked and self._early_at > 0)
+                if self.on_stop and ((saying or self.capturing or self.engaged()) and hearing.is_stop(text)
+                                     or hearing.stops_over(text, saying)):
+                    self._early_at = 0.0
+                    self.on_stop()
+                    continue
+                called = _name_at(text, self.aliases) and not _name_at(saying, self.aliases)
+                if hearing.is_echo(text, saying) and not called:
+                    continue  # Jarvis hears itself
+                if self.capturing and self.following and hearing.is_nothing(text):
+                    continue
+                if asked and self._early_at:  # this is the sentence the name was heard in
+                    woke, command = request_in(text, self.aliases, other)
+                else:
+                    woke, command = match_wake(text, self.aliases, 0.0 if self.capturing else hint)
+                    if woke and command and not self.capturing and self.capture_enabled:
+                        # The name was only noticed now. Listen to the sentence again with the better ears.
+                        again, other = self._hear_request(stt, pcm)
+                        command = request_in(apply_corrections(again, self.corrections), self.aliases, other)[1] or command
                 if not woke and not self.capturing and time.monotonic() - self._last_fire > COOLDOWN_S:
                     woke, command = self._by_sound(stt, pcm)
                 if DEBUG_HEARD and (woke or len(text.split()) <= 6):
@@ -650,13 +800,13 @@ class WakeListener:
     def _queue_close(self) -> None:
         """Ask the transcriber to end the listening window once it has caught up. Must not be dropped."""
         try:
-            self._utterances.put(("close", None, 0.0), timeout=2.0)
+            self._utterances.put(("close", None, 0.0, ""), timeout=2.0)
         except queue.Full:
             self._finish_capture()  # the transcriber is stuck: close directly rather than listen forever
 
     def _queue(self, kind: str, pcm: Any, hint: float) -> None:
         try:
-            self._utterances.put_nowait((kind, pcm, hint))
+            self._utterances.put_nowait((kind, pcm, hint, self.spoken()))
         except queue.Full:
             pass  # the transcriber is behind (continuous speech nearby): skip, never block the microphone
 
@@ -678,13 +828,14 @@ class WakeListener:
             utt_peak = 0.0  # best wake-model score during the utterance in progress
             peeked = False  # whether the utterance in progress has had its early look
             partial_at = 0  # frame count at the last live-transcript refresh
-            quiet_since = 0.0  # when the user last stopped speaking inside a listening window
+            lost = 0  # blocks of sound the computer was too busy to deliver: words go missing when this grows
             stats_at, win_peak, win_score, win_utts = time.monotonic(), 0, 0.0, self.utterances
             with sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="int16", blocksize=FRAME) as stream:
                 self._set("listening")
                 log.info("wake word listening on %s", self.device)
                 while not stop.is_set():
-                    frame, _overflowed = stream.read(FRAME)
+                    frame, overflowed = stream.read(FRAME)
+                    lost += bool(overflowed)
                     samples = np.squeeze(frame)
                     ring.append(samples.copy())
                     score = float(max(model.predict(samples).values()))
@@ -697,9 +848,9 @@ class WakeListener:
                     if now - stats_at >= STATS_EVERY_S:
                         # Numbers only — never audio or words. Lets a missed wake be diagnosed from the log.
                         log.info("wake stats: loudest %d/32767, noise floor %.0f, best match %.2f, "
-                                 "utterances checked %d, wakes %d", win_peak, segmenter.noise, win_score,
-                                 self.utterances - win_utts, self.wakes)
-                        stats_at, win_peak, win_score, win_utts = now, 0, 0.0, self.utterances
+                                 "utterances checked %d, wakes %d, sound lost %d", win_peak, segmenter.noise, win_score,
+                                 self.utterances - win_utts, self.wakes, lost)
+                        stats_at, win_peak, win_score, win_utts, lost = now, 0, 0.0, self.utterances, 0
                     if raw_peak > SILENCE_PEAK:
                         loud_at = now
                     silent = now - loud_at > SILENCE_AFTER_S
@@ -709,44 +860,45 @@ class WakeListener:
                     if score >= self.peak_score or now - peak_at > 3.0:
                         self.peak_score, peak_at = score, now
                     busy = self._training is not None or self._calibration is not None
+                    if self._restart:
+                        self._restart = False
+                        segmenter.take()
+                        utt_peak, peeked, partial_at = 0.0, False, 0
                     capturing = self.capturing
                     if capturing:
                         if self.on_level:
                             # A snappier meter than the status level: the live display follows the voice.
-                            self.on_level(min(1.0, rms_raw / 32768.0 * 14))
-                        if segmenter.active:
-                            quiet_since = 0.0
-                        elif quiet_since == 0.0:
-                            quiet_since = now
+                            # Without the hum of the room, so that it rests while nobody talks.
+                            self.on_level(min(1.0, max(0.0, rms_raw - 1.5 * segmenter.noise) / 32768.0 * 14))
                         window_over = now >= self._capture_until
                         # Mid-sentence when the window ends: let the speaker finish, within reason.
                         overrun = segmenter.active and now < self._capture_until + LISTEN_OVERRUN_S
-                        paused = (self.listen_pause > 0 and not segmenter.active and self._heard_in_window
-                                  and now - quiet_since >= self.listen_pause)
-                        if not self._capture_closing and ((window_over and not overrun) or paused):
+                        if not self._capture_closing and ((window_over and not overrun) or self._done_asking(segmenter)):
                             if segmenter.active:  # past the overrun allowance: take what has been said so far
-                                cut = segmenter.partial()
+                                cut = segmenter.take()
+                                utt_peak, peeked, partial_at = 0.0, False, 0
                                 if cut is not None:
                                     self._queue("final", cut, 0.0)
                             self._capture_closing = True
                             self._queue_close()
-                    else:
-                        quiet_since = 0.0
                     if score >= self.threshold and not busy and not capturing:
                         model.reset()  # clear the model's audio buffer so one utterance fires once
                         self._fire_early(score, "wake model")
-                    elif (score >= VERIFY_SCORE and not busy and not capturing and now - verify_at > 1.2
-                          and now - self._last_fire > COOLDOWN_S):
+                    elif ((score >= VERIFY_SCORE or segmenter.active and self.spoken()) and not busy and not capturing
+                          and now - verify_at > 1.2 and now - self._last_fire > COOLDOWN_S):
                         # Not confident enough to wake on its own (accents score low on this model), but worth an
                         # immediate check of the last couple of seconds rather than waiting for the speaker to stop.
+                        # The same while Jarvis talks: "stop" must not wait for the end of its sentence.
                         verify_at = now
                         self._queue("early", np.concatenate(list(ring)), score)
-                    # How long a pause ends an utterance: longest when reading for training, longer than usual
-                    # when taking a request (people pause mid-sentence), shortest when just listening for the name.
+                    # How long a pause ends an utterance: longest when reading for training, shortest when just
+                    # listening for the name. A request is kept in one piece until the pause that ends it, because
+                    # the models hear a whole sentence far better than its parts.
                     if self._training is not None:
                         segmenter.END_FRAMES, segmenter.MAX_FRAMES = 16, 190
                     elif self.capturing:
-                        segmenter.END_FRAMES, segmenter.MAX_FRAMES = 8, 120  # utterances are gathered, so cut normally
+                        segmenter.END_FRAMES = round((self.listen_pause or 0.64) * SAMPLE_RATE / FRAME)
+                        segmenter.MAX_FRAMES = 250  # 20 s
                     else:
                         segmenter.END_FRAMES, segmenter.MAX_FRAMES = 7, 75
                     utterance = segmenter.feed(samples, rms_raw)

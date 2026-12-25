@@ -72,6 +72,16 @@ class VoicePreview(_Client):
     voice: str = Field("", max_length=80)
 
 
+class VoiceListen(_Client):
+    """A click on the globe: listen now, without the name, or stop listening."""
+    type: Literal["voice.listen"]
+
+
+class WindowOpen(_Client):
+    """A double click on the floating globe: bring the window forward."""
+    type: Literal["window.open"]
+
+
 class VoiceTrain(_Client):
     type: Literal["voice.train"]
     action: Literal["start", "skip", "cancel"]
@@ -152,7 +162,7 @@ class HealthAction(_Client):
 
 ClientMessage = Annotated[
     Hello | UserMessage | RunCancel | ApprovalRespond | ConversationNew | SettingsSet | SecretSet
-    | ProvidersRefresh | AuditQuery | WindowControl | WakeCalibrate | VoiceTrain | VoicePreview | SelfHeal | ClientError | RunCenter
+    | ProvidersRefresh | AuditQuery | WindowControl | WakeCalibrate | VoiceTrain | VoicePreview | VoiceListen | WindowOpen | SelfHeal | ClientError | RunCenter
     | WeatherGet | DeskGet | DeskAction | ConnectionsGet | PhoneAction | HealthAction,
     Field(discriminator="type"),
 ]
@@ -160,7 +170,7 @@ client_adapter: TypeAdapter[ClientMessage] = TypeAdapter(ClientMessage)
 
 CLIENT_TYPES = frozenset({
     "hello", "user.message", "run.cancel", "approval.respond", "conversation.new", "settings.set", "secret.set",
-    "providers.refresh", "audit.query", "window.control", "wake.calibrate", "voice.train", "voice.preview",
+    "providers.refresh", "audit.query", "window.control", "wake.calibrate", "voice.train", "voice.preview", "voice.listen", "window.open",
     "selfheal.action", "client.error", "runs.action", "weather.get", "desk.get", "desk.action", "connections.get",
     "phone.action", "health.action",
 })
@@ -168,7 +178,7 @@ CLIENT_TYPES = frozenset({
 SERVER_TYPES = frozenset({
     "ready", "state", "telemetry", "providers", "history", "user.echo", "assistant.start", "assistant.delta",
     "assistant.done", "tool.start", "tool.end", "approval.request", "approval.resolved", "settings",
-    "audit.page", "ui.focus", "notice", "error", "integrations", "wake.calibration", "voice.training", "voice.session", "voice.level",
+    "audit.page", "ui.focus", "notice", "error", "integrations", "wake.calibration", "voice.training", "voice.session", "voice.level", "voice.speaking",
     "selfheal", "weather", "desk", "avatar", "desk.show", "connections",
     "memory.update", "schedule.fire", "agent.update", "clipboard.new", "screen.capture",
     "telegram.message", "ha.state",

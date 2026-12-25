@@ -8,6 +8,8 @@ import json
 import logging
 import re
 import tempfile
+import threading
+import time
 from collections.abc import Callable
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
@@ -21,7 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
 from . import (
-    __version__, ack, game_rest, host, mcp_oauth, protocol, secrets, selfheal, speech, telemetry, tray, voice_training,
+    __version__, ack, ears, game_rest, hearing, host, kokoro, mcp_oauth, phonon, protocol, secrets, selfheal, speech, telemetry, tray, voice_training,
     work, workflows,
 )
 from . import wake as wake_mod
@@ -159,7 +161,7 @@ def validate_settings_patch(patch: dict[str, Any]) -> dict[str, Any]:
                                                                   "wake_aliases", "stt_model", "corrections",
                                                                   "trained_at", "tts_voice", "wake_listen", "stt_engine",
                                                                   "stt_cloud_model", "tts_engine", "tts_cloud_model",
-                                                                  "tts_cloud_voice",
+                                                                  "tts_cloud_voice", "converse",
                                                                   "listen_window_s", "listen_pause_s"}:
                 raise ValueError("invalid voice settings")
             if "wake_sensitivity" in value and not (isinstance(value["wake_sensitivity"], int | float)
@@ -175,7 +177,7 @@ def validate_settings_patch(patch: dict[str, Any]) -> dict[str, Any]:
             for name in ("stt_cloud_model", "tts_cloud_model", "tts_cloud_voice"):
                 if name in value and not (isinstance(value[name], str) and re.fullmatch(r"[\w./:\-]{0,80}", value[name])):
                     raise ValueError(f"voice.{name} must be a short model or voice id")
-            for flag in ("wake_word", "wake_ack", "wake_listen"):
+            for flag in ("wake_word", "wake_ack", "wake_listen", "converse"):
                 if flag in value and not isinstance(value[flag], bool):
                     raise ValueError(f"voice.{flag} must be true or false")
             if "listen_window_s" in value and not (isinstance(value["listen_window_s"], int | float)
@@ -269,7 +271,7 @@ def validate_settings_patch(patch: dict[str, Any]) -> dict[str, Any]:
                                                                    "screen_history"}:
                 raise ValueError("invalid integrations settings")
         elif key == "background":
-            if not isinstance(value, dict) or not set(value) <= {"keep_running", "start_at_login",
+            if not isinstance(value, dict) or not set(value) <= {"keep_running", "start_at_login", "floating_globe",
                                                                  "wake_when_closed"} or not all(
                     isinstance(v, bool) for v in value.values()):
                 raise ValueError("background settings must be true or false")
@@ -317,7 +319,7 @@ def validate_settings_patch(patch: dict[str, Any]) -> dict[str, Any]:
                         and -90 <= lat <= 90 and -180 <= lon <= 180):
                     raise ValueError("location needs a city name and valid coordinates")
         elif key == "theme":
-            if value not in ("ion", "holographic", "sovereign", "hairline", "unslop", "terminal", "astryx", "liquid", "cosmic", "neonblade"):
+            if value not in ("ion", "holographic", "sovereign", "hairline", "unslop", "terminal", "astryx", "liquid", "cosmic", "neonblade", "gold"):
                 raise ValueError("theme must be a valid theme id")
         elif key == "onboarding_complete":
             if not isinstance(value, bool):
@@ -343,6 +345,25 @@ class _HudFiles(StaticFiles):
         if response.headers.get("content-type", "").startswith("text/html"):
             response.headers["Cache-Control"] = "no-store"
         return response
+
+
+async def _aside(work: Callable[[], Any]) -> None:
+    """Like asyncio.to_thread, for a download: closing Jarvis does not wait for it."""
+    loop, done = asyncio.get_running_loop(), asyncio.Event()
+    problem: list[Exception] = []
+
+    def run() -> None:
+        try:
+            work()
+        except Exception as exc:  # noqa: BLE001 - raised again below, where somebody waits for it
+            problem.append(exc)
+        with suppress(RuntimeError):  # Jarvis has closed meanwhile
+            loop.call_soon_threadsafe(done.set)
+
+    threading.Thread(target=run, name="jarvis-download", daemon=True).start()
+    await done.wait()
+    if problem:
+        raise problem[0]
 
 
 class Hub:
@@ -387,15 +408,25 @@ class Hub:
         self.mcp.on_change = self.broadcast_integrations
         self._trainer: voice_training.Trainer | None = None
         self._speak_reply = False  # the request in flight was spoken, so its answer should be spoken too
-        self._reply_text = ""
-        self._ui_speaks = False
+        self._talk: speech.Talk | None = None  # the answer being spoken while it is still being written
+        self._reply_open = False
+        self._reply_turn = 0
+        self._speak_all = False
         self._wake_ack: tuple[bool, str, str] = (True, "Yes?", "")
         self._dictation_keys = ""
         self._voice_settings: dict[str, Any] = {}
+        self._fetching = False  # the voice files are being downloaded
+        self._wake_lock = threading.Lock()  # one change to the listener at a time; it can take seconds
         self._user_messages = 0  # how many requests have arrived (to tell whether the dictation app delivered one)
         self.summon: Callable[[], None] | None = None  # set by the entry point: brings the window forward
         self.wake = WakeListener(self._on_wake, lambda: self.call_soon(self.broadcast_integrations))
         self.wake.on_level = self._on_level
+        self.wake.names, self.wake.spoken = work.known_names, speech.spoken_lately
+        self.wake.on_stop, self.wake.engaged = lambda: self.call_soon(self.rest), lambda: self._conversing
+        self._converse = True  # the setting
+        self._conversing = False  # Jarvis listens again after every answer, until "stop"
+        self._handed_over = 0.0  # when a spoken request went to the window, which sends it back as a message
+        self.floats: Callable[[], bool] = bool  # set by the entry point: the floating globe shows what goes on
         self.window_control = window_control
         self.can_background = False  # set by the entry point once the notification-area icon is up
         self._desk_pending = False  # a Desk refresh is already scheduled
@@ -408,6 +439,7 @@ class Hub:
         self.healer = selfheal.Healer(self.faults, self._ask_model)
         self._fault_handler = selfheal.FaultHandler(self.faults)
         self.clients: set[WebSocket] = set()
+        self.joining: dict[WebSocket, list[str]] = {}  # still waiting for `ready`: what was broadcast meanwhile
         self.loop: asyncio.AbstractEventLoop | None = None
         self._tasks: list[asyncio.Task[None]] = []
 
@@ -417,10 +449,15 @@ class Hub:
                        asyncio.create_task(self._heal_loop()), asyncio.create_task(self._desk_loop()),
                        asyncio.create_task(self._game_loop())]
         work.JOBS.on_end = self._job_ended
+        speech.on_level = self._on_speaking
         logging.getLogger().addHandler(self._fault_handler)
         settings = await asyncio.to_thread(self.store.get_settings)
+        if settings["voice"].get("tts_engine") == "kokoro" and not kokoro.ready():
+            # The old default was saved, but that voice was never installed: a robotic system voice spoke instead.
+            settings = await asyncio.to_thread(self.store.update_settings, {"voice": {
+                "tts_engine": "phonon", **({"listen_pause_s": 1.2} if settings["voice"].get("listen_pause_s") == 2.5 else {})}})
         await self.mcp.sync(settings.get("mcp_servers") or {})
-        self._apply_wake(settings)
+        await asyncio.to_thread(self._apply_wake, settings)
         location.set_override(settings.get("location") or None)
         try:
             await self.phone.apply(settings)
@@ -438,6 +475,25 @@ class Hub:
         self._init_routines()
         self._register_agent_runner()
         self._init_integrations(settings)
+        self._want_voice(settings)
+
+    def _want_voice(self, settings: dict[str, Any]) -> None:
+        """Voice is in use: get Jarvis's own voice and the better hearing, once, if they are not here yet."""
+        voice = settings.get("voice") or {}
+        if (voice.get("wake_word") or voice.get("speak")) and not self._fetching and not (phonon.ready() and ears.ready()):
+            self._fetching = True
+            self._tasks.append(asyncio.create_task(self._fetch_voice()))
+
+    async def _fetch_voice(self) -> None:
+        await self.broadcast(msg("notice", level="info", message="Getting Jarvis's voice and hearing, once (about 600 MB)."))
+        try:
+            for step in (phonon.download, ears.download, self.wake.load_second):
+                await _aside(step)
+            await self.broadcast(msg("notice", level="info", message="Voice and hearing are ready."))
+        except Exception as exc:  # noqa: BLE001 - offline: the next start tries again
+            log.warning("could not fetch the voice files: %s", exc)
+        finally:
+            self._fetching = False
 
     def _register_agent_runner(self) -> None:
         from .agents import AgentTask
@@ -579,30 +635,66 @@ class Hub:
         self.store.close()
 
     def _track_reply(self, message: dict[str, Any]) -> None:
-        """Speak the answer to a request that was made by voice (once, when the final turn completes)."""
+        """Speak the answer to a request that was made by voice, or every answer when that is switched on."""
         kind = message.get("type")
-        if kind == "assistant.start":
-            self._reply_text = ""
-        elif kind == "assistant.delta":
-            self._reply_text += str(message.get("text", ""))
+        if kind == "user.echo":
+            self._reply_turn = speech.stop()  # a new request: the old answer has been heard enough
+            self._leave_talk()
+        elif kind == "assistant.start":
+            if self._reply_open and self._talk:  # the model broke off and another one starts the answer again
+                if self._reply_turn == speech.turn():
+                    self._reply_turn = speech.stop()
+                self._leave_talk()
+            self._reply_open = True
+        elif kind == "assistant.delta" and (self._speak_reply or self._speak_all):
+            if self._talk is None:  # in the turn of the request: silent if the user has stopped Jarvis since
+                self._talk = speech.Talk(self._voice_settings, self._system_voice, self._reply_turn)
+            self._talk.feed(str(message.get("text", "")))
         elif kind == "assistant.done":
-            if self._speak_reply and not message.get("cancelled") and not message.get("has_tools"):
+            self._reply_open = False
+            if message.get("cancelled"):
+                speech.stop()
+            if message.get("cancelled") or message.get("has_tools"):
+                self._leave_talk()
+            elif self._talk:
+                self._talk.end()
+                self._talk = None
+            if not message.get("has_tools"):
                 self._speak_reply = False
-                plain = re.sub(r"[*_`#>]+", "", self._reply_text).strip()
-                if plain and not self._ui_speaks:  # the HUD speaks every reply itself when that setting is on
-                    self._say(plain[:700])
-        elif kind == "error" or (kind == "approval.request" and self._speak_reply):
-            if kind == "error":
-                self._speak_reply = False
-            else:
-                self._say("I need your approval to continue.")
+        elif kind == "state" and message.get("state") == "idle":  # also after a run that ended without an answer
+            self._leave_talk()
+            self._speak_reply = self._reply_open = False
+        elif kind == "error" and message.get("code") == "busy":  # the request before this one goes on
+            if self._speak_reply:
+                self._reply_turn = speech.turn()
+                self._say("One moment, I'm still on the last one.")
+        elif kind == "error":
+            self._leave_talk()
+            if self._speak_reply:
+                self._say("Sorry, that didn't work. The window shows what went wrong.")
+            self._speak_reply = self._reply_open = False
+        elif kind == "approval.request" and self._speak_reply:
+            self._leave_talk()
+            what = str(message.get("summary", "")).strip().rstrip(".")[:160]
+            by_voice = message.get("tier") != 3 and message.get("can_remember")
+            self._say(f"{what}. " + ("Should I?" if by_voice else "That one needs a click from you."))
+        elif kind == "approval.resolved":
+            self._reply_turn = speech.turn()  # "Jarvis, yes" has stopped the question, not the answer
+
+    def _leave_talk(self) -> None:
+        if self._talk:
+            self._talk.forget()
+            self._talk.end()
+            self._talk = None
 
     async def broadcast(self, message: dict[str, Any]) -> None:
         self._track_reply(message)
         self._capture_reply(message)
-        if not self.clients:
+        if not self.clients and not self.joining:
             return
         data = json.dumps(message, default=str, ensure_ascii=False)
+        for queued in self.joining.values():
+            queued.append(data)
         for ws in list(self.clients):
             try:
                 await ws.send_text(data)
@@ -640,16 +732,21 @@ class Hub:
         self.game = game
         if game:
             log.info("%s is running: resting", game)
-            await asyncio.to_thread(self.wake.stop)
+            self._conversing = False
+            speech.stop()
+            await asyncio.to_thread(self._stop_wake)
+            await self.broadcast(msg("voice.session", state="ended", text=""))
             await asyncio.to_thread(game_rest.free_models)
             self.orchestrator._warm_at = -1e9
             if self.window_control:
                 self.window_control("minimize")
             await self.broadcast(msg("notice", level="info", message=f"Resting while {game} runs."))
+            await self.broadcast_integrations()  # the floating globe goes too
         else:
             log.info("the game is over: back")
-            self._apply_wake(settings)
+            await asyncio.to_thread(self._apply_wake, settings)
             await self.broadcast(msg("notice", level="info", message="The game is over. I'm back."))
+            await self.broadcast_integrations()
 
     def _job_ended(self, job: work.Job) -> None:
         """A script or a Claude Code task finished. Runs on the job's own thread."""
@@ -791,6 +888,13 @@ class Hub:
         self._desk_pending = True
         self.call_soon(self._send_desk)
 
+    async def _fresh_desk(self) -> None:
+        try:
+            await inbox_tools.sync_all()
+        except Exception:
+            log.exception("syncing the inbox failed")
+        await self._send_desk(fresh=True)
+
     async def _send_desk(self, fresh: bool = False) -> None:
         await asyncio.sleep(0.3)
         self._desk_pending = False
@@ -821,7 +925,7 @@ class Hub:
                 for item in await asyncio.to_thread(todo_tools.take_due):
                     changed = True
                     await self.broadcast(msg("notice", level="info", message=f"To-do due now: {item['title']}"))
-                    if not self.clients or self._ui_speaks:
+                    if not self.clients or self._speak_all:
                         self._say(f"Reminder: {item['title']}")
                 if await asyncio.to_thread(situation_tools.due_feeds):
                     result = await asyncio.to_thread(situation_tools.refresh, True)
@@ -917,7 +1021,8 @@ class Hub:
         """Turn the wake word on or off from outside the HUD (the notification-area menu)."""
         settings = await asyncio.to_thread(
             self.store.update_settings, validate_settings_patch({"voice": {"wake_word": enabled}}))
-        self._apply_wake(settings)
+        await asyncio.to_thread(self._apply_wake, settings)
+        self._want_voice(settings)
         await self.broadcast(msg("settings", settings=settings))
         await self.broadcast_integrations()
 
@@ -932,7 +1037,16 @@ class Hub:
             return "Wake word is on but the microphone is not working", True
         return "Wake word starting", True
 
-    def _apply_wake(self, settings: dict[str, Any]) -> None:
+    def _stop_wake(self) -> None:
+        with self._wake_lock:
+            self.wake.stop()
+
+    def _apply_wake(self, settings: dict[str, Any] | None = None) -> None:
+        """Blocking: it may wait seconds for the listener to end. Without settings: the newest ones."""
+        with self._wake_lock:
+            self._tune_wake(settings or self.store.get_settings())
+
+    def _tune_wake(self, settings: dict[str, Any]) -> None:
         if self.game:  # settings changed during a game: they count when it is over
             self._voice_settings = settings
             return
@@ -946,11 +1060,12 @@ class Hub:
                         voice.get("corrections") or {})
         self._wake_ack = (bool(voice.get("wake_ack", True)), str(voice.get("wake_reply", "Yes?")),
                           str(voice.get("tts_voice") or ""))
-        self._ui_speaks = bool(voice.get("speak"))
+        self._speak_all = bool(voice.get("speak"))
         # With a dictation shortcut (Wispr Flow) the window still runs: it times when to stop dictation, and its
         # own transcript is the fallback if the dictation app delivers nothing.
         self._dictation_keys = str(voice.get("wake_keys") or "").strip()
         self.wake.capture_enabled = bool(voice.get("wake_listen", True)) or bool(self._dictation_keys)
+        self._converse = bool(voice.get("converse", True)) and self.wake.capture_enabled and not self._dictation_keys
         self._voice_settings = settings
         engine = str(voice.get("stt_engine") or "local")
         if engine != "local" and settings.get("privacy_mode") != "local":
@@ -959,11 +1074,14 @@ class Hub:
         else:
             self.wake.request_stt = None
         self.wake.listen_window = float(voice.get("listen_window_s", 10))
-        self.wake.listen_pause = float(voice.get("listen_pause_s", 2.5))
+        self.wake.listen_pause = float(voice.get("listen_pause_s", 1.2))
 
     def _say(self, text: str) -> None:
         """Speak with the chosen voice engine; the Windows voice is the fallback."""
-        speech.say(text, getattr(self, "_voice_settings", {}), lambda: ack.speak(text, self._wake_ack[2]))
+        speech.say(text, self._voice_settings, self._system_voice)
+
+    def _system_voice(self, text: str, turn: int) -> None:
+        ack.say(text, self._wake_ack[2], turn)
 
     async def _finish_dictation(self, heard: str) -> None:
         """Stop the dictation app, then make sure the request arrives even if that app delivered nothing."""
@@ -980,15 +1098,17 @@ class Hub:
         ack_on, reply, voice = getattr(self, "_wake_ack", (True, "Yes?", ""))
         listening_mode = self.wake.capture_enabled
         if stage == "early":
+            speech.stop()  # the user talks: Jarvis stops talking
             self.call_soon(self.orchestrator.warm_up)  # while the request is still being spoken
             if ack_on:
                 ack.chime()  # immediate: the user knows they were heard before they finish speaking
-            if self.summon:
+            if self.summon and (self._dictation_keys or not self.floats()):  # a dictation app types into the window in front
                 self.summon()
             self.call_soon(lambda: self.broadcast(msg("ui.focus", reason="wake", text="")))
             if listening_mode:
                 window = self.wake.listen_window
                 self.call_soon(lambda: self.broadcast(msg("voice.session", state="listening", text="", window_s=window)))
+                self.call_soon(self.converse)
             if self._dictation_keys:
                 self.call_soon(self._after_wake)  # start the dictation app (Wispr Flow hands-free)
             return
@@ -1000,18 +1120,63 @@ class Hub:
             self.call_soon(lambda: self._finish_dictation(text))
             return
         if stage == "ended":
+            self._reply_turn = speech.turn()  # only the name, or a noise: an answer on its way may still be heard
+            if not (self.orchestrator.busy and self._speak_reply):  # else the microphone opens again after the answer
+                self._conversing = False  # nobody is talking any more
             self.call_soon(lambda: self.broadcast(msg("voice.session", state="ended", text="")))
+            return
+        if text and hearing.is_stop(text):
+            self.call_soon(self.rest)
             return
         if text:
             # The whole request has been heard: hand it to the agent, and answer aloud when it is done.
             self._speak_reply = True
+            self._handed_over = time.monotonic()
+            if self.orchestrator.busy and len(self.orchestrator.pending_approvals()) != 1:
+                self._reply_turn = speech.turn()  # the answer on its way may still be heard
+                self._say("I'm still on the last one. What you just said waits in the window.")
             self.call_soon(lambda: self.broadcast(msg("voice.session", state="final", text=text[:2000])))
             return
         if ack_on:
             ack.speak(reply, voice)  # listening mode is off: acknowledge the name by voice
 
+    async def rest(self) -> None:
+        """"Stop": say, do and hear nothing more until the name is called."""
+        self._conversing, self._handed_over = False, 0.0
+        speech.stop()
+        self.wake.hush()
+        await self.broadcast(msg("voice.session", state="ended", text=""))
+        await self.orchestrator.cancel()
+
+    async def converse(self) -> None:
+        """Listen again after every answer, like in a phone call: while Jarvis works or talks the microphone only waits
+        for "stop" or the name, so it never takes its own voice for a request."""
+        if self._conversing or not self._converse or not (self.wake.capturing or time.monotonic() - self._handed_over < 5):
+            return  # it is on already, not wanted, or was ended before it began
+        self._conversing = True
+        while self._conversing and self._converse and self.wake.state == "listening":
+            # Only a question that was asked aloud may be answered without the name.
+            at_work = self.orchestrator.busy and not (self._speak_reply and self.orchestrator.pending_approvals())
+            on_its_way = time.monotonic() - self._handed_over < 5
+            if self.wake.capturing:
+                if self.wake.following and (at_work or speech.talking()) and self.wake.hush(unless_heard=True):
+                    await self.broadcast(msg("voice.session", state="ended", text=""))
+            elif not (at_work or on_its_way or speech.talking()):
+                await asyncio.sleep(0.15)  # the last word still hangs in the room
+                if self._conversing and not speech.talking() and self.wake.listen(follow=True):
+                    await self.broadcast(msg("voice.session", state="listening", text="", window_s=0, follow=True))
+            await asyncio.sleep(0.1)
+        if self.wake.following:
+            self.wake.hush()  # nothing may stay open behind a conversation that is over
+        if self._conversing:  # the microphone or the setting was switched off meanwhile
+            self._conversing = False
+            await self.broadcast(msg("voice.session", state="ended", text=""))
+
     def _on_level(self, level: float) -> None:
         self.call_soon(lambda: self.broadcast(msg("voice.level", level=round(level, 3))))
+
+    def _on_speaking(self, level: float | None) -> None:
+        self.call_soon(lambda: self.broadcast(msg("voice.speaking", level=None if level is None else round(level, 3))))
 
     async def _after_wake(self, delay: float = 0.45) -> None:
         """Press the user's dictation shortcut (Wispr Flow hands-free): once to start, once more to finish."""
@@ -1084,7 +1249,7 @@ class Hub:
         patch = {"voice": {"wake_aliases": aliases, "corrections": dict(list(merged.items())[:150]),
                            "stt_model": result["model"], "trained_at": now_iso()}}
         settings = await asyncio.to_thread(self.store.update_settings, validate_settings_patch(patch))
-        self._apply_wake(settings)
+        await asyncio.to_thread(self._apply_wake, settings)
         await self.broadcast(msg("settings", settings=settings))
         await self.broadcast(msg("voice.training", state="done", index=len(voice_training.PASSAGE),
                                  total=len(voice_training.PASSAGE), sentence="", result=result))
@@ -1139,6 +1304,8 @@ class Hub:
                 for t in sorted(REGISTRY.values(), key=lambda t: t.name)
             ],
             "wake": self.wake.status(),
+            "game": self.game,
+            "floating": self.floats(),
             "voices": await asyncio.to_thread(ack.list_voices),
             "default_voice": await asyncio.to_thread(ack.default_voice),
             "vault": sorted((await asyncio.to_thread(self.store.kv, "vault")).keys()),
@@ -1189,8 +1356,13 @@ class Hub:
             case protocol.UserMessage():
                 self._user_messages += 1
                 await orch.submit(m.text.strip())
+                self._handed_over = 0.0
             case protocol.RunCancel():
-                await orch.cancel()
+                await self.rest()
+            case protocol.WindowOpen():
+                if self.summon:
+                    await asyncio.to_thread(self.summon)
+                await self.broadcast(msg("ui.focus", reason="hotkey"))
             case protocol.ApprovalRespond():
                 if not orch.resolve_approval(m.approval_id, m.decision, m.remember):
                     await ws.send_text(json.dumps(msg("error", message="That approval has already been resolved.",
@@ -1224,7 +1396,14 @@ class Hub:
                     await asyncio.to_thread(self.store.replace_setting, "routing",
                                             {**settings["routing"], "pins": patch["routing"]["pins"]})
                     settings = await asyncio.to_thread(self.store.get_settings)
+                if "corrections" in voice_patch:  # the same: one that was forgotten has to go
+                    await asyncio.to_thread(self.store.replace_setting, "voice",
+                                            {**settings["voice"], "corrections": voice_patch["corrections"]})
+                    settings = await asyncio.to_thread(self.store.get_settings)
                 await self.broadcast(msg("settings", settings=settings))
+                if {"voice", "privacy_mode", "assistant_name"} & patch.keys():  # first: "local only" counts at once
+                    self._tasks.append(asyncio.create_task(asyncio.to_thread(self._apply_wake)))  # Stop must not wait
+                    self._want_voice(settings)
                 if {"privacy_mode", "routing", "models"} & patch.keys():
                     await self.refresh_providers()
                 if "mcp_servers" in patch:
@@ -1238,10 +1417,10 @@ class Hub:
                     kept = {k: v for k, v in (settings.get("custom_providers") or {}).items() if v}
                     if kept != settings.get("custom_providers"):
                         await asyncio.to_thread(self.store.replace_setting, "custom_providers", kept)
-                        await self.broadcast(msg("settings", settings=await asyncio.to_thread(self.store.get_settings)))
+                        settings = await asyncio.to_thread(self.store.get_settings)
+                        await self.broadcast(msg("settings", settings=settings))
+                    self._tasks.append(asyncio.create_task(asyncio.to_thread(self._apply_wake)))
                     await self.refresh_providers()
-                if "voice" in patch:
-                    self._apply_wake(settings)
                 if "phone" in patch:
                     await self.phone.apply(settings)
                     await self._send_connections()
@@ -1279,9 +1458,11 @@ class Hub:
                 except ToolError as exc:
                     await ws.send_text(json.dumps(msg("weather", report=None, error=str(exc))))
             case protocol.DeskGet():
+                # In the background: building it can take seconds, and an approval or Stop must not wait behind it.
                 if m.fresh:
-                    await inbox_tools.sync_all()
-                await ws.send_text(json.dumps(msg("desk", **await desk.snapshot(self, fresh=m.fresh)), default=str))
+                    self.call_soon(self._fresh_desk)
+                else:
+                    self.desk_changed()
             case protocol.DeskAction():
                 await self._desk_action(ws, m)
             case protocol.ConnectionsGet():
@@ -1297,11 +1478,30 @@ class Hub:
                     self.store.query_audit, limit=m.limit, before_id=m.before_id, tool=m.tool, min_tier=m.min_tier)
                 await ws.send_text(json.dumps(msg("audit.page", items=items, has_more=more,
                                                   append=m.before_id is not None), default=str))
+            case protocol.VoiceListen():
+                if self.wake.capturing:  # the second click
+                    self._conversing = False
+                    self.wake.hush()
+                    await self.broadcast(msg("voice.session", state="ended", text=""))
+                    return
+                speech.stop()
+                if self.wake.listen():
+                    await self.broadcast(msg("voice.session", state="listening", text="", window_s=self.wake.listen_window))
+                    self.call_soon(self.converse)
+                else:
+                    if self.summon and self.floats():
+                        await asyncio.to_thread(self.summon)  # the floating globe has no room for a message
+                    await self.broadcast(msg("notice", level="info",
+                                             message="I can't listen yet. Turn on “Hey Jarvis” under Settings, Voice."))
             case protocol.VoicePreview():
                 settings = await asyncio.to_thread(self.store.get_settings)
+                if m.voice in phonon.VOICES:  # one of Jarvis's own voices, tried out before it is saved
+                    settings = {**settings, "voice": {**settings["voice"], "tts_engine": "phonon", "tts_cloud_voice": m.voice}}
+                own = m.voice in phonon.VOICES or not m.voice
                 chosen = m.voice or str(settings["voice"].get("tts_voice") or "")
-                speech.say("Good day. I am Jarvis, at your service.", settings if not m.voice else {},
-                           lambda: ack.speak("Good day. I am Jarvis, at your service.", chosen))
+                speech.stop()
+                speech.say("Hi, it's Jarvis. This is how I sound when we talk. So, what are we doing today?", settings if own else {},
+                           lambda text, turn: ack.say(text, chosen, turn))
             case protocol.VoiceTrain():
                 await self._voice_train(ws, m.action)
             case protocol.WakeCalibrate():
@@ -1439,9 +1639,13 @@ def create_app(hub: Hub, port: int = PORT) -> FastAPI:
                 await ws.close(code=4401)
             return
 
-        hub.clients.add(ws)
+        queued = hub.joining[ws] = []
         try:
             await ws.send_text(json.dumps(await hub.ready_payload(), default=str))
+            while queued:
+                await ws.send_text(queued.pop(0))
+            hub.clients.add(ws)  # no await since the queue was seen empty, so nothing falls between the two
+            del hub.joining[ws]
             _msg_times: list[float] = []
             _MAX_MSG_PER_MIN = 60
             import time as _time
@@ -1470,6 +1674,7 @@ def create_app(hub: Hub, port: int = PORT) -> FastAPI:
         except WebSocketDisconnect:
             pass
         finally:
+            hub.joining.pop(ws, None)
             hub.clients.discard(ws)
 
     if UI_DIST.is_dir():

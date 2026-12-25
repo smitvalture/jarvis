@@ -128,31 +128,20 @@ def default_voice() -> str:
     return males[0] if males else (voices[0]["name"] if voices else "")
 
 
-def _say(text: str, voice_name: str) -> None:
+def _say(text: str, voice_name: str, turn: int) -> None:
     from . import speech
 
-    if not host.IS_WINDOWS:
-        speech.stop()
-        if not speech._output_lock.acquire(timeout=1.0):
-            return
-        try:
-            if host.IS_MAC:
-                host.mac.speak(text, voice_name or default_voice())
-        except Exception:
-            log.debug("spoken reply failed", exc_info=True)
-        finally:
-            speech._output_lock.release()
-        return
-
-    if not _speak_lock.acquire(blocking=False):
-        return
     try:
-        _say_win(text, voice_name)
-    finally:
-        _speak_lock.release()
+        if host.IS_WINDOWS:
+            with _speak_lock:
+                _say_win(text, voice_name, turn)
+        elif host.IS_MAC:
+            speech.play(host.mac.speech(text, voice_name or default_voice()), text, turn)
+    except Exception:
+        log.debug("spoken reply failed", exc_info=True)
 
 
-def _say_win(text: str, voice_name: str) -> None:
+def _say_win(text: str, voice_name: str, turn: int) -> None:
     """Render SAPI speech to WAV and play through the unified gate."""
     from . import speech
 
@@ -186,7 +175,7 @@ def _say_win(text: str, voice_name: str) -> None:
         _say_win_direct(text, voice_name)
         return
 
-    speech.play(wav_data)
+    speech.play(wav_data, text, turn)
 
 
 def _say_win_direct(text: str, voice_name: str) -> None:
@@ -237,7 +226,14 @@ def chime() -> None:
     threading.Thread(target=_ring, name="jarvis-chime", daemon=True).start()
 
 
+def say(text: str, voice_name: str, turn: int) -> None:
+    """The same for an answer that already has its turn (see speech.Talk): returns when it has been said."""
+    _say(text[:900], voice_name, turn)
+
+
 def speak(text: str, voice_name: str = "") -> None:
     """Say a short phrase in the chosen (or default male) voice without blocking the caller."""
+    from . import speech
+
     if text.strip():
-        threading.Thread(target=_say, args=(text[:300], voice_name), name="jarvis-speak", daemon=True).start()
+        threading.Thread(target=_say, args=(text[:900], voice_name, speech.stop()), name="jarvis-speak", daemon=True).start()

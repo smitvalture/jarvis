@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -310,6 +312,7 @@ async def test_files_roundtrip_and_overwrite_guard(tmp_path):
 async def test_system_status_reports_real_values():
     status = await tools.REGISTRY["system_status"].handler(tools.REGISTRY["system_status"].args_model())
     assert 0 <= status["ram_percent"] <= 100 and status["ram_total_gb"] > 0 and status["disks"]
+    assert set(status["apps_using_most_memory"][0]) == {"name", "memory_mb_all_together", "cpu_percent", "processes"}
 
 
 # -- gateway --------------------------------------------------------------------------------------
@@ -374,6 +377,56 @@ def test_ws_full_conversation(client):
         while (m := ws.receive_json())["type"] != "audit.page":
             pass
         assert m["items"] == []
+
+
+def test_ws_ready_comes_first_and_nothing_sent_meanwhile_is_lost(store, monkeypatch):
+    hub = Hub("t" * 32, store=store, router=make_router(store, {"ollama": fake("ollama", [])}))
+    build = hub.ready_payload
+
+    async def slow_ready():
+        payload = await build()
+        await hub.broadcast(protocol.msg("notice", level="info", message="while connecting"))
+        return payload
+
+    monkeypatch.setattr(hub, "ready_payload", slow_ready)
+    with (TestClient(create_app(hub), base_url=f"http://127.0.0.1:{PORT}") as client,
+          client.websocket_connect("/ws", headers=GOOD) as ws):
+        ws.send_json({"type": "hello", "token": "t" * 32})
+        assert ws.receive_json()["type"] == "ready"
+        assert ws.receive_json()["message"] == "while connecting"
+        assert not hub.joining and len(hub.clients) == 1
+
+
+def test_every_related_card_belongs_to_a_real_tool_and_the_window_knows_it():
+    from jarvis import gateway, orchestrator  # noqa: F401  (the gateway registers every tool)
+
+    assert set(orchestrator.PANELS) <= set(tools.REGISTRY)
+    source = (Path(__file__).parents[1] / "ui/src/protocol.ts").read_text("utf-8")
+    known = re.search(r"export type Panel = (.+);", source).group(1)
+    assert {f"'{p}'" for p in orchestrator.PANELS.values()} == set(known.split(" | "))
+
+
+def test_disks_leave_out_the_hidden_volumes_of_macos(monkeypatch):
+    from types import SimpleNamespace as NS
+
+    from jarvis import telemetry
+
+    def part(mountpoint, opts="rw"):
+        return NS(mountpoint=mountpoint, fstype="apfs", opts=opts)
+
+    mac = [part("/", "ro"), part("/System/Volumes/VM"), part("/System/Volumes/Data"), part("/Volumes/Backup"),
+           part("/Volumes/Installer", "ro,nosuid"), part("/Volumes/Recovery", "rw,dontbrowse"),
+           part("/Library/Developer/CoreSimulator/Volumes/iOS_27")]
+    usage = {"/System/Volumes/Data": NS(free=2 << 30, total=10 << 30, percent=80.0)}
+    monkeypatch.setattr(telemetry.psutil, "disk_partitions", lambda all: mac)
+    monkeypatch.setattr(telemetry.psutil, "disk_usage", lambda m: usage.get(m, NS(free=1 << 30, total=4 << 30, percent=75.0)))
+    monkeypatch.setattr(telemetry.sys, "platform", "darwin")
+    assert [(d["mount"], d["percent"]) for d in telemetry.disks()] == [("/", 80.0), ("/Volumes/Backup", 75.0)]
+
+    windows = [NS(mountpoint="C:\\", fstype="NTFS", opts="rw,fixed"), NS(mountpoint="E:\\", fstype="", opts="cdrom")]
+    monkeypatch.setattr(telemetry.psutil, "disk_partitions", lambda all: windows)
+    monkeypatch.setattr(telemetry.sys, "platform", "win32")
+    assert [d["mount"] for d in telemetry.disks()] == ["C:"]
 
 
 def test_settings_patch_validation():
@@ -629,7 +682,8 @@ def test_cloud_speech_engines_build_the_right_requests_and_respect_privacy(monke
     assert not {e["id"]: e for e in speech.catalogue({**settings, "privacy_mode": "local"})["stt"]}["groq"]["ready"]
 
     spoken: list[str] = []
-    speech.say("hi", {"voice": {"tts_engine": "system"}}, lambda: spoken.append("windows"))
+    speech.say("hi", {"voice": {"tts_engine": "system"}}, lambda text, turn: spoken.append("windows"))
+    speech._queue_end.wait(2)
     assert spoken == ["windows"]                                                    # the default stays local
 
 
@@ -639,3 +693,26 @@ def test_voice_settings_accept_engines_and_reject_junk():
                 {"voice": {"stt_cloud_model": "a b; rm"}}):
         with pytest.raises(ValueError):
             validate_settings_patch(bad)
+
+
+def test_the_local_model_can_read_lists_and_a_path_does_not_choose_the_tool():
+    from jarvis.tools import relevance
+    offered = relevance.select("Delete the file /Users/me/notes/old-note.txt", mode="lean")
+    assert {"files_delete", "todo_list", "calendar_events", "inbox_list"} <= offered and "note_delete" not in offered
+    assert "note_delete" in relevance.select("Delete the note about milk", mode="lean")
+    assert "note_delete" not in relevance.select(r"Delete C:\notes\note.txt", mode="lean")
+
+
+def test_nothing_waits_behind_the_desk(client, monkeypatch):
+    async def slow(hub, fresh=False):
+        await asyncio.sleep(1.0)
+        return {}
+    monkeypatch.setattr("jarvis.gateway.desk.snapshot", slow)
+    with client.websocket_connect("/ws", headers=GOOD) as ws:
+        ws.send_text(json.dumps({"type": "hello", "token": "t" * 32, "v": 1}))
+        ws.send_text(json.dumps({"type": "desk.get"}))
+        ws.send_text(json.dumps({"type": "conversation.new"}))
+        seen = []
+        while "desk" not in seen:
+            seen.append(json.loads(ws.receive_text())["type"])
+    assert "history" in seen
