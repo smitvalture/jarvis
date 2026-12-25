@@ -55,7 +55,7 @@ if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
 Say "uv: $((uv --version) 2>$null)"
 
 Say 'Installing Python and dependencies (several minutes on the first run; about 3 GB of downloads)...'
-uv sync --locked --no-dev
+uv sync --locked --no-dev --inexact
 if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed. Check your internet connection and free disk space, then run the installer again.' }
 
 $python = Join-Path $root '.venv\Scripts\pythonw.exe'
