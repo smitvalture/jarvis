@@ -1,65 +1,59 @@
-import { useEffect } from 'react';
-import { ClipboardList, CloudSun, LayoutDashboard, ListChecks, Minus, Settings as Cog, Shield, Square, TerminalSquare, WifiOff, Wrench, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
+import { ClipboardList, CloudSun, LayoutDashboard, ListChecks, Minus, Settings as Cog, Square, TerminalSquare, WifiOff, Wrench, X } from 'lucide-react';
 import { AuditView } from './Audit';
 import { Console } from './Console';
+import { Core } from './Core';
 import { DeskView } from './Desk';
 import { Backdrop, Scramble } from './Hud';
 import { Onboarding } from './Onboarding';
-import type { AgentState } from './protocol';
 import { RepairView } from './Repair';
-import { SecurityView } from './Security';
 import { RunsView } from './Runs';
 import { SettingsView } from './Settings';
-import { send } from './socket';
-import { useHud, type View } from './store';
+import { FLOATING, send } from './socket';
+import { spokenName, useHud, type View } from './store';
 import { WeatherView } from './Weather';
-
-const STATE_TEXT: Record<AgentState, string> = {
-  idle: 'Idle', thinking: 'Thinking', acting: 'Executing', awaiting_approval: 'Needs approval', error: 'Fault',
-};
-const PRIVACY_TEXT = { local: 'Local only', hybrid: 'Hybrid', cloud: 'Cloud' } as const;
 
 const NAV: { id: View; label: string; icon: typeof Cog; key: string }[] = [
   { id: 'console', label: 'Console', icon: TerminalSquare, key: '1' },
   { id: 'desk', label: 'Desk', icon: LayoutDashboard, key: '6' },
   { id: 'weather', label: 'Weather', icon: CloudSun, key: '7' },
-  { id: 'security', label: 'Security', icon: Shield, key: '8' },
   { id: 'audit', label: 'Audit', icon: ClipboardList, key: '2' },
   { id: 'repair', label: 'Repair', icon: Wrench, key: '3' },
   { id: 'settings', label: 'Settings', icon: Cog, key: '4' },
   { id: 'runs', label: 'Runs', icon: ListChecks, key: '5' },
 ];
 
-function TitleBar() {
-  const agent = useHud((s) => s.agent);
+/** One line about what needs attention, or how to stop what is running. Nothing to say, nothing shown. */
+function StatusChip() {
   const conn = useHud((s) => s.conn);
-  const privacy = useHud((s) => s.settings?.privacy_mode);
+  const busy = useHud((s) => s.busy);
+  const wake = useHud((s) => s.integrations?.wake);
+  const killKey = useHud((s) => s.hotkeys.kill);
+  const setView = useHud((s) => s.setView);
+  if (conn !== 'online') return null; // the banner says so
+  if (busy) return <span className="chip-s chip-s--quiet" title="Stops every request and answers no to every open question">Stop: {killKey}</span>;
+  if (wake && (wake.silent || wake.state === 'error')) {
+    return (
+      <button className="chip-s chip-s--bad" onClick={() => setView('settings')} title={wake.silent ? 'The microphone sends no sound. It may be muted.' : wake.error}>
+        <i aria-hidden="true" />{wake.silent ? 'Microphone silent' : 'Microphone not working'}
+      </button>
+    );
+  }
+  return null;
+}
+
+function TitleBar() {
   const name = useHud((s) => s.settings?.assistant_name) || 'J.A.R.V.I.S';
+  const spoken = useHud(spokenName);
   const hasWindow = useHud((s) => s.hasWindow);
   const hides = useHud((s) => s.canBackground && (s.settings?.background?.keep_running ?? true));
   const closeLabel = hides ? 'Close the window (Jarvis keeps running in the background)' : 'Close and quit Jarvis';
-  const killKey = useHud((s) => s.hotkeys.kill);
-  const setView = useHud((s) => s.setView);
-  const wake = useHud((s) => s.integrations?.wake);
-  const online = conn === 'online';
-  useEffect(() => { document.title = name.replace(/\./g, ''); }, [name]);
+  useEffect(() => { document.title = spoken; }, [spoken]);
   return (
     <header className="titlebar">
       <span className="wordmark pywebview-drag-region" aria-label={name}><i aria-hidden="true" /><Scramble text={name} /></span>
-      <span className="titlebar__tag pywebview-drag-region">desktop intelligence</span>
-      <div className="chips" role="status">
-        <span className={`chip-s chip-s--${online ? 'ok' : 'bad'}`}><i aria-hidden="true" />{online ? 'Core online' : 'Core offline'}</span>
-        <span className={`chip-s chip-s--${online ? agent : 'bad'}`}><i aria-hidden="true" />{online ? STATE_TEXT[agent] : 'No link'}</span>
-        {privacy && <button className="chip-s chip-s--btn" onClick={() => setView('settings')} title="Privacy mode — change in Settings">{PRIVACY_TEXT[privacy]}</button>}
-        {wake && wake.state !== 'off' && (
-          <button className={`chip-s chip-s--btn chip-s--${wake.state === 'error' || wake.silent ? 'bad' : wake.state === 'listening' ? 'wake' : 'quiet'}`} onClick={() => setView('settings')}
-            title={wake.silent ? 'The microphone is sending silence — it may be muted' : wake.state === 'error' ? wake.error : `Listening for "${name.replace(/\./g, '')}" on ${wake.device || 'the microphone'} — audio stays on this machine`}>
-            <i aria-hidden="true" />{wake.silent ? 'Mic silent' : wake.state === 'listening' ? `Say "${name.replace(/\./g, '')}"` : wake.state === 'error' ? 'Mic error' : 'Wake starting'}
-          </button>
-        )}
-        <span className="chip-s chip-s--quiet" title="Kill switch: cancels every run and denies pending approvals">Stop · {killKey}</span>
-      </div>
       <span className="titlebar__spacer pywebview-drag-region" />
+      <div className="chips" role="status"><StatusChip /></div>
       {hasWindow && (
         <div className="winctl">
           <button onClick={() => send({ type: 'window.control', action: 'minimize' })} aria-label="Minimize"><Minus size={14} aria-hidden="true" /></button>
@@ -77,15 +71,17 @@ function Rail() {
   const pending = useHud((s) => s.approvals.length);
   const open = useHud((s) => s.selfheal.faults.filter((f) => f.status === 'open' || f.status === 'proposed').length);
   return (
-    <nav className="rail" aria-label="Primary">
-      {NAV.map(({ id, label, icon: Icon, key }) => (
-        <button key={id} className={`rail__item${view === id ? ' is-active' : ''}`} aria-current={view === id ? 'page' : undefined} onClick={() => setView(id)} title={`${label} (Ctrl+${key})`}>
-          <Icon size={18} aria-hidden="true" />
-          <span>{label}</span>
-          {id === 'repair' && open > 0 && view !== 'repair' && <b className="rail__badge" aria-label={`${open} faults`}>{open}</b>}
-          {id === 'console' && pending > 0 && view !== 'console' && <b className="rail__badge" aria-label={`${pending} approvals waiting`}>{pending}</b>}
-        </button>
-      ))}
+    <nav className="rail glass" aria-label="Primary">
+      {NAV.map(({ id, label, icon: Icon, key }) => {
+        const count = view === id ? 0 : id === 'repair' ? open : id === 'console' ? pending : 0;
+        return (
+          <button key={id} className={`rail__item${view === id ? ' is-active' : ''}`} aria-current={view === id ? 'page' : undefined} onClick={() => setView(id)}
+            title={`${label} (Ctrl+${key})`} aria-label={count ? `${label}, ${count} waiting` : label}>
+            <Icon size={18} aria-hidden="true" />
+            {count > 0 && <b className="rail__badge" aria-hidden="true">{count}</b>}
+          </button>
+        );
+      })}
     </nav>
   );
 }
@@ -100,37 +96,43 @@ function ConnectionBanner() {
   return <div className={`banner banner--${conn}`} role="alert"><WifiOff size={14} aria-hidden="true" />{text}</div>;
 }
 
-/** Speak finished replies with the system voices when enabled (FR-V3). */
-function useSpeech() {
-  const spoken = useHud((s) => s.lastSpoken);
-  const enabled = useHud((s) => s.settings?.voice.speak ?? false);
-  const chosen = useHud((s) => s.settings?.voice.tts_voice || s.integrations?.default_voice || '');
-  useEffect(() => {
-    if (!enabled || !spoken || typeof window.speechSynthesis === 'undefined') return;
-    window.speechSynthesis.cancel();
-    const plain = spoken.text.replace(/[*`#]/g, '').slice(0, 1200);
-    const utterance = new SpeechSynthesisUtterance(plain);
-    // Use the same voice as the wake reply. Browser voice names carry the person's name ("Microsoft George …").
-    const person = /Microsoft (\w+)/.exec(chosen)?.[1];
-    const match = person ? window.speechSynthesis.getVoices().find((v) => v.name.includes(person)) : undefined;
-    if (match) utterance.voice = match;
-    window.speechSynthesis.speak(utterance);
-  }, [enabled, spoken, chosen]);
+/** The globe that floats on top of other windows. The window library moves the window with the mouse. */
+function Float() {
+  const down = useRef({ x: 0, y: 0, began: false, stopping: 0 });
+  return (
+    <div className="float" onContextMenu={(e) => e.preventDefault()}
+      onMouseDown={(e) => { if (e.detail < 2) down.current = { x: e.screenX, y: e.screenY, began: false, stopping: 0 }; }}>
+      <Core said small onPress={(e) => {
+        const at = down.current, s = useHud.getState();
+        if (Math.hypot(e.screenX - at.x, e.screenY - at.y) > 4) return; // it was moved, not clicked
+        if (e.detail === 2) { // the first of the two clicks must not leave the microphone open
+          window.clearTimeout(at.stopping);
+          if (at.began) send({ type: 'run.cancel' });
+          send({ type: 'window.open' });
+        } else if (s.approvals.length) send({ type: 'window.open' }); // a question has to be read
+        else if (s.busy && !s.voice.active) at.stopping = window.setTimeout(() => send({ type: 'run.cancel' }), 500); // unless a second click follows
+        else { at.began = !s.voice.active; send({ type: 'voice.listen' }); }
+      }} />
+    </div>
+  );
 }
 
 export function App() {
-  const view = useHud((s) => s.view);
-  const setView = useHud((s) => s.setView);
-  const agent = useHud((s) => s.agent);
   const theme = useHud((s) => s.settings?.theme);
-  const onboarded = useHud((s) => s.settings?.onboarding_complete);
-  const settingsLoaded = useHud((s) => s.settings !== null);
-  useSpeech();
-  useEffect(() => {
+  useLayoutEffect(() => { // before the globe reads its colours
     const el = document.documentElement;
     if (theme && theme !== 'ion') el.setAttribute('data-theme', theme);
     else el.removeAttribute('data-theme');
   }, [theme]);
+  return FLOATING ? <Float /> : <Window />;
+}
+
+function Window() {
+  const view = useHud((s) => s.view);
+  const setView = useHud((s) => s.setView);
+  const agent = useHud((s) => s.agent);
+  const onboarded = useHud((s) => s.settings?.onboarding_complete);
+  const settingsLoaded = useHud((s) => s.settings !== null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!e.ctrlKey || e.altKey) return;
@@ -145,16 +147,15 @@ export function App() {
   if (settingsLoaded && !onboarded) return <Onboarding />;
 
   return (
-    <div className={`app app--${agent}`}>
+    <div className={`app app--${agent}${view === 'console' ? '' : ' app--calm'}`}>
       <Backdrop />
-      <div className="frame" aria-hidden="true"><i /><i /><i /><i /></div>
       <a className="skip" href="#view-root">Skip to content</a>
       <TitleBar />
       <ConnectionBanner />
       <div className="body">
         <Rail />
-        <div id="view-root" className="view-root" tabIndex={-1}>
-          {view === 'console' ? <Console /> : view === 'desk' ? <DeskView /> : view === 'weather' ? <WeatherView /> : view === 'security' ? <SecurityView /> : view === 'audit' ? <AuditView /> : view === 'repair' ? <RepairView /> : view === 'runs' ? <RunsView /> : <SettingsView />}
+        <div id="view-root" className={`view-root${view === 'console' ? ' view-root--full' : ''}`} tabIndex={-1}>
+          {view === 'console' ? <Console /> : view === 'desk' ? <DeskView /> : view === 'weather' ? <WeatherView /> : view === 'audit' ? <AuditView /> : view === 'repair' ? <RepairView /> : view === 'runs' ? <RunsView /> : <SettingsView />}
         </div>
       </div>
     </div>

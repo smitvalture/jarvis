@@ -1,16 +1,19 @@
 import { PROTOCOL_VERSION, type ClientMessage, type ServerMessage } from './protocol';
-import { useHud } from './store';
+import { refreshAfter, useHud } from './store';
 
 // The per-launch token arrives in the URL fragment (never sent to any server) and is kept for reloads.
 function readToken(): string | null {
   const m = /[#&]t=([A-Za-z0-9_-]{16,128})/.exec(window.location.hash);
   if (m) {
     try { sessionStorage.setItem('jarvis.t', m[1]); } catch { /* storage may be unavailable */ }
-    history.replaceState(null, '', window.location.pathname);
+    history.replaceState(null, '', window.location.pathname + window.location.search);
     return m[1];
   }
   try { return sessionStorage.getItem('jarvis.t'); } catch { return null; }
 }
+
+/** This page is the small globe that floats on top of other windows. */
+export const FLOATING = new URLSearchParams(window.location.search).has('float');
 
 const CORE_PORT = import.meta.env.VITE_CORE_PORT ?? '47821';
 const wsUrl = import.meta.env.DEV ? `ws://127.0.0.1:${CORE_PORT}/ws` : `ws://${window.location.host}/ws`;
@@ -32,6 +35,8 @@ export function connect(): void {
     try { msg = JSON.parse(String(ev.data)) as ServerMessage; } catch { return; }
     if (msg.type === 'ready') { attempt = 0; setConn('online'); }
     apply(msg);
+    const refresh = FLOATING ? null : refreshAfter(msg, useHud.getState().activity);
+    if (refresh) send(refresh);
   };
   sock.onclose = (ev) => {
     if (ws !== sock) return;

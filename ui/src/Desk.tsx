@@ -24,7 +24,7 @@ const LAYOUT: Record<Tab, CardId[]> = {
 };
 
 const clock = (iso: string) => iso.slice(11, 16);
-const dayLabel = (iso: string) => {
+export const dayLabel = (iso: string) => {
   const d = new Date(iso.length === 10 ? `${iso}T12:00` : iso);
   const today = new Date();
   const diff = Math.round((new Date(d.toDateString()).getTime() - new Date(today.toDateString()).getTime()) / 86_400_000);
@@ -604,7 +604,7 @@ export function DeskView() {
         <Block title="Weather" delay={60} aside={report ? report.place.name : undefined}>
           {report ? (
             <button className="desk-weather" onClick={() => setView('weather')} aria-label="Open the full weather view">
-              <WeatherTiles report={report} compact />
+              <WeatherTiles report={report} only={['now', 'feel', 'aqi']} />
               <WeekStrip days={report.daily} unit={report.units.temperature} compact />
             </button>
           ) : <p className="muted">{desk.weather.error || 'Weather is not available.'}</p>}

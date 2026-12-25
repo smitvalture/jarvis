@@ -17,7 +17,8 @@ const PRIVACY: { id: PrivacyMode; name: string; help: string }[] = [
 ];
 
 const THEMES: { id: ThemeId; name: string; help: string }[] = [
-  { id: 'ion', name: 'Ion', help: 'Electric azure on deep navy. The original look.' },
+  { id: 'ion', name: 'Blue', help: 'A blue globe with gold accents.' },
+  { id: 'gold', name: 'Gold', help: 'A gold globe with blue accents.' },
   { id: 'holographic', name: 'Holographic OS', help: 'Cyan and cobalt glassmorphism.' },
   { id: 'sovereign', name: 'Sovereign Executive', help: 'Champagne gold on obsidian.' },
   { id: 'hairline', name: 'Hairline', help: 'Monochrome zinc, minimal line art.' },

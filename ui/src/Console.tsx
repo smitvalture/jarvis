@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  AlertTriangle, Ban, Check, ChevronRight, CircleSlash, CornerDownLeft, Loader2, Plus, ShieldAlert, Square, X,
+  AlertTriangle, ArrowUp, Ban, Check, CircleSlash, History, Loader2, Plus, ShieldAlert, Square, X,
 } from 'lucide-react';
-import { Core } from './Core';
+import { Core, RING } from './Core';
+import { dayLabel } from './Desk';
 import { classifyInput } from './dictation';
-import { Block, ClockBlock, EventStream, LoadChart, Markdown, NetWave, Num, Radar, VoiceOverlay } from './Hud';
-import type { ApprovalRequest, Tier } from './protocol';
+import { Block, Markdown, VoiceOverlay } from './Hud';
+import type { ApprovalRequest, Panel, Tier } from './protocol';
 import { send } from './socket';
-import { useHud, type ToolRow } from './store';
+import { exchangeOf, panelsOf, spokenName, useHud, waitsForMore, type ToolRow, type TranscriptItem } from './store';
 
 const TIER_LABEL: Record<Tier, string> = { 0: 'Observe', 1: 'Reversible', 2: 'Consequential', 3: 'Destructive' };
 
@@ -15,133 +16,189 @@ export function TierBadge({ tier }: { tier: Tier }) {
   return <span className={`tier tier--${tier}`} title={TIER_LABEL[tier]}>T{tier}<span className="sr-only"> {TIER_LABEL[tier]}</span></span>;
 }
 
-// ---- Vitals -------------------------------------------------------------------------------------
+// ---- Cards: what the current request is about, held by thin lines that start at the globe's ring ------------------
 
-function Meter({ label, percent, value, unavailable, warn }: {
-  label: string; percent: number | null; value: string; unavailable?: string; warn?: boolean;
-}) {
-  const hot = warn ?? (percent !== null && percent >= 85);
+const rate = (kbps: number) => (kbps >= 1000 ? `${(kbps / 1000).toFixed(1)} Mb/s` : `${Math.round(kbps)} kb/s`);
+
+function Big({ value, unit, note, hot }: { value: string; unit?: string; note: string; hot?: boolean }) {
+  return <p className={`fact__big${hot ? ' is-hot' : ''}`}><b>{value}</b>{unit && <i>{unit}</i>}<span>{note}</span></p>;
+}
+const Line = ({ label, value }: { label: string; value: string }) => <p className="fact__line"><span>{label}</span><b>{value}</b></p>;
+
+function Meter({ label, percent, value }: { label: string; percent: number; value: string }) {
   return (
-    <div className={`meter${hot ? ' meter--hot' : ''}`}>
-      <span className="meter__label">{label}</span>
-      <span className="meter__value">{unavailable ?? value}{hot && <span className="sr-only"> (needs attention)</span>}</span>
-      <div className="meter__bar" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent ?? 0)}>
-        <div className="meter__fill" style={{ transform: `scaleX(${unavailable ? 0 : Math.min(percent ?? 0, 100) / 100})` }} />
+    <div className={`meter${percent >= 85 ? ' meter--hot' : ''}`}>
+      <Line label={label} value={value} />
+      <div className="meter__bar" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent)}>
+        <div className="meter__fill" style={{ transform: `scaleX(${Math.min(percent, 100) / 100})` }} />
       </div>
     </div>
   );
 }
 
-const rate = (kbps: number) => (kbps >= 1000 ? `${(kbps / 1000).toFixed(1)} Mb/s` : `${Math.round(kbps)} kb/s`);
-
-function Vitals() {
-  const t = useHud((s) => s.telemetry);
+type Entry = { id: string; text: string; note: string; late?: boolean };
+function List({ entries, none }: { entries: Entry[] | undefined; none: string }) {
+  if (!entries?.length) return <p className="fact__none">{entries ? none : 'Loading…'}</p>;
   return (
-    <Block title="System vitals" delay={180}>
-      {!t ? (
-        <div className="skeleton-stack" aria-label="Waiting for sensors"><i /><i /><i /><i /></div>
-      ) : (
-        <div className="meters">
-          <Meter label="CPU" percent={t.cpu_percent} value={`${Math.round(t.cpu_percent)}%`} />
-          <Meter label="Memory" percent={t.ram_percent} value={`${t.ram_used_gb.toFixed(1)}/${t.ram_total_gb.toFixed(0)} GB`} />
-          <Meter label="GPU" percent={t.gpu?.percent ?? null} value={t.gpu ? `${Math.round(t.gpu.percent)}%${t.gpu.temp_c !== null ? ` ${t.gpu.temp_c}°C` : ''}` : ''} unavailable={t.gpu ? undefined : 'No sensor'} />
-          {t.gpu && <Meter label="VRAM" percent={(t.gpu.vram_used_gb / t.gpu.vram_total_gb) * 100} value={`${t.gpu.vram_used_gb.toFixed(1)}/${t.gpu.vram_total_gb.toFixed(0)} GB`} />}
-          {t.disks.map((d) => <Meter key={d.mount} label={`Disk ${d.mount}`} percent={d.percent} value={`${d.free_gb.toFixed(d.free_gb < 10 ? 1 : 0)} GB free`} />)}
-          {t.battery && <Meter label="Battery" percent={t.battery.percent} warn={t.battery.percent <= 20 && !t.battery.plugged} value={`${Math.round(t.battery.percent)}% ${t.battery.plugged ? 'AC' : 'DC'}`} />}
-        </div>
-      )}
-    </Block>
+    <>
+      <ul className="fact__list">{entries.slice(0, 4).map((e) => <li key={e.id}><span>{e.text}</span>{e.note && <small className={e.late ? 'amber' : undefined}>{e.note}</small>}</li>)}</ul>
+      {entries.length > 4 && <p className="fact__none">and {entries.length - 4} more</p>}
+    </>
   );
 }
 
-// ---- Link card: the model in use and what this session has done -----------------------------------
-
-function LinkCard({ compact }: { compact: boolean }) {
-  const providers = useHud((s) => s.providers);
-  const routing = useHud((s) => s.settings?.routing);
-  const stats = useHud((s) => s.stats);
-  const route = useHud((s) => s.route);
-  const setView = useHud((s) => s.setView);
-  const active = providers.find((p) => p.state === 'ok' && (routing?.mode !== 'manual' || p.id === routing.manual_provider));
-  const testing = providers.some((p) => p.state === 'testing');
-  const short = (m: string | null | undefined) => (m ? m.split('/').pop() : '—');
-  if (!active) {
-    return (
-      <div className={`link link--empty${compact ? ' link--compact' : ''}`}>
-        {providers.length === 0 ? <span>Checking model providers…</span>
-          : testing ? <span role="status">Testing which models handle tools and how fast they are…</span>
-          : <><span>No model provider is ready.</span><button className="btn btn--ghost" onClick={() => setView('settings')}>Open Settings</button></>}
-      </div>
-    );
-  }
+function LoadFact() {
+  const t = useHud((s) => s.telemetry);
+  if (!t) return <p className="fact__none">Loading…</p>;
   return (
-    <div className={`link${compact ? ' link--compact' : ''}`}>
-      <div className="link__model">
-        <span className="label">{active.label}{active.auto ? ' · auto-selected' : ''}</span>
-        <strong title={active.model ?? ''}>{short(route?.model ?? active.model)}</strong>
-        {!compact && active.fast_model && active.fast_model !== active.model && <span className="link__sub">fast path · {short(active.fast_model)}</span>}
-      </div>
-      <dl className="link__stats">
-        <div><dt>Link</dt><dd>{active.latency_ms !== null ? <><Num value={active.latency_ms} /> ms</> : '—'}</dd></div>
-        <div><dt>Requests</dt><dd><Num value={stats.runs} /></dd></div>
-        <div><dt>Actions</dt><dd><Num value={stats.actions} /></dd></div>
-        <div><dt>Tokens</dt><dd><Num value={stats.tokensIn + stats.tokensOut} /></dd></div>
-      </dl>
+    <>
+      <Big value={`${Math.round(t.cpu_percent)}`} unit="%" note="processor" hot={t.cpu_percent >= 85} />
+      <Meter label="Memory" percent={t.ram_percent} value={`${t.ram_used_gb.toFixed(1)} of ${t.ram_total_gb.toFixed(0)} GB`} />
+      {t.gpu && <Meter label="Graphics" percent={t.gpu.percent} value={`${Math.round(t.gpu.percent)}%${t.gpu.temp_c !== null ? `, ${t.gpu.temp_c}°` : ''}`} />}
+      {t.disks.slice(0, 1).map((d) => <Meter key={d.mount} label={`Disk ${d.mount}`} percent={d.percent} value={`${d.free_gb.toFixed(d.free_gb < 10 ? 1 : 0)} GB free`} />)}
+      {t.battery && <Line label="Battery" value={`${Math.round(t.battery.percent)}%${t.battery.plugged ? ', charging' : ''}`} />}
+    </>
+  );
+}
+
+function NetworkFact() {
+  const t = useHud((s) => s.telemetry);
+  const ping = useHud((s) => s.activity.findLast((r) => r.tool === 'ping_check' && r.status === 'ok')?.result);
+  const ms = typeof ping?.ping_ms === 'number' ? ping.ping_ms : null, lost = Number(ping?.lost_of_4 ?? 0);
+  return (
+    <>
+      {ms !== null && <Big value={`${Math.round(ms)}`} unit="ms" note={lost ? `${lost} of 4 lost` : 'ping'} hot={ms > 80 || lost > 0} />}
+      <Line label="Coming in" value={t ? rate(t.net_down_kbps) : '–'} /><Line label="Going out" value={t ? rate(t.net_up_kbps) : '–'} />
+    </>
+  );
+}
+
+function WeatherFact() {
+  const { report, error } = useHud((s) => s.weather);
+  const looking = useHud((s) => s.activity.some((r) => r.panel === 'weather' && r.status === 'running'));
+  if (looking || !report) return <p className="fact__none">{looking || !error ? 'Loading…' : error}</p>;
+  const now = report.current, today = report.daily[0];
+  const whole = (v: number | null | undefined) => (typeof v === 'number' ? `${Math.round(v)}` : '–');
+  return (
+    <>
+      <Big value={`${whole(now.temperature)}°`} note={now.condition} />
+      {today && <><Line label="High and low" value={`${whole(today.high)}° / ${whole(today.low)}°`} /><Line label="Rain" value={`${whole(today.precip_chance)}%`} /></>}
+    </>
+  );
+}
+
+function Fact({ panel }: { panel: Panel }) {
+  const desk = useHud((s) => s.desk);
+  const top = useHud((s) => s.telemetry?.top);
+  const place = useHud((s) => s.weather.report?.place.name);
+  const card = (title: string, body: ReactNode) => <section className="fact glass" aria-label={title}><h2>{title}</h2>{body}</section>;
+  switch (panel) {
+    case 'load': return card('This computer', <LoadFact />);
+    case 'processes': return card('Uses the most memory', top?.length ? top.slice(0, 5).map((p) => <Line key={p.name} label={p.name} value={`${(p.mem_mb / 1024).toFixed(1)} GB`} />) : <p className="fact__none">Loading…</p>);
+    case 'network': return card('Network', <NetworkFact />);
+    case 'weather': return card(place ?? 'Weather', <WeatherFact />);
+    case 'todos': return card('To do', <List none="Nothing to do." entries={desk?.todos.items.map((t) => ({ id: t.id, text: t.title, note: t.state === 'overdue' || t.state === 'today' ? t.state : '', late: t.state === 'overdue' }))} />);
+    case 'agenda': return card('Next 36 hours', <List none="Nothing in the next 36 hours." entries={desk?.agenda.map((e, i) => ({ id: `${e.time}-${i}`, text: e.title, note: dayLabel(e.time) }))} />);
+    case 'inbox': return card('Messages', <List none="No messages." entries={desk?.inbox.latest.map((m) => ({ id: m.id, text: m.subject || m.preview, note: m.sender }))} />);
+    case 'news': return card('News', <List none="No news." entries={desk?.news.items.map((n) => ({ id: n.id, text: n.title, note: n.source }))} />);
+  }
+}
+
+/** At most three cards: the first and the third on the right, the second on the left. A narrow window shows the first one only. */
+function Facts({ panels }: { panels: Panel[] }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [leads, setLeads] = useState<{ start: number[]; bend: number[]; end: number[] }[]>([]);
+  const kinds = panels.slice(0, 3), key = kinds.join();
+  useLayoutEffect(() => {
+    const root = ref.current, globe = root?.parentElement?.querySelector('.core__canvas');
+    if (!root || !globe) return;
+    const cards = [...root.querySelectorAll('.fact')];
+    const measure = () => {
+      const o = root.getBoundingClientRect(), g = globe.getBoundingClientRect(), x = g.left - o.left + g.width / 2, y = g.top - o.top + g.height / 2, ring = g.width * RING * 1.05;
+      setLeads(cards.map((c) => c.getBoundingClientRect()).filter((c) => c.width > 0).map((c) => {
+        const way = c.left - o.left > x ? 1 : -1;
+        const end = [way > 0 ? c.left - o.left : c.right - o.left, Math.min(Math.max(c.top - o.top + c.height / 2, c.top - o.top + 24), c.bottom - o.top - 24)];
+        const slope = Math.min(Math.max(Math.atan2(end[1] - y, Math.abs(end[0] - x)), -0.9), 0.9);
+        const a = slope - (Math.abs(end[1] - y) < 40 ? 0.42 : 0); // leave the ring off the middle, so the line has an angle
+        return { start: [x + Math.cos(a) * ring * way, y + Math.sin(a) * ring], bend: [end[0] - 22 * way, end[1]], end };
+      }));
+    };
+    const watch = new ResizeObserver(measure);
+    [root, globe, ...cards].forEach((el) => watch.observe(el));
+    return () => watch.disconnect();
+  }, [key]);
+  return (
+    <div className="facts" ref={ref}>
+      <svg className="facts__leads" aria-hidden="true">
+        {leads.map(({ start, bend, end }, i) => (
+          <g key={i}>
+            <path pathLength={1} d={`M${start}L${bend}L${end}`} />
+            <path className="facts__stop" d={`M${end[0]} ${end[1] - 9}V${end[1] + 9}`} />
+            <circle cx={start[0]} cy={start[1]} r={3} />
+          </g>
+        ))}
+      </svg>
+      <div className="facts__side facts__side--right">{kinds.filter((_, i) => i !== 1).map((k) => <Fact key={k} panel={k} />)}</div>
+      <div className="facts__side facts__side--left">{kinds.filter((_, i) => i === 1).map((k) => <Fact key={k} panel={k} />)}</div>
     </div>
   );
 }
 
 // ---- Transcript ---------------------------------------------------------------------------------
 
-const EXAMPLES = ['Which projects do I have?', 'What did I change in my last project?', 'What is my ping?', 'Tidy up my Downloads folder'];
+function Item({ it, name }: { it: TranscriptItem; name: string }) {
+  if (it.kind === 'user') return <div className="msg msg--user"><span className="sr-only">You</span><p>{it.text}</p></div>;
+  if (it.kind === 'assistant') return (
+    <div className="msg msg--assistant">
+      <span className="label" title={it.model ? `Answered by ${it.model}` : undefined}>{name}</span>
+      <Markdown text={it.text} />
+      {it.streaming && <span className="caret" aria-hidden="true" />}
+    </div>
+  );
+  return (
+    <div className={`note note--${it.level}`} role={it.level === 'error' ? 'alert' : undefined}>
+      {it.level === 'info' ? <Check size={14} aria-hidden="true" /> : <AlertTriangle size={14} aria-hidden="true" />}
+      <span>{it.text}</span>
+    </div>
+  );
+}
 
-function Transcript({ onExample }: { onExample: (text: string) => void }) {
+/** The whole conversation, and the steps of the last request. */
+function Transcript() {
   const items = useHud((s) => s.transcript);
-  const hotkey = useHud((s) => s.hotkeys.summon);
-  const wakeOn = useHud((s) => !!s.settings?.voice?.wake_word);
-  const assistantName = useHud((s) => s.settings?.assistant_name)?.replace(/\./g, '') || 'Jarvis';
+  const steps = useHud((s) => s.activity);
+  const name = useHud(spokenName);
   const ref = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   useLayoutEffect(() => {
     const el = ref.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [items]);
+  }, [items, steps]);
   return (
-    <div className="transcript" ref={ref} role="log" aria-label="Conversation" tabIndex={0}
+    <aside className="transcript" ref={ref} role="log" aria-label="Conversation" tabIndex={0}
       onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
-      {items.length === 0 ? (
-        <div className="empty empty--center">
-          <p>{wakeOn ? <>Say <b>“Hey Jarvis”</b> and what you want, or press <kbd>{hotkey}</kbd> and type.</> : <>Press <kbd>{hotkey}</kbd> anywhere and type. To talk to it, turn on the wake word under Settings → Voice.</>}</p>
-          <div className="examples">
-            {EXAMPLES.map((e) => <button key={e} className="chip" onClick={() => onExample(e)}>{e}</button>)}
-          </div>
-        </div>
-      ) : items.map((it) => {
-        if (it.kind === 'user') return <div key={it.id} className="msg msg--user"><span className="label">You</span><p>{it.text}</p></div>;
-        if (it.kind === 'assistant') return (
-          <div key={it.id} className="msg msg--assistant">
-            <span className="label">{assistantName}{it.model && <span className="msg__model"> · {it.model.split('/').pop()}</span>}</span>
-            <Markdown text={it.text} />
-            {it.streaming && <span className="caret" aria-hidden="true" />}
-          </div>
-        );
-        return (
-          <div key={it.id} className={`note note--${it.level}`} role={it.level === 'error' ? 'alert' : undefined}>
-            {it.level === 'info' ? <Check size={14} aria-hidden="true" /> : <AlertTriangle size={14} aria-hidden="true" />}
-            <span>{it.text}</span>
-          </div>
-        );
-      })}
-    </div>
+      {items.map((it) => <Item key={it.id} it={it} name={name} />)}
+      {steps.length > 0 && <Steps rows={steps} />}
+    </aside>
   );
+}
+
+/** What you said, small, and the answer, large. A long answer reads like a page instead. */
+function Exchange({ items, long }: { items: TranscriptItem[]; long: boolean }) {
+  const name = useHud(spokenName);
+  const writing = items.some((i) => i.kind === 'assistant' && i.streaming);
+  return <div className={`exchange${long ? ' exchange--long' : ''}`} tabIndex={0} aria-label="Last request" role="log" aria-busy={writing}>{items.map((it) => <Item key={it.id} it={it} name={name} />)}</div>;
 }
 
 // ---- Command bar --------------------------------------------------------------------------------
 
-function CommandBar({ draft, setDraft, onListening }: { draft: string; setDraft: (v: string) => void; onListening: (v: boolean) => void }) {
+function CommandBar() {
+  const [draft, setDraft] = useState('');
   const conn = useHud((s) => s.conn);
   // While one card waits, a "yes" or "no" is an answer, not a new request. The core decides whether it is enough.
   const running = useHud((s) => s.busy);
+  const speaking = useHud((s) => s.speaking !== null);
+  const hearing = useHud((s) => s.voice.active);
   const waiting = useHud((s) => s.approvals.length === 1);
   const busy = running && !waiting;
   const focusTick = useHud((s) => s.focusTick);
@@ -152,6 +209,7 @@ function CommandBar({ draft, setDraft, onListening }: { draft: string; setDraft:
   const armTimer = useRef<number | undefined>(undefined);
   const [armed, setArmed] = useState(false);
   const online = conn === 'online';
+  const name = useHud(spokenName);
 
   const disarm = useCallback(() => { window.clearTimeout(armTimer.current); setArmed(false); }, []);
 
@@ -159,20 +217,19 @@ function CommandBar({ draft, setDraft, onListening }: { draft: string; setDraft:
     const clean = text.trim();
     disarm();
     if (!clean || !online || busy) return;
-    window.speechSynthesis?.cancel(); // barge-in (FR-V4)
     if (send({ type: 'user.message', text: clean })) { lastSent.current = clean; setDraft(''); }
-  }, [busy, disarm, online, setDraft]);
+  }, [busy, disarm, online]);
 
-  useEffect(() => { if (online) ref.current?.focus(); }, [focusTick, online]); // disabled inputs cannot take focus
+  // Disabled inputs cannot take focus, and a waiting question keeps it on its "No".
+  useEffect(() => { if (online && !useHud.getState().approvals.length) ref.current?.focus(); }, [focusTick, online]);
   // A command spoken after the wake word ("Jarvis, open Chrome") is sent straight away; if Jarvis is busy
   // or offline it is left in the bar for the user instead of being lost.
   const voiceCommand = useHud((s) => s.voiceCommand);
-  const handledVoice = useRef(0);
   useEffect(() => {
-    if (!voiceCommand || voiceCommand.id === handledVoice.current) return;
-    handledVoice.current = voiceCommand.id;
+    if (!voiceCommand || useHud.getState().voiceCommand !== voiceCommand) return;
+    useHud.setState({ voiceCommand: null }); // used up: this screen may be opened again
     if (online && !busy) submit(voiceCommand.text); else setDraft(voiceCommand.text);
-  }, [voiceCommand, online, busy, submit, setDraft]);
+  }, [voiceCommand, online, busy, submit]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.ctrlKey && e.key.toLowerCase() === 'l') { e.preventDefault(); ref.current?.focus(); } };
     window.addEventListener('keydown', onKey);
@@ -183,15 +240,14 @@ function CommandBar({ draft, setDraft, onListening }: { draft: string; setDraft:
     if (el) { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 132)}px`; }
   }, [draft]);
 
-  const reason = !online ? 'Core offline — reconnecting' : waiting ? 'Yes or no?' : busy ? 'Working… Ctrl+. to cancel' : !ready ? 'No model ready — open Settings' : null;
+  const reason = !online ? 'Not connected' : waiting ? 'Yes or no?' : busy ? 'Working…' : !ready ? 'No model ready — open Settings' : null;
 
   return (
-    <div className={`command${armed ? ' command--armed' : ''}${busy ? ' command--busy' : ''}`}>
-      <ChevronRight size={18} aria-hidden="true" className="command__prompt" />
+    <div className={`command glass${armed ? ' command--armed' : ''}${busy ? ' command--busy' : ''}`}>
       <label className="sr-only" htmlFor="command-input">Command</label>
       <textarea id="command-input" ref={ref} rows={1} value={draft} disabled={!online}
-        placeholder={reason ?? 'Speak or type a command…'} autoComplete="off" spellCheck={false}
-        onFocus={() => onListening(true)} onBlur={() => { onListening(false); disarm(); }}
+        placeholder={reason ?? `Ask ${name}`} autoComplete="off" spellCheck={false}
+        onBlur={disarm}
         onChange={(e) => {
           const next = e.target.value;
           const verdict = classifyInput(draft.length, next.length, (e.nativeEvent as InputEvent).inputType);
@@ -205,30 +261,34 @@ function CommandBar({ draft, setDraft, onListening }: { draft: string; setDraft:
         }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(draft); }
-          else if (e.key === 'Escape') { if (armed) disarm(); else setDraft(''); }
+          else if (e.key === 'Escape') { if (armed) disarm(); else if (draft) setDraft(''); else if (running || speaking || hearing) send({ type: 'run.cancel' }); }
           else if (e.key === 'ArrowUp' && !draft && lastSent.current) { e.preventDefault(); setDraft(lastSent.current); }
         }} />
       {armed && <span className="command__armed" role="status">Sending… <kbd>Esc</kbd> to hold</span>}
-      {running ? (
-        <button className="btn btn--icon btn--danger" onClick={() => send({ type: 'run.cancel' })} aria-label="Cancel current run" title="Cancel (Ctrl+.)">
-          <Square size={16} aria-hidden="true" />
+      {running || speaking ? (
+        <button className="btn btn--icon btn--danger" onClick={() => send({ type: 'run.cancel' })} aria-label="Stop" title="Stop (Ctrl+.)">
+          <Square size={13} fill="currentColor" aria-hidden="true" />
         </button>
       ) : (
-        <button className="btn btn--icon btn--primary" disabled={!online || !draft.trim()} onClick={() => submit(draft)} aria-label="Send command" title="Send (Enter)">
-          <CornerDownLeft size={16} aria-hidden="true" />
+        <button className="btn btn--icon btn--primary" disabled={!online || !draft.trim()} onClick={() => submit(draft)} aria-label="Send" title="Send (Enter)">
+          <ArrowUp size={17} aria-hidden="true" />
         </button>
       )}
     </div>
   );
 }
 
-// ---- Activity & approvals -----------------------------------------------------------------------
+// ---- Approvals and steps -----------------------------------------------------------------------
 
-function ApprovalCard({ a }: { a: ApprovalRequest }) {
+function ApprovalCard({ a, first }: { a: ApprovalRequest; first: boolean }) {
   const denyRef = useRef<HTMLButtonElement>(null);
   const [left, setLeft] = useState(a.timeout_s);
   const [sent, setSent] = useState(false);
-  useEffect(() => { denyRef.current?.focus(); }, []); // focus the safe default
+  const shown = useRef(Date.now());
+  useEffect(() => { // focus the safe default, unless a message is being typed; the box still grows, so it must not scroll
+    const typing = document.activeElement instanceof HTMLTextAreaElement && document.activeElement.value !== '';
+    if (first && !typing) denyRef.current?.focus({ preventScroll: true });
+  }, [first]);
   useEffect(() => {
     const started = Date.now();
     const id = window.setInterval(() => setLeft(Math.max(0, a.timeout_s - Math.floor((Date.now() - started) / 1000))), 1000);
@@ -239,9 +299,9 @@ function ApprovalCard({ a }: { a: ApprovalRequest }) {
   };
   const destructive = a.tier === 3;
   return (
-    <section className={`approval approval--t${a.tier}`} role="alertdialog" aria-labelledby={`ap-${a.approval_id}`} aria-describedby={`apd-${a.approval_id}`}
+    <section className={`approval glass approval--t${a.tier}`} role="alertdialog" aria-labelledby={`ap-${a.approval_id}`} aria-describedby={`apd-${a.approval_id}`}
       onKeyDown={(e) => {
-        if (sent) return;
+        if (sent || e.ctrlKey || e.altKey || e.metaKey || e.repeat || Date.now() - shown.current < 700) return; // not meant for this card
         const k = e.key.toLowerCase();
         if (k === 'escape' || k === 'd') { e.preventDefault(); respond('deny'); }
         else if (k === 'a' && !destructive) { e.preventDefault(); respond('allow'); } // T3 needs an explicit click
@@ -262,7 +322,8 @@ function ApprovalCard({ a }: { a: ApprovalRequest }) {
       <div className="approval__actions">
         <button ref={denyRef} className="btn" disabled={sent} onClick={() => respond('deny')}>No <kbd>D</kbd></button>
         {a.can_remember && <button className="btn" disabled={sent} onClick={() => respond('allow', true)}>Always today <kbd>S</kbd></button>}
-        <button className={`btn ${destructive ? 'btn--danger' : 'btn--attention'}`} disabled={sent} onClick={() => respond('allow')}>
+        <button className={`btn ${destructive ? 'btn--danger' : 'btn--attention'}`} disabled={sent} title={destructive ? 'Click it with the mouse' : undefined}
+          onClick={(e) => { if (!destructive || e.detail > 0) respond('allow'); /* the keyboard sends 0 */ }}>
           {destructive ? 'Yes, do it' : <>Yes <kbd>A</kbd></>}
         </button>
       </div>
@@ -282,61 +343,27 @@ function StatusIcon({ status }: { status: ToolRow['status'] }) {
   }
 }
 
-/** Pending approvals sit at the top of the column so the decision buttons can never be clipped. */
 function Approvals() {
   const approvals = useHud((s) => s.approvals);
   if (approvals.length === 0) return null;
-  return <div className="approvals">{approvals.map((a) => <ApprovalCard key={a.approval_id} a={a} />)}</div>;
+  return <div className="approvals">{approvals.map((a, i) => <ApprovalCard key={a.approval_id} a={a} first={i === 0} />)}</div>;
 }
 
-function Activity() {
-  const rows = useHud((s) => s.activity);
+function Steps({ rows }: { rows: ToolRow[] }) {
   const [open, setOpen] = useState<string | null>(null);
   return (
-    <Block title="Actions" className="activity block--grow" delay={420} aside={rows.length > 0 ? `${rows.length}` : undefined}>
-      {rows.length === 0 ? (
-        <p className="muted">No actions yet this session.</p>
-      ) : (
-        <ol className="rows">
-          {rows.slice().reverse().map((r) => (
-            <li key={r.callId} className={`row row--${r.status}`}>
-              <button className="row__main" aria-expanded={open === r.callId} onClick={() => setOpen(open === r.callId ? null : r.callId)}>
-                <StatusIcon status={r.status} />
-                <span className="row__summary">{r.summary}</span>
-                <TierBadge tier={r.tier} />
-                <span className="row__time">{r.durationMs !== null && r.status === 'ok' ? `${r.durationMs} ms` : ''}</span>
-              </button>
-              {r.error && <p className="row__error">{r.error}</p>}
-              {open === r.callId && <pre className="row__args">{r.tool} {JSON.stringify(r.args, null, 2)}</pre>}
-            </li>
-          ))}
-        </ol>
-      )}
-    </Block>
-  );
-}
-
-// ---- Model bench: the cloud models Jarvis tested, fastest first --------------------------------------
-
-function ModelBench() {
-  const provider = useHud((s) => s.providers.find((p) => p.state === 'ok' && p.auto && p.bench.length > 0));
-  if (!provider) return null;
-  const passed = provider.bench.filter((b) => b.tool_ok).slice(0, 5);
-  const slowest = Math.max(1, ...passed.map((b) => b.latency_ms));
-  return (
-    <Block title="Model bench" delay={380} aside={`${provider.bench.filter((b) => b.tool_ok).length}/${provider.bench.length} pass`}>
-      <ol className="mbench">
-        {passed.map((b) => {
-          const role = b.model === provider.model ? 'smart' : b.model === provider.fast_model ? 'fast' : null;
-          return (
-            <li key={b.model} className={role ? 'is-picked' : ''}>
-              <span className="mbench__name" title={b.model}>{b.model.split('/').pop()}</span>
-              <span className="mbench__role">{role ?? ''}</span>
-              <span className="mbench__ms">{(b.latency_ms / 1000).toFixed(1)}s</span>
-              <i style={{ transform: `scaleX(${b.latency_ms / slowest})` }} aria-hidden="true" />
-            </li>
-          );
-        })}
+    <Block title="Steps">
+      <ol className="rows">
+        {rows.map((r) => (
+          <li key={r.callId} className={`row row--${r.status}`}>
+            <button className="row__main" aria-expanded={open === r.callId} onClick={() => setOpen(open === r.callId ? null : r.callId)}>
+              <StatusIcon status={r.status} />
+              <span className="row__summary">{r.summary}</span>
+            </button>
+            {r.error && <p className="row__error">{r.error}</p>}
+            {open === r.callId && <pre className="row__args">{r.tool} {JSON.stringify(r.args, null, 2)}</pre>}
+          </li>
+        ))}
       </ol>
     </Block>
   );
@@ -344,41 +371,58 @@ function ModelBench() {
 
 // ---- Console ------------------------------------------------------------------------------------
 
-export function Console() {
-  const [draft, setDraft] = useState('');
-  const [listening, setListening] = useState(false);
-  const hasHistory = useHud((s) => s.transcript.length > 0);
-  const busy = useHud((s) => s.busy);
-  const net = useHud((s) => s.telemetry);
-  const hearing = useHud((s) => s.voice.active);
+/** One line while nothing can answer, with the way to fix it. */
+function ModelNotice() {
+  const providers = useHud((s) => s.providers);
+  const routing = useHud((s) => s.settings?.routing);
+  const setView = useHud((s) => s.setView);
+  if (!providers.length || providers.some((p) => p.state === 'ok' && (routing?.mode !== 'manual' || p.id === routing.manual_provider))) return null;
   return (
-    <div className="console">
-      <aside className="col col--left" aria-label="System">
-        <Vitals />
-        <Block title="Load · 60 s" delay={240}><LoadChart /></Block>
-        <Block title="Event stream" className="block--grow" delay={300}><EventStream /></Block>
-      </aside>
+    <p className="stage__notice" role="status">
+      {providers.some((p) => p.state === 'testing') ? 'Testing your models. This can take a minute.' : 'No model is ready.'}
+      <button className="btn btn--ghost" onClick={() => setView('settings')}>Settings</button>
+    </p>
+  );
+}
 
-      <main className={`stage${hasHistory ? ' stage--talking' : ''}${hearing ? ' stage--hearing' : ''}`} aria-label="Console">
-        <div className="stage__top">
-          <Core listening={listening} compact={hasHistory} />
-          {hearing ? <VoiceOverlay /> : <LinkCard compact={hasHistory} />}
-          <button className="btn btn--ghost stage__new" disabled={!hasHistory || busy} onClick={() => send({ type: 'conversation.new' })}>
-            <Plus size={14} aria-hidden="true" /> New
-          </button>
-        </div>
-        <Transcript onExample={(t) => { setDraft(t); document.getElementById('command-input')?.focus(); }} />
-        <CommandBar draft={draft} setDraft={setDraft} onListening={setListening} />
+export function Console() {
+  const transcript = useHud((s) => s.transcript);
+  const old = useHud((s) => s.old);
+  const busy = useHud((s) => s.busy);
+  // After an answer Jarvis listens again. The answer stays until the first words of the next request.
+  const hearing = useHud((s) => s.voice.active && !waitsForMore(s));
+  const asking = useHud((s) => s.approvals.length > 0);
+  const steps = useHud((s) => s.activity);
+  const hotkey = useHud((s) => s.hotkeys.summon);
+  const online = useHud((s) => s.conn === 'online');
+  const [history, setHistory] = useState(false);
+  const said = exchangeOf(transcript, old);
+  const panels = history ? [] : panelsOf(steps);
+  const answer = said.filter((i) => i.kind === 'assistant').map((i) => i.text).join('\n');
+  const long = answer.length > 240 || answer.includes('```') || answer.split('\n').length > 4 || /^\s*([-*]|\d+\.)\s/m.test(answer);
+  // News is part of the exchange while that has room for it, and stands above the message field otherwise.
+  const apart: TranscriptItem[] = asking || hearing || long ? said.filter((i) => i.kind === 'notice').slice(-2) : [];
+  const quiet = said.length === 0 && !asking && !hearing;
+  // The globe is as large as what stands below it allows.
+  const share = quiet ? 'quiet' : asking || long ? 'small' : 'middle';
+  return (
+    <div className={`console${history ? ' console--history' : ''}`}>
+      <main className={`stage stage--${share}${panels.length ? ' stage--facts' : ''}`} aria-label="Console">
+        <Core said={said.length > 0} />
+        {panels.length > 0 && <Facts panels={panels} />}
+        {asking ? <Approvals /> : hearing ? <VoiceOverlay /> : said.length > 0 ? <Exchange items={said.filter((i) => !apart.includes(i))} long={long} />
+          : <p className="stage__hint">{online && <>Press <kbd>{hotkey}</kbd> in any app, then type what you need.</>}</p>}
+        <ModelNotice />
+        {apart.length > 0 && <div className="stage__news" role="status">{apart.map((i) => <Item key={i.id} it={i} name="" />)}</div>}
+        <CommandBar />
+        {transcript.length > 0 && (
+          <div className="corner glass">
+            <button className={history ? 'is-on' : ''} aria-pressed={history} onClick={() => setHistory(!history)} aria-label="History" title="Earlier in this conversation"><History size={15} aria-hidden="true" /></button>
+            <button disabled={busy || !online} onClick={() => { setHistory(false); send({ type: 'conversation.new' }); }} aria-label="New conversation" title="New conversation"><Plus size={16} aria-hidden="true" /></button>
+          </div>
+        )}
       </main>
-
-      <aside className="col col--right" aria-label="Activity">
-        <Approvals />
-        <ClockBlock />
-        <Block title="Process radar" delay={240}><Radar /></Block>
-        <Block title="Net link" delay={330} aside={net ? `↓ ${rate(net.net_down_kbps)}  ↑ ${rate(net.net_up_kbps)}` : undefined}><NetWave /></Block>
-        <ModelBench />
-        <Activity />
-      </aside>
+      {history && <Transcript />}
     </div>
   );
 }

@@ -1,18 +1,20 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type MouseEvent } from 'react';
 import type { AgentState } from './protocol';
-import { useHud } from './store';
+import { send } from './socket';
+import { spokenName, useHud, waitsForMore, type HudState } from './store';
 
-type Visual = AgentState | 'listening' | 'offline';
+type Visual = AgentState | 'listening' | 'speaking' | 'offline';
 
 const LABEL: Record<Visual, string> = {
-  idle: 'STANDING BY', listening: 'LISTENING', thinking: 'THINKING', acting: 'EXECUTING',
-  awaiting_approval: 'AWAITING APPROVAL', error: 'FAULT', offline: 'CORE OFFLINE',
+  idle: 'READY', listening: 'LISTENING TO YOU', speaking: 'SPEAKING', thinking: 'THINKING', acting: 'WORKING',
+  awaiting_approval: 'WAITING FOR YOU', error: 'SOMETHING WENT WRONG', offline: 'OFFLINE',
 };
 
 // Motion profile per state: rotation speed, cloud radius, turbulence, brightness.
 const PROFILE: Record<Visual, { spin: number; radius: number; turb: number; glow: number }> = {
   idle: { spin: 0.14, radius: 0.86, turb: 0.025, glow: 0.92 },
-  listening: { spin: 0.34, radius: 0.98, turb: 0.05, glow: 1.0 },
+  listening: { spin: 0.1, radius: 0.76, turb: 0.02, glow: 1.0 },
+  speaking: { spin: 0.26, radius: 0.92, turb: 0.05, glow: 1.0 },
   thinking: { spin: 0.95, radius: 0.8, turb: 0.13, glow: 1.0 },
   acting: { spin: 1.5, radius: 0.9, turb: 0.07, glow: 1.0 },
   awaiting_approval: { spin: 0.05, radius: 0.84, turb: 0.01, glow: 0.95 },
@@ -91,50 +93,59 @@ function buildCloud(): Cloud {
 }
 
 function hexToRgb(hex: string): [number, number, number] {
-  const n = parseInt(hex.replace('#', ''), 16);
+  const h = hex.slice(1);
+  const n = parseInt(h.length === 3 ? h.replace(/./g, '$&$&') : h, 16); // the build shortens #ff00ff to #f0f
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
+type Rgb = [number, number, number];
+const blend = (a: Rgb, b: Rgb, share: number): Rgb => [0, 1, 2].map((i) => Math.round(a[i] + (b[i] - a[i]) * share)) as Rgb;
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-const fmtRate = (kbps: number) => (kbps >= 1000 ? `${(kbps / 1000).toFixed(1)}M` : `${Math.round(kbps)}k`);
+/** The main band, as a share of the canvas. Leader lines start there. */
+export const RING = 0.41;
 
-/** The Core: a rotating particle sphere inside instrument rings. Motion encodes agent state; the ring
- *  markers and arcs show live CPU, memory, GPU and network readings. Nothing here is decorative data. */
-export function Core({ listening, compact }: { listening: boolean; compact: boolean }) {
+/** The Core: a turning sphere of light points inside broken, ticked rings, the same drawing as mac/Sources/Jarvis/Globe.swift.
+ *  Its motion shows what Jarvis is doing. A click makes Jarvis listen, or stop.
+ *  `small`: the floating globe, with fewer points and a calmer pace because it is there all day. */
+export function Core({ said, small = false, onPress }: { said: boolean; small?: boolean; onPress?: (e: MouseEvent) => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const agent = useHud((s) => s.agent);
   const conn = useHud((s) => s.conn);
   const detail = useHud((s) => s.agentDetail);
-  const hearing = useHud((s) => s.voice.active);
-  const visual: Visual = conn !== 'online' ? 'offline' : hearing ? 'listening' : agent; // only when the microphone is really used
+  const hearing = useHud((s) => s.voice.active && (s.approvals.length === 0 || s.voice.text !== ''));
+  const more = useHud(waitsForMore);
+  const speaking = useHud((s) => s.speaking !== null && s.approvals.length === 0);
+  const wake = useHud((s) => s.integrations?.wake);
+  const name = useHud(spokenName);
+  const theme = useHud((s) => s.settings?.theme);
+  const visual: Visual = conn !== 'online' ? 'offline' : hearing ? 'listening' : speaking ? 'speaking' : agent;
   const live = useRef({
-    visual, cpu: 0, ram: 0, gpu: 0, net: 0, hasGpu: false, pulse: 0, pulseAt: 0, hearing: false, voice: 0,
+    visual, pulse: useHud.getState().pulse, pulseAt: 0, voice: 0,
     mood: 'neutral', intensity: 1, pose: 'idle', human: false, morphMs: 1500, count: POINTS, speed: 1,
     primary: null as [number, number, number] | null, secondary: null as [number, number, number] | null,
   });
   live.current.visual = visual;
 
-  useEffect(() => useHud.subscribe((s) => {
-    const t = s.telemetry;
-    live.current.cpu = t?.cpu_percent ?? 0;
-    live.current.ram = t?.ram_percent ?? 0;
-    live.current.gpu = t?.gpu?.percent ?? 0;
-    live.current.hasGpu = !!t?.gpu;
-    live.current.net = (t?.net_down_kbps ?? 0) + (t?.net_up_kbps ?? 0);
-    if (s.pulse !== live.current.pulse) { live.current.pulse = s.pulse; live.current.pulseAt = performance.now(); }
-    live.current.hearing = s.voice.active;
-    live.current.voice = s.voice.active ? s.voice.level : 0;
-    const a = s.avatar;
-    live.current.mood = a?.mood ?? 'neutral';
-    live.current.intensity = a?.mood_intensity ?? 1;
-    live.current.pose = a?.pose ?? 'idle';
-    live.current.human = a?.form === 'human';
-    live.current.morphMs = a?.transition_ms ?? 1500;
-    live.current.count = Math.max(600, Math.min(MAX_POINTS, Math.round(a?.particles ?? POINTS)));
-    live.current.speed = Math.max(0.1, Math.min(5, a?.animation_speed ?? 1));
-    const custom = !!a?.custom_colors && /^#[0-9a-f]{6}$/i.test(a.colorway.primary) && /^#[0-9a-f]{6}$/i.test(a.colorway.secondary);
-    live.current.primary = custom && a ? hexToRgb(a.colorway.primary) : null;
-    live.current.secondary = custom && a ? hexToRgb(a.colorway.secondary) : null;
-  }), []);
+  useEffect(() => {
+    const sync = (s: HudState) => {
+      if (s.pulse !== live.current.pulse) { live.current.pulse = s.pulse; live.current.pulseAt = performance.now(); }
+      // the microphone while it listens, Jarvis's own voice while it speaks
+      live.current.voice = s.voice.active ? s.voice.level : s.speaking ?? 0;
+      const a = s.avatar;
+      live.current.mood = a?.mood ?? 'neutral';
+      live.current.intensity = a?.mood_intensity ?? 1;
+      live.current.pose = a?.pose ?? 'idle';
+      live.current.human = a?.form === 'human';
+      live.current.morphMs = a?.transition_ms ?? 1500;
+      live.current.count = Math.max(600, Math.min(MAX_POINTS, Math.round(a?.particles ?? POINTS)));
+      if (small) live.current.count = 700;
+      live.current.speed = Math.max(0.1, Math.min(5, a?.animation_speed ?? 1));
+      const custom = !!a?.custom_colors && /^#[0-9a-f]{6}$/i.test(a.colorway.primary) && /^#[0-9a-f]{6}$/i.test(a.colorway.secondary);
+      live.current.primary = custom && a ? hexToRgb(a.colorway.primary) : null;
+      live.current.secondary = custom && a ? hexToRgb(a.colorway.secondary) : null;
+    };
+    sync(useHud.getState());
+    return useHud.subscribe(sync);
+  }, [small]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -142,26 +153,37 @@ export function Core({ listening, compact }: { listening: boolean; compact: bool
     if (!canvas || !ctx) return;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
     const col = {
-      ion: hexToRgb(css('--ion')), bright: hexToRgb(css('--ion-bright')), amber: hexToRgb(css('--amber')),
+      ion: hexToRgb(css('--core')), bright: hexToRgb(css('--core-bright')), amber: hexToRgb(css('--amber')),
       danger: hexToRgb(css('--danger')), ok: hexToRgb(css('--ok')), faint: hexToRgb(css('--text-faint')),
-      line: css('--line-strong'), text: css('--text-dim'),
+      mark: hexToRgb(css('--mark')), pale: hexToRgb('#fff0cc'), // the few marks that matter stand out in the other colour
     };
     const cloud = buildCloud();
     const figure = buildFigure();
     let morph = 0; // 0 = sphere, 1 = human figure
     let arm = 0; // right-arm angle for the current gesture, eased
     const cur = { ...PROFILE.idle };
-    const shown = { cpu: 0, ram: 0, gpu: 0 };
-    let voice = 0; // smoothed microphone level while a spoken request is being heard
-    let flare = 0; // 0..1 glow boost that snaps on when the name is heard and eases off afterwards
+    let voice = 0; // smoothed loudness of whoever is speaking
+    let closed = 0; // 1 = the broken band has closed to a full circle
+    // 0..1: the user is talking, and Jarvis is talking. The two must never look alike: gold and inwards, blue and outwards.
+    let hear = 0, tell = 0;
+    const heard = new Array<number>(48).fill(0); // the last two seconds of the user's voice, newest first
+    let heardAt = 0;
+    let waves: { age: number; strength: number }[] = []; // what Jarvis's voice sends out
+    let waveAt = 0;
     let angle = 0;
-    let ringA = 0;
-    let ringB = 0;
+    const turns = [0, 0, 0, 0]; // band, dashes, ticks, tilted lines; neighbours turn opposite ways
+    const lean = [0, 0]; // the rings shift a little with the mouse, the far ones less than the near ones
+    let pointer: [number, number] | null = null;
     let last = performance.now();
     let raf = 0;
     let intro = 0.35; // assembly animation on mount; never starts from nothing, so a stalled frame still shows the Core
 
     const draw = (now: number) => {
+      // 30 frames a second are plenty at rest; the small globe needs even less, and nothing while it is put away.
+      const rest = live.current.visual === 'idle';
+      const away = small && useHud.getState().integrations?.floating === false;
+      if (now - last < (away ? 500 : small ? (rest ? 95 : 30) : rest ? 30 : 0)) { raf = requestAnimationFrame(draw); return; }
+      if (away) { last = now; raf = requestAnimationFrame(draw); return; }
       const dt = Math.min((now - last) / 1000, 0.1);
       last = now;
       const still = reduced.matches;
@@ -174,7 +196,7 @@ export function Core({ listening, compact }: { listening: boolean; compact: bool
 
       const v = live.current.visual;
       // A mood set by a tool shapes the Core only at rest: working states always show through.
-      const resting = v === 'idle' || v === 'listening';
+      const resting = v === 'idle' || v === 'listening' || v === 'speaking';
       const mood = resting ? MOOD[live.current.mood] ?? MOOD.neutral : MOOD.neutral;
       const weight = Math.max(0, Math.min(1, live.current.intensity));
       const base = PROFILE[v];
@@ -192,15 +214,28 @@ export function Core({ listening, compact }: { listening: boolean; compact: bool
       intro = still ? 1 : Math.min(1, intro + dt / 1.4);
       const ease = 1 - Math.pow(1 - intro, 3);
       const pace = live.current.speed;
-      if (!still) { angle += cur.spin * dt * pace; ringA += (0.1 + cur.spin * 0.25) * dt * pace; ringB -= (0.06 + cur.spin * 0.18) * dt * pace; }
-      shown.cpu += (live.current.cpu - shown.cpu) * Math.min(dt * 4, 1);
-      shown.ram += (live.current.ram - shown.ram) * Math.min(dt * 4, 1);
-      shown.gpu += (live.current.gpu - shown.gpu) * Math.min(dt * 4, 1);
-
-      voice += (live.current.voice - voice) * Math.min(dt * 14, 1);
-      flare += ((live.current.hearing ? 1 : 0) - flare) * Math.min(dt * (live.current.hearing ? 12 : 3), 1);
+      if (!still) {
+        angle += cur.spin * dt * pace;
+        const hurry = v === 'awaiting_approval' ? 0 : v === 'listening' ? 0.4 : 0.8 + cur.spin * 1.6;
+        [0.16, -0.1, 0.045, -0.26].forEach((rate, i) => { turns[i] += rate * hurry * dt * pace; });
+        for (const i of [0, 1]) lean[i] += ((pointer?.[i] ?? 0) - lean[i]) * Math.min(dt * 3, 1);
+      }
+      closed += ((v === 'awaiting_approval' ? 1 : 0) - closed) * (still ? 1 : Math.min(dt * 5, 1));
+      // A quiet microphone must move the picture too, so soft sounds are lifted.
+      const loud = v === 'listening' ? Math.min(1, Math.max(0, Math.sqrt(live.current.voice) * 1.2 - 0.05)) : v === 'speaking' ? live.current.voice : 0;
+      voice += (loud - voice) * Math.min(dt * (loud > voice ? 25 : 6), 1); // up at once, down softly, like a needle
+      const settle = (value: number, on: boolean) => value + ((on ? 1 : 0) - value) * (still ? 1 : Math.min(dt * (on ? 10 : 5), 1));
+      hear = settle(hear, v === 'listening'); tell = settle(tell, v === 'speaking');
+      const flare = Math.max(hear, tell);
+      if (still) heard.fill(voice);
+      else {
+        for (heardAt += dt; heardAt > 0.04; heardAt -= 0.04) { heard.pop(); heard.unshift(v === 'listening' ? voice : 0); }
+        waveAt += dt;
+        if (v === 'speaking' && voice > 0.12 && waveAt > 0.24) { waveAt = 0; waves.push({ age: 0, strength: voice }); }
+        waves = waves.map((w) => ({ ...w, age: w.age + dt / 1.2 })).filter((w) => w.age < 1);
+      }
       const c = size / 2;
-      const R = size * 0.5 - 30; // leave room for marker labels
+      const R = size * RING;
       const tone = mood.tone && weight > 0.3 ? col[mood.tone] : null;
       const rgb = v === 'awaiting_approval' ? col.amber : v === 'error' ? col.danger : v === 'offline' ? col.faint : tone ?? (resting || v === 'thinking' || v === 'acting' ? live.current.primary : null) ?? col.ion;
       const hot = v === 'awaiting_approval' ? col.amber : v === 'error' ? col.danger : tone ?? (v !== 'offline' ? live.current.secondary : null) ?? col.bright;
@@ -209,10 +244,10 @@ export function Core({ listening, compact }: { listening: boolean; compact: bool
 
       // ---- core glow -----------------------------------------------------------------------
       const talk = resting && live.current.mood === 'speaking' && !still ? 0.05 * weight * Math.abs(Math.sin(now / 1000 * 7)) : 0;
-      const sphereR = R * 0.7 * cur.radius * ease * (1 + 0.1 * flare + 0.16 * voice + talk);
+      const sphereR = Math.max(1, R * 0.7 * cur.radius * ease * (1 + 0.08 * tell + (0.2 * tell + 0.05 * hear) * voice + talk));
       const breathe = still ? 0.5 : 0.5 + 0.5 * Math.sin(t * (v === 'idle' ? 0.8 : 2.4));
       const glow = ctx.createRadialGradient(c, c, 0, c, c, sphereR * 1.5);
-      const boost = 1 + 0.9 * flare + 0.8 * voice; // the sphere visibly brightens the instant the name is heard
+      const boost = 1 + 0.9 * tell + 0.3 * hear + 0.8 * voice; // the sphere visibly brightens the instant the name is heard
       glow.addColorStop(0, stroke(Math.min(1, 0.55 * cur.glow * boost), hot));
       glow.addColorStop(0.18, stroke(Math.min(1, 0.3 * cur.glow * boost)));
       glow.addColorStop(0.6, stroke(Math.min(0.6, 0.07 * cur.glow * boost * 1.6)));
@@ -240,8 +275,10 @@ export function Core({ listening, compact }: { listening: boolean; compact: bool
       const turn = pose === 'shaking_head' && !still ? 0.05 * Math.sin(t * 6) : 0;
       const body = 1.28; // the figure stands a little taller than the sphere is wide
       const count = live.current.count;
+      const fine = Math.min(1, Math.max(0.55, size / 320)); // smaller points on a small globe
       for (let i = 0; i < count; i++) {
-        const wob = 1 + cur.turb * Math.sin(t * 3.1 + cloud.phase[i]) + (v === 'listening' ? 0.05 * Math.sin(t * 6 - cloud.r[i] * 9) : 0);
+        const wob = 1 + cur.turb * Math.sin(t * 3.1 + cloud.phase[i])
+          + (still ? 0 : 0.04 * hear * Math.sin(t * 6 + cloud.r[i] * 9) + 0.09 * tell * voice * Math.sin(t * 9 - cloud.r[i] * 9)); // inwards, outwards
         const rr = cloud.r[i] * wob;
         let x0 = cloud.x[i] * rr;
         let y0 = cloud.y[i] * rr;
@@ -275,7 +312,7 @@ export function Core({ listening, compact }: { listening: boolean; compact: bool
         const twinkle = 0.55 + 0.45 * Math.sin(t * 1.7 + cloud.phase[i]);
         const alpha = (0.2 + depth * 0.8) * cur.glow * twinkle;
         const star = i % 37 === 0; // a few larger points give the cloud sparkle and depth cues
-        const s = (0.9 + depth * 1.5) * (inner > 0.5 ? 1.3 : 1) * (star ? 2.1 : 1);
+        const s = (0.9 + depth * 1.5) * (inner > 0.5 ? 1.3 : 1) * (star ? 2.1 : 1) * fine;
         ctx.fillStyle = star ? `rgba(255,255,255,${Math.min(1, alpha * 1.4)})` : inner > 0.45 ? stroke(Math.min(1, alpha * 1.3), hot) : stroke(alpha);
         ctx.fillRect(px - s / 2, py - s / 2, s, s);
       }
@@ -292,159 +329,123 @@ export function Core({ listening, compact }: { listening: boolean; compact: bool
       ctx.fill();
       ctx.globalCompositeOperation = 'source-over';
 
-      // ---- rings ---------------------------------------------------------------------------
-      const rInner = R * 0.74;
-      const rDots = R * 0.86;
-      const rOuter = R * 0.96;
-      ctx.lineCap = 'butt';
-      // thin full ring
-      ctx.strokeStyle = stroke(0.35);
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.arc(c, c, rInner, 0, TAU * ease);
-      ctx.stroke();
-      // heavy rotating arcs
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = stroke(0.95);
-      const arcs = v === 'error' ? [[0.2, 0.7], [2.4, 0.5], [4.3, 0.8]] : [[0, 1.9], [Math.PI * 0.95, 1.2]];
-      for (const [start, len] of arcs) {
-        ctx.beginPath();
-        ctx.arc(c, c, rInner + 5, ringA + start, ringA + start + len * ease);
-        ctx.stroke();
-      }
-      ctx.lineWidth = 1.5;
-      ctx.strokeStyle = stroke(0.6);
-      ctx.beginPath();
-      ctx.arc(c, c, rInner - 6, ringB + 1.2, ringB + 1.2 + 2.6 * ease);
-      ctx.stroke();
-      // dotted ring
-      ctx.fillStyle = stroke(0.75, hot);
-      const dots = 96;
-      for (let i = 0; i < dots * ease; i++) {
-        const a = ringB * 0.6 + (i / dots) * TAU;
-        const big = i % 8 === 0;
-        ctx.beginPath();
-        ctx.arc(c + Math.cos(a) * rDots, c + Math.sin(a) * rDots, big ? 1.6 : 0.9, 0, TAU);
-        ctx.fill();
-      }
-      // tick ring
-      for (let i = 0; i < 120; i++) {
-        const a = (i / 120) * TAU - Math.PI / 2;
-        const major = i % 10 === 0;
-        ctx.strokeStyle = stroke(major ? 0.9 : 0.3);
-        ctx.lineWidth = major ? 1.5 : 1;
-        const len = (major ? 9 : 4) * ease;
-        ctx.beginPath();
-        ctx.moveTo(c + Math.cos(a) * rOuter, c + Math.sin(a) * rOuter);
-        ctx.lineTo(c + Math.cos(a) * (rOuter + len), c + Math.sin(a) * (rOuter + len));
-        ctx.stroke();
-      }
-
-      // ---- live load arcs on the outer ring (CPU left, memory right) ------------------------
-      const loadArc = (value: number, from: number, dir: 1 | -1) => {
-        const span = Math.PI * 0.42;
-        ctx.lineWidth = 4;
-        ctx.strokeStyle = stroke(0.16);
-        ctx.beginPath();
-        ctx.arc(c, c, rOuter - 7, from, from + dir * span, dir < 0);
-        ctx.stroke();
-        const high = value >= 85;
-        ctx.strokeStyle = high ? stroke(1, col.amber) : stroke(1, hot);
-        ctx.beginPath();
-        ctx.arc(c, c, rOuter - 7, from, from + dir * span * Math.max(0.01, (value / 100) * ease), dir < 0);
-        ctx.stroke();
+      // ---- rings, from the inside out; each layer leans towards the mouse a little more than the one below it ----
+      const mark = v === 'awaiting_approval' ? col.amber : v === 'offline' ? col.faint : col.mark;
+      // while the user talks the rings are theirs, in the other colour
+      const rim = blend(rgb, mark, hear), rimHot = blend(hot, col.pale, hear);
+      const g = cur.glow;
+      const at = (a: number, r: number): [number, number] => [c + Math.cos(a) * r, c + Math.sin(a) * r];
+      const arc = (r: number, from: number, length: number, style: string, width: number) => {
+        ctx.strokeStyle = style; ctx.lineWidth = width;
+        ctx.beginPath(); ctx.arc(c, c, r, from, from + length); ctx.stroke();
       };
-      loadArc(shown.cpu, Math.PI * 0.79, 1);
-      loadArc(shown.ram, Math.PI * 0.21, -1);
-
-      // ---- ring markers with live readings --------------------------------------------------
-      ctx.font = `500 ${size < 300 ? 9 : 10}px "JetBrains Mono", monospace`;
-      ctx.textBaseline = 'middle';
-      const marker = (a: number, label: string, value: string, warn: boolean) => {
-        const x1 = c + Math.cos(a) * (rOuter + 12);
-        const y1 = c + Math.sin(a) * (rOuter + 12);
-        const right = Math.cos(a) >= 0;
-        ctx.fillStyle = warn ? stroke(1, col.amber) : stroke(1, hot);
-        ctx.fillRect(x1 - 3, y1 - 3, 6, 6);
-        ctx.globalAlpha = ease;
-        ctx.textAlign = right ? 'left' : 'right';
-        ctx.fillStyle = col.text;
-        ctx.fillText(label, x1 + (right ? 9 : -9), y1 - 6);
-        ctx.fillStyle = warn ? stroke(1, col.amber) : '#ffffff';
-        ctx.fillText(value, x1 + (right ? 9 : -9), y1 + 6);
-        ctx.globalAlpha = 1;
+      const layer = (depth: number, paint: () => void) => {
+        ctx.save(); ctx.translate(lean[0] * depth, lean[1] * depth); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'butt';
+        paint(); ctx.restore();
       };
-      if (size >= 240) {
-        marker(Math.PI * 1.13, 'CPU', `${Math.round(shown.cpu)}%`, shown.cpu >= 85);
-        marker(Math.PI * 1.87, 'MEM', `${Math.round(shown.ram)}%`, shown.ram >= 85);
-        marker(Math.PI * 0.87, 'GPU', live.current.hasGpu ? `${Math.round(shown.gpu)}%` : 'N/A', shown.gpu >= 85);
-        marker(Math.PI * 0.13, 'NET', fmtRate(live.current.net), false);
-      }
 
-      // ---- voice ring: bars around the sphere that follow the speaker's voice ----------------------
-      if (flare > 0.02) {
-        const bars = 64;
-        const base = sphereR * 1.12;
+      layer(2, () => { // two thin circles seen at an angle, like the frame of a gyroscope
+        [0.32, -0.5].forEach((slant, i) => {
+          const r = R * (0.66 + 0.03 * i), flat = 0.34 + 0.1 * i, turn = slant + turns[3] * (i ? -0.7 : 1), spark = turns[3] * 5;
+          ctx.strokeStyle = stroke(0.3 * g, rim); ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.ellipse(c, c, r, r * flat, turn, 0, TAU * ease); ctx.stroke();
+          const x = r * Math.cos(spark), y = r * flat * Math.sin(spark);
+          ctx.fillStyle = stroke(g, i ? hot : mark);
+          ctx.beginPath(); ctx.arc(c + x * Math.cos(turn) - y * Math.sin(turn), c + x * Math.sin(turn) + y * Math.cos(turn), 1.8, 0, TAU); ctx.fill();
+        });
+      });
+      if (hear > 0.01) layer(5, () => { // the user's voice: a line of bars that starts at the top and runs down both sides
         ctx.lineCap = 'round';
-        ctx.lineWidth = Math.max(2, size / 150);
-        for (let i = 0; i < bars; i++) {
-          const a = (i / bars) * TAU - Math.PI / 2;
-          // Each bar has its own rhythm so the ring looks like sound, scaled by the real level.
-          const wave = 0.35 + 0.65 * Math.abs(Math.sin(t * (5 + (i % 7)) + i * 1.7));
-          const len = (3 + (R * 0.2) * voice * wave + 2 * Math.sin(t * 2 + i)) * flare;
-          ctx.strokeStyle = stroke(Math.min(1, 0.35 + 0.65 * voice) * flare, hot);
+        heard.forEach((level, i) => {
+          const h = R * (0.007 + 0.1 * level) * ease;
+          ctx.strokeStyle = stroke(hear * (0.45 + 0.55 * Math.min(1, level * 2)), level > 0.55 ? rimHot : rim); ctx.lineWidth = Math.max(2, R * 0.018);
           ctx.beginPath();
-          ctx.moveTo(c + Math.cos(a) * base, c + Math.sin(a) * base);
-          ctx.lineTo(c + Math.cos(a) * (base + Math.max(1, len)), c + Math.sin(a) * (base + Math.max(1, len)));
+          for (const side of [-1, 1]) { const a = -Math.PI / 2 + side * (i + 0.5) / heard.length * Math.PI; ctx.moveTo(...at(a, R * 0.86 - h)); ctx.lineTo(...at(a, R * 0.86 + h)); }
           ctx.stroke();
+        });
+        if (!still) for (let k = 0; k < 3; k++) { // and rings that close in
+          const way = (t * 0.6 + k / 3) % 1, from = R * 0.73, to = sphereR * 0.8;
+          arc(from + (to - from) * way, 0, TAU, stroke(hear * Math.sin(way * Math.PI) * (0.12 + 0.6 * voice), rim), 1.5);
         }
-        ctx.lineCap = 'butt';
+      });
+      for (const w of waves) { // Jarvis's voice: a wave leaves the globe with every loud syllable
+        const way = 1 - Math.pow(1 - w.age, 2);
+        arc(sphereR * 0.9 + (R * 1.2 - sphereR * 0.9) * way, 0, TAU, stroke((1 - w.age) * (0.5 + 0.5 * w.strength) * tell, hot), (1 + 4 * w.strength * (1 - w.age)) * fine);
       }
+      layer(3, () => { // the scale; its marks grow with Jarvis's voice
+        const marks = [new Path2D(), new Path2D()];
+        for (let i = 0; i < 120; i++) {
+          const a = (i / 120) * TAU - Math.PI / 2 + turns[2], big = i % 10 === 0;
+          const beat = 0.35 + 0.65 * Math.abs(Math.sin(t * (4 + (i % 7)) + i * 1.7));
+          const length = Math.min(0.12, (big ? 0.05 : 0.025) * ease + (still ? 0.12 : 0.24 * beat) * voice * tell);
+          marks[+big].moveTo(...at(a, R * 0.75)); marks[+big].lineTo(...at(a, R * (0.75 + length)));
+        }
+        ctx.lineWidth = 1; ctx.strokeStyle = stroke((0.4 + 0.5 * flare) * g, rim); ctx.stroke(marks[0]);
+        ctx.lineWidth = 1.5; ctx.strokeStyle = stroke(0.95 * g, rimHot); ctx.stroke(marks[1]);
+      });
+      layer(5, () => { // dashes of many lengths that travel round, a few of them in the other colour
+        for (let i = 0, a = 0; i < 26; i++) {
+          const length = 0.05 + 0.17 * ((i * 7 + 3) % 5) / 4;
+          if (a + length >= TAU * ease) break;
+          const special = i % 9 === 4;
+          arc(R * 0.86, a + turns[1], length, stroke((special ? 0.95 : 0.42) * g * (1 - hear), special ? mark : rgb), Math.max(1.5, R * (special ? 0.016 : 0.012)));
+          a += length + 0.045 + 0.07 * ((i * 5 + 1) % 4) / 3;
+        }
+      });
+      layer(8, () => { // the main band: three broken pieces with teeth, closed to a full circle while Jarvis waits for an answer
+        [[0, 2.15], [2.62, 1.35], [4.42, 1.3]].forEach(([begin, long], i) => {
+          const from = begin + ((i * TAU) / 3 - begin) * closed + turns[0], length = (long + (TAU / 3 - 0.02 - long) * closed) * ease;
+          const broken = v === 'error' && i === 1, tint = broken ? col.danger : rim;
+          arc(R, from, length, stroke((broken ? 0.7 : 0.22) * g, tint), R * 0.07);
+          for (const edge of [0.963, 1.037]) arc(R * edge, from, length, stroke(0.95 * g, tint), 1.2);
+          ctx.strokeStyle = stroke(0.5 * g, rimHot); ctx.lineWidth = 1; ctx.beginPath();
+          for (let k = 1; k < length / 0.075 - 1; k++) { ctx.moveTo(...at(from + k * 0.075, R * 0.975)); ctx.lineTo(...at(from + k * 0.075, R * (k % 4 === 0 ? 1.03 : 1.005))); }
+          ctx.stroke();
+          arc(R, from, 0.07 * ease, stroke(g, i === 0 ? mark : tint), R * 0.07); // a solid block closes one end
+          const tip = from + length - 0.12; // and one short arm reaches out
+          ctx.strokeStyle = stroke(0.7 * g * (1 - closed), rimHot); ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(...at(tip, R * 1.05)); ctx.lineTo(...at(tip, R * 1.13)); ctx.lineTo(...at(tip + 0.06, R * 1.17)); ctx.stroke();
+        });
+        arc(R * 1.1, -turns[0] * 0.6 + 0.5, 1.1 * ease, stroke(0.85 * g, mark), 1.4);
+        arc(R * 1.1, -turns[0] * 0.6 + 3.4, 0.7 * ease, stroke(0.6 * g, rim), 1.2);
+      });
 
-      // ---- state effects -------------------------------------------------------------------
-      if (v === 'awaiting_approval' && !still) {
-        const a = (t * 1.6) % TAU;
-        ctx.strokeStyle = stroke(1, col.amber);
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(c, c, rDots, a, a + 0.9);
-        ctx.stroke();
-      }
-      if (v === 'thinking' && !still) {
-        for (let i = 0; i < 3; i++) {
-          const a = t * (1.4 + i * 0.5) + i * 2.1;
-          ctx.strokeStyle = stroke(0.8, hot);
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(c, c, sphereR * (1.08 + i * 0.07), a, a + 0.7);
-          ctx.stroke();
-        }
+      if ((v === 'thinking' || v === 'acting') && !still) { // a sweep runs round between the rings
+        for (let i = 0; i < 14; i++) arc(R * 0.93, t * 3.2 - i * 0.09, 0.085, stroke(0.85 * (1 - i / 14), hot), 2);
       }
       const age = (now - live.current.pulseAt) / 800;
-      if (live.current.pulseAt && age < 1 && !still) {
-        ctx.strokeStyle = stroke(1 - age, col.ok);
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.arc(c, c, sphereR * 0.4 + (rOuter - sphereR * 0.4) * (1 - Math.pow(1 - age, 3)), 0, TAU);
-        ctx.stroke();
-      }
+      if (live.current.pulseAt && age < 1 && !still) arc(sphereR * 0.4 + (R * 1.15 - sphereR * 0.4) * (1 - Math.pow(1 - age, 3)), 0, TAU, stroke(1 - age, mark), 2);
       raf = requestAnimationFrame(draw);
     };
 
     // Restart on focus/visibility as a second line of defence, and so `dt` does not jump after a pause.
     const resume = () => { cancelAnimationFrame(raf); last = performance.now(); raf = requestAnimationFrame(draw); };
+    const move = (e: PointerEvent) => { const b = canvas.getBoundingClientRect(); pointer = [((e.clientX - b.left) / b.width) * 2 - 1, ((e.clientY - b.top) / b.height) * 2 - 1]; };
+    const leave = () => { pointer = null; };
+    canvas.addEventListener('pointermove', move);
+    canvas.addEventListener('pointerleave', leave);
     window.addEventListener('focus', resume);
     document.addEventListener('visibilitychange', resume);
     raf = requestAnimationFrame(draw);
-    return () => { cancelAnimationFrame(raf); document.removeEventListener('visibilitychange', resume); window.removeEventListener('focus', resume); };
-  }, []);
+    return () => { cancelAnimationFrame(raf); document.removeEventListener('visibilitychange', resume); window.removeEventListener('focus', resume); canvas.removeEventListener('pointermove', move); canvas.removeEventListener('pointerleave', leave); };
+  }, [theme, small]); // the colours are read once per theme
 
+  const deaf = visual === 'idle' && !!wake && (wake.silent || wake.state === 'error');
+  const word = deaf ? (wake.silent ? 'MICROPHONE SILENT' : 'MICROPHONE NOT WORKING')
+    : visual === 'idle' && wake?.state === 'listening' ? `SAY “HEY ${name.toUpperCase()}”` : visual === 'speaking' ? `${name.toUpperCase()} IS SPEAKING`
+    : visual === 'listening' && more ? 'LISTENING · SAY “STOP” TO END' : LABEL[visual];
+
+  // At rest the line goes once there is something to read below the globe.
+  const quiet = said && visual === 'idle' && !deaf;
   return (
-    <div className={`core core--${visual}${compact && !hearing ? ' core--compact' : ''}${hearing ? ' core--hearing' : ''}`}>
-      <canvas ref={canvasRef} className="core__canvas" aria-hidden="true" />
+    <div className={`core core--${visual}`}>
+      <button className="core__touch" onClick={onPress ?? (() => send({ type: 'voice.listen' }))} disabled={conn !== 'online'} aria-label={`Talk to ${name}`}
+        title={small ? 'Click to talk or to stop. Double-click to open. Drag to move.' : 'Click to talk or to stop'}>
+        <canvas ref={canvasRef} className="core__canvas" aria-hidden="true" />
+      </button>
       <div className="core__readout" role="status" aria-live="polite">
-        <span className="core__label">{visual === 'idle' && listening ? 'READY' : LABEL[visual]}</span>
-        {(visual === 'acting' || visual === 'awaiting_approval') && detail && <span className="core__detail">{detail}</span>}
+        {!quiet && word && <span className={`core__label${deaf ? ' core__label--deaf' : ''}`}>{word}</span>}
+        {visual === 'acting' && detail && <span className="core__detail">{detail}</span>}
       </div>
     </div>
   );

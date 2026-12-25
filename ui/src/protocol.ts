@@ -5,7 +5,7 @@ export type AgentState = 'idle' | 'thinking' | 'acting' | 'awaiting_approval' | 
 export type PrivacyMode = 'local' | 'hybrid' | 'cloud';
 export type Tier = 0 | 1 | 2 | 3;
 
-export type ThemeId = 'ion' | 'holographic' | 'sovereign' | 'hairline' | 'unslop' | 'terminal' | 'astryx' | 'liquid' | 'cosmic' | 'neonblade';
+export type ThemeId = 'ion' | 'holographic' | 'sovereign' | 'hairline' | 'unslop' | 'terminal' | 'astryx' | 'liquid' | 'cosmic' | 'neonblade' | 'gold';
 
 export interface Settings {
   onboarding_complete: boolean;
@@ -20,9 +20,9 @@ export interface Settings {
   voice: { speak: boolean; auto_send: boolean; quiet_ms: number; wake_word: boolean; wake_sensitivity: number; wake_keys: string;
     wake_ack: boolean; wake_reply: string; wake_aliases: string[];
     stt_model: string; corrections: Record<string, string>; trained_at: string | null; tts_voice: string; wake_listen: boolean;
-    listen_window_s: number; listen_pause_s: number;
+    listen_window_s: number; listen_pause_s: number; converse?: boolean;
     stt_engine: string; stt_cloud_model: string; tts_engine: string; tts_cloud_model: string; tts_cloud_voice: string };
-  background?: { keep_running: boolean; start_at_login: boolean; wake_when_closed?: boolean };
+  background?: { keep_running: boolean; start_at_login: boolean; wake_when_closed?: boolean; floating_globe?: boolean };
   max_steps: number;
   autonomy: 'guarded' | 'trusted';
   theme: ThemeId;
@@ -55,6 +55,8 @@ export interface Integrations {
   email: { configured: boolean; has_password: boolean };
   mcp: { name: string; state: 'connecting' | 'signin' | 'ready' | 'error'; error: string; tools: number; target: string }[];
   tool_count: number;
+  /** The floating globe can be seen now (Windows). */
+  floating?: boolean;
   tools?: ToolInfo[];
   wake: { state: 'off' | 'starting' | 'listening' | 'error'; error: string; device: string; wakes: number; silent: boolean;
     speech: 'off' | 'loading' | 'ready' | 'unavailable'; utterances: number; near_misses: string[]; voiceprint?: number };
@@ -265,6 +267,9 @@ export interface AvatarState {
   particles: number; animation_speed: number; mood_intensity?: number; transition_ms?: number;
 }
 
+/** The card that belongs to a step. The core decides (PANELS in orchestrator.py). */
+export type Panel = 'load' | 'processes' | 'network' | 'weather' | 'todos' | 'agenda' | 'inbox' | 'news';
+
 export type ServerMessage =
   | { type: 'weather'; report: WeatherReport | null; error: string }
   | ({ type: 'desk' } & DeskSnapshot)
@@ -296,8 +301,8 @@ export type ServerMessage =
   | { type: 'assistant.start'; run_id: string; provider: string; provider_label: string; model: string }
   | { type: 'assistant.delta'; run_id: string; text: string }
   | { type: 'assistant.done'; run_id: string; cancelled: boolean; has_tools?: boolean; input_tokens?: number; output_tokens?: number }
-  | { type: 'tool.start'; run_id: string; call_id: string; tool: string; tier: Tier; summary: string; args: Record<string, unknown> }
-  | { type: 'tool.end'; call_id: string; status: ToolStatus; duration_ms: number; error: string | null }
+  | { type: 'tool.start'; run_id: string; call_id: string; tool: string; tier: Tier; summary: string; args: Record<string, unknown>; panel?: Panel | null }
+  | { type: 'tool.end'; call_id: string; status: ToolStatus; duration_ms: number; error: string | null; result?: Record<string, unknown> | null }
   | ({ type: 'approval.request' } & ApprovalRequest)
   | { type: 'approval.resolved'; approval_id: string; decision: 'allow' | 'deny' | 'timeout' }
   | { type: 'settings'; settings: Settings }
@@ -307,8 +312,10 @@ export type ServerMessage =
   | { type: 'selfheal'; faults: Fault[]; repairs: Recovery[] }
   | { type: 'wake.calibration'; state: 'listening' | 'done' | 'unavailable'; items: CalibrationItem[] }
   | ({ type: 'voice.training' } & VoiceTraining)
-  | { type: 'voice.session'; state: 'listening' | 'final' | 'ended'; text: string; window_s?: number }
+  /** `follow`: the conversation goes on after an answer. window_s 0: no end in sight. */
+  | { type: 'voice.session'; state: 'listening' | 'final' | 'ended'; text: string; window_s?: number; follow?: boolean }
   | { type: 'voice.level'; level: number }
+  | { type: 'voice.speaking'; level: number | null }
   | { type: 'notice'; level: 'info' | 'warn'; message: string }
   | { type: 'error'; message: string; code: string; run_id?: string }
   | { type: 'memory.update'; id: string; op: string; [k: string]: unknown }
@@ -343,6 +350,8 @@ export type ClientMessage =
       | 'feeds_refresh' | 'feeds_add_local' | 'memo_start' | 'memo_stop' | 'memo_delete'; id?: string; text?: string }
   | { type: 'user.message'; text: string }
   | { type: 'run.cancel' }
+  | { type: 'voice.listen' }
+  | { type: 'window.open' }
   | { type: 'approval.respond'; approval_id: string; decision: 'allow' | 'deny'; remember: boolean }
   | { type: 'conversation.new' }
   | { type: 'settings.set'; patch: Partial<Settings> | Record<string, unknown> }

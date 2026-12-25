@@ -44,7 +44,8 @@ const PRIVACY: { id: PrivacyMode; name: string; help: string }[] = [
   { id: 'cloud', name: 'Cloud', help: 'Cloud providers only. Best quality for multi-step tasks.' },
 ];
 const THEMES: { id: ThemeId; name: string; help: string }[] = [
-  { id: 'ion', name: 'Ion', help: 'Electric azure on deep navy. The original Jarvis look.' },
+  { id: 'ion', name: 'Blue', help: 'A blue globe with gold accents.' },
+  { id: 'gold', name: 'Gold', help: 'A gold globe with blue accents.' },
   { id: 'holographic', name: 'Holographic OS', help: 'Cyan and cobalt glassmorphism. Tactical cybernetic HUD.' },
   { id: 'sovereign', name: 'Sovereign Executive', help: 'Champagne gold on obsidian. Luxury editorial aesthetic.' },
   { id: 'hairline', name: 'Hairline', help: 'Monochrome zinc, 0.9px isometric strokes. Minimal line art.' },
@@ -218,7 +219,7 @@ function SpeechEngines({ settings }: { settings: SettingsT }) {
         </div>
       </div>
       {tts && <p className={`field__help${tts.ready ? '' : ' warn'}`}>{tts.ready ? tts.note || `Voice: ${v.tts_cloud_voice || tts.voice || 'default'}` : `Add a key named “${tts.id}” under Keys first. Until then Jarvis uses the ${OS_NAME} voice.`}</p>}
-      {v.tts_engine !== 'system' && (
+      {v.tts_engine !== 'system' && v.tts_engine !== 'phonon' && (
         <div className="field field--inline">
           <label htmlFor="tts-cloud-voice">Voice id (optional)</label>
           <input id="tts-cloud-voice" type="text" spellCheck={false} defaultValue={v.tts_cloud_voice} placeholder={tts?.voice || 'default'}
@@ -229,10 +230,26 @@ function SpeechEngines({ settings }: { settings: SettingsT }) {
   );
 }
 
+const PHONON = ['hugh', 'edwin', 'toby']; // the natural voices, see PHONON in src/jarvis/speech.py
+
 function VoicePicker({ settings }: { settings: SettingsT }) {
   const voices = useHud((s) => s.integrations?.voices ?? null);
   const fallback = useHud((s) => s.integrations?.default_voice ?? '');
   const current = settings.voice.tts_voice || fallback;
+  if (settings.voice.tts_engine === 'phonon') {
+    const own = PHONON.includes(settings.voice.tts_cloud_voice) ? settings.voice.tts_cloud_voice : PHONON[0];
+    return (
+      <div className="field field--inline">
+        <label htmlFor="tts-voice">Jarvis's voice</label>
+        <div className="field__row">
+          <select id="tts-voice" value={own} onChange={(e) => { patch({ voice: { tts_cloud_voice: e.target.value } }); send({ type: 'voice.preview', voice: e.target.value }); }}>
+            {PHONON.map((v) => <option key={v} value={v}>{v[0].toUpperCase() + v.slice(1)}</option>)}
+          </select>
+          <button className="btn" type="button" onClick={() => send({ type: 'voice.preview', voice: own })}>Hear it</button>
+        </div>
+      </div>
+    );
+  }
   if (!voices || voices.length === 0) return <p className="field__help">No English voices are installed in {OS_NAME}.</p>;
   return (
     <div className="field field--inline">
@@ -266,7 +283,7 @@ function WakeControls({ settings }: { settings: SettingsT }) {
       {v.wake_word && (
         <>
           <p className={`callout${wake?.state === 'error' ? ' callout--warn' : ''}`} role="status">
-            {wake?.state === 'listening' ? `Listening on ${wake.device || 'the default microphone'} · woke ${wake.wakes} time${wake.wakes === 1 ? '' : 's'} · ${wake.speech === 'ready' ? `speech recognition ready, ${wake.utterances} phrases checked` : wake.speech === 'loading' ? 'speech recognition loading (first run downloads about 145 MB)…' : 'speech recognition unavailable — only “Hey Jarvis” will work'}`
+            {wake?.state === 'listening' ? `Listening on ${wake.device || 'the default microphone'} · woke ${wake.wakes} time${wake.wakes === 1 ? '' : 's'} · ${wake.speech === 'ready' ? `speech recognition ready, ${wake.utterances} phrases checked` : wake.speech === 'loading' ? 'speech recognition loading…' : 'speech recognition unavailable — only “Hey Jarvis” will work'}`
               : wake?.state === 'error' ? wake.error
               : 'Starting the microphone…'}
           </p>
@@ -296,6 +313,11 @@ function WakeControls({ settings }: { settings: SettingsT }) {
           </label>
           {v.wake_listen && !v.wake_keys && (
             <>
+              <label className="check">
+                <input type="checkbox" checked={v.converse ?? true} onChange={(e) => patch({ voice: { converse: e.target.checked } })} />
+                <span><strong>Keep the conversation going</strong>
+                  <small>After every answer Jarvis listens again without its name, until you say “stop”, click the globe, or say nothing for five minutes.</small></span>
+              </label>
               <div className="field field--inline">
                 <label htmlFor="listen-window">Listen for up to</label>
                 <div className="field__row">
@@ -307,6 +329,7 @@ function WakeControls({ settings }: { settings: SettingsT }) {
               <div className="field field--inline">
                 <label htmlFor="listen-pause">Then act</label>
                 <select id="listen-pause" value={String(v.listen_pause_s)} onChange={(e) => patch({ voice: { listen_pause_s: Number(e.target.value) } })}>
+                  <option value="1.2">as soon as I pause for about a second</option>
                   <option value="1.5">as soon as I pause for 1.5 seconds</option>
                   <option value="2.5">as soon as I pause for 2.5 seconds</option>
                   <option value="4">as soon as I pause for 4 seconds</option>
@@ -503,7 +526,6 @@ export function SettingsView() {
     patch({ routing: { order: next } });
   };
   const label = (id: string) => providers.find((p) => p.id === id)?.label ?? id;
-  const voices = typeof window.speechSynthesis !== 'undefined';
   const pick = (t: Tab) => { setTab(t); try { window.localStorage.setItem('jarvis.settings.tab', t); } catch { /* storage unavailable */ } };
   return (
     <div className="view settings">
@@ -635,8 +657,8 @@ export function SettingsView() {
             onChange={(e) => { const n = Number(e.target.value); if (Number.isInteger(n) && n >= 400 && n <= 5000) patch({ voice: { quiet_ms: n } }); }} />
         </div>
         <label className="check">
-          <input type="checkbox" checked={settings.voice.speak} disabled={!voices} onChange={(e) => patch({ voice: { speak: e.target.checked } })} />
-          <span><strong>Speak replies</strong><small>{voices ? `Uses the ${OS_NAME} voices installed on this machine. Any new input stops speech.` : 'No speech voices are available in this window.'}</small></span>
+          <input type="checkbox" checked={settings.voice.speak} onChange={(e) => patch({ voice: { speak: e.target.checked } })} />
+          <span><strong>Speak replies</strong><small>Every answer, not only those to spoken requests. A new request or Stop ends it.</small></span>
         </label>
       </section>
 
@@ -648,6 +670,13 @@ export function SettingsView() {
           <span><strong>Keep running when I close the window</strong>
             <small>The window hides and Jarvis stays in the notification area by the clock, so {settings.voice.wake_word ? 'saying “Jarvis”' : 'the wake word, once you switch it on above,'} and <kbd>{hotkeys.summon}</kbd> still bring it back. {settings.voice.wake_word ? 'The microphone stays in use while it is hidden. ' : ''}To stop it completely, right-click the icon and choose Quit.</small></span>
         </label>
+        {!IS_MAC && (
+          <label className="check">
+            <input type="checkbox" checked={background.floating_globe ?? true} onChange={(e) => patch({ background: { floating_globe: e.target.checked } })} />
+            <span><strong>Show the floating globe</strong>
+              <small>A small globe on top of everything while this window is not in front. Drag it anywhere. Click it to talk or to stop, double-click it to open Jarvis. It goes away for full-screen films and games.</small></span>
+          </label>
+        )}
         <label className="check">
           <input type="checkbox" checked={background.start_at_login} onChange={(e) => patch({ background: { start_at_login: e.target.checked } })} />
           <span><strong>Start when I sign in to {OS_NAME}</strong>

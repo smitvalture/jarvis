@@ -157,7 +157,8 @@ export function WeekStrip({ days, unit, compact = false }: { days: WeatherDay[];
   );
 }
 
-export function WeatherTiles({ report, compact = false }: { report: WeatherReport; compact?: boolean }) {
+/** Every reading as a tile, or `only` the named ones, smaller. */
+export function WeatherTiles({ report, only }: { report: WeatherReport; only?: string[] }) {
   const { current: c, air, units, daily } = report;
   const today = daily[0];
   const t = units.temperature;
@@ -175,7 +176,7 @@ export function WeatherTiles({ report, compact = false }: { report: WeatherRepor
     <Tile key="wind" value={<Num value={c.wind_speed ?? 0} />} label={`wind ${units.wind}`} sub={`${c.wind_compass} · gusts ${round(c.wind_gusts)}`} delay={280} />,
     <Tile key="rain" value={`${today?.precip_chance ?? 0}%`} label="rain today" sub={`${round(today?.precip_sum, 1)} ${units.precipitation}`} delay={320} />,
   ];
-  return <div className={`wx-tiles${compact ? ' wx-tiles--compact' : ''}`}>{compact ? [tiles[0], tiles[1], tiles[3]] : tiles}</div>;
+  return <div className={`wx-tiles${only ? ' wx-tiles--compact' : ''}`}>{only ? tiles.filter((tile) => only.includes(String(tile.key))) : tiles}</div>;
 }
 
 export function WeatherView() {
