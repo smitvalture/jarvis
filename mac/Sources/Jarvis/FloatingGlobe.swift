@@ -62,7 +62,7 @@ final class FloatingGlobe {
             self.store = store; self.open = open
             super.init(rootView: rootView)
             sizingOptions = []
-            toolTip = "Click to talk or to stop. Double-click to open Jarvis. Drag to move."
+            toolTip = "Click to talk or to stop. Double-click to open Jarvis. Drag to move. Right-click for more."
         }
         required init(rootView: AnyView) { fatalError("not used") }
         required init?(coder: NSCoder) { fatalError("not used") }
@@ -96,11 +96,24 @@ final class FloatingGlobe {
         private var working: Bool { store.busy && store.approvals.isEmpty && !store.voice.active }
         override func menu(for event: NSEvent) -> NSMenu? {
             let menu = NSMenu()
-            for (title, action) in [("Open Jarvis", #selector(show)), ("Hide Floating Globe", #selector(leave))] {
-                menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+            menu.autoenablesItems = false  // SwiftUI's view answers "not possible" to every command it does not know
+            func add(_ title: String, _ action: Selector) -> NSMenuItem {
+                let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+                item.target = self
+                return item
             }
+            _ = add("Open Jarvis", #selector(show))
+            if store.voice.active { _ = add("Stop Listening", #selector(rest)) }
+            else if store.busy || store.speaking != nil { _ = add("Stop", #selector(rest)) }
+            add("Listen for “Hey \(store.name)”", #selector(listen)).state = store.settings.voice.wake_word.bool ? .on : .off
+            menu.addItem(.separator())
+            _ = add("Hide Floating Globe", #selector(leave))
+            _ = add("Quit Jarvis", #selector(quit))
             return menu
         }
+        @objc private func rest() { store.send("run.cancel") }
+        @objc private func listen() { store.patch(["voice": ["wake_word": .bool(!store.settings.voice.wake_word.bool)]]) }
+        @objc private func quit() { NSApp.terminate(nil) }
         @objc private func show() { open() }
         @objc private func leave() { store.patch(["background": ["floating_globe": false]]) }
 

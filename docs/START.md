@@ -48,7 +48,8 @@ Gold rings that follow your voice: it hears you. Blue waves going out from the g
 ## The floating globe
 While the Jarvis window is not in front, a small globe stays on top of your other windows. Drag it anywhere, click it to talk
 or to stop, double-click it to open Jarvis. It goes away while a game runs. To hide it: right-click it on the Mac, or
-Settings → Voice on Windows.
+Settings → Voice on Windows. The same menu on the Mac stops the listening: "Stop Listening" ends the conversation, and without the tick
+at "Listen for “Hey Jarvis”" the microphone stays off until you set it again.
 
 On a Mac, System Settings → Privacy & Security also has to allow Jarvis: Microphone (to hear), Accessibility (to close
 windows and type), Screen Recording (only to look at the screen) and Automation (windows and keys, through System Events).

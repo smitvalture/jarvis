@@ -232,3 +232,26 @@ private func online(_ extra: [String: JSON] = [:]) -> (Store, () -> [JSON], () -
     #expect(Permission.state(of: 0) == .allowed && Permission.state(of: -1743) == .off && Permission.state(of: -1744) == .notAsked)
     #expect(Permission.state(of: -600) == nil)  // System Events is not running, so it says nothing about the permission
 }
+
+@Test func theMenuOfTheFloatingGlobeWorks() throws {
+    _ = NSApplication.shared
+    let (s, sent, _) = online(["settings": ["voice": ["wake_word": true]]])
+    let globe = FloatingGlobe(store: s) {}
+    defer { withExtendedLifetime(globe) {} }
+    let view = try #require(NSApp.windows.last { $0.identifier?.rawValue == "float" }?.contentView)
+    let click = try #require(NSEvent.mouseEvent(with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                                                eventNumber: 0, clickCount: 1, pressure: 1))
+    func open() throws -> NSMenu { let menu = try #require(view.menu(for: click)); menu.update(); return menu }  // update: what macOS does before it shows it
+    let menu = try open()
+    let grey = menu.items.filter { !$0.isSeparatorItem && !$0.isEnabled }.map(\.title)
+    #expect(grey == [])
+    #expect(!menu.items.contains { $0.title == "Stop Listening" })
+    let listen = try #require(menu.items.firstIndex { $0.title.hasPrefix("Listen for") })
+    #expect(menu.items[listen].state == .on)
+    menu.performActionForItem(at: listen)
+    #expect(sent().last?["patch"]["voice"]["wake_word"] == .bool(false))
+    s.apply(["type": "voice.session", "state": "listening", "text": "", "window_s": 0, "follow": true])
+    let busy = try open()
+    busy.performActionForItem(at: try #require(busy.items.firstIndex { $0.title == "Stop Listening" }))
+    #expect(sent().last?["type"] == "run.cancel")
+}
