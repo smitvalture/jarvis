@@ -5,16 +5,25 @@ from __future__ import annotations
 import json
 import socketserver
 import threading
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+from jarvis import config
 from jarvis.config import PROVIDER_BY_ID, ProviderSpec, custom_specs, own_network
 from jarvis.gateway import Hub, validate_settings_patch
 from jarvis.providers import Completion, Router
 from jarvis.providers.openai_compat import OpenAICompatProvider
 from jarvis.store import Store
 from jarvis.tools import REGISTRY
+
+
+@pytest.fixture(autouse=True)
+def nothing_runs_on_this_computer(monkeypatch):
+    """The owner's own Ollama may be running while the tests are."""
+    monkeypatch.setattr(config, "PROVIDERS", tuple(
+        replace(p, base_url="http://127.0.0.1:9/v1") if p.local else p for p in config.PROVIDERS))
 
 
 @pytest.mark.parametrize("url, expected", [
