@@ -1,7 +1,7 @@
 """Makes something to double-click: Jarvis.lnk next to this project on Windows, Jarvis.app one folder up on a Mac.
 
     Windows:  .venv\\Scripts\\python.exe install\\make-start.py
-    Mac:      .venv/bin/python install/make-start.py
+    Mac:      .venv/bin/python install/make-start.py [folder for Jarvis.app]
 """
 
 from __future__ import annotations
@@ -29,22 +29,43 @@ def windows() -> Path:
     return path
 
 
-def mac() -> Path:
-    """A small app around the project. macOS then asks for the microphone and the rest in the name of Jarvis."""
-    app = ROOT.parent / "Jarvis.app"
+def native() -> Path | None:
+    """The SwiftUI app in mac/, built here. None without Apple's developer tools."""
+    if subprocess.run(["/usr/bin/xcrun", "--find", "swift"], check=False, capture_output=True).returncode != 0:
+        return None
+    build = ["/usr/bin/xcrun", "swift", "build", "-c", "release", "--package-path", str(ROOT / "mac"), "--product", "Jarvis"]
+    subprocess.run(build, check=True)
+    folder = subprocess.run([*build, "--show-bin-path"], check=True, capture_output=True, text=True).stdout.strip()
+    return Path(folder) / "Jarvis"
+
+
+def mac(folder: Path) -> Path:
+    """Jarvis.app: the SwiftUI app, or without Apple's developer tools a small launcher for the web window.
+
+    macOS asks for the microphone and the rest in the name of Jarvis.
+    """
+    program = native()  # first, so that a failed build leaves the app that is there alone
+    app = folder / "Jarvis.app"
     contents = app / "Contents"
     shutil.rmtree(app, ignore_errors=True)
     (contents / "MacOS").mkdir(parents=True)
     (contents / "Resources").mkdir()
     start = contents / "MacOS/Jarvis"
-    start.write_text(f'#!/bin/zsh\ncd "{ROOT}" || exit 1\nexec "{ROOT}/.venv/bin/python" -m jarvis\n', "utf-8")
+    if program:
+        shutil.copy2(program, start)
+        shutil.copytree(ROOT / "mac/Fonts", contents / "Resources/Fonts")
+    else:
+        print("Swift was not found (xcode-select --install brings it), so this app opens the web window.")
+        start.write_text(f'#!/bin/zsh\ncd "{ROOT}" || exit 1\nexec "{ROOT}/.venv/bin/python" -m jarvis\n', "utf-8")
     start.chmod(0o755)
     icons = ROOT / ".cache/Jarvis.iconset"
     shutil.rmtree(icons, ignore_errors=True)
     icons.mkdir(parents=True)
     from PIL import Image
 
-    logo = Image.open(ROOT / "assets/logo.ico").convert("RGBA")
+    # macOS leaves a margin around the rounded square; without it the icon looks too big beside the others.
+    logo = Image.new("RGBA", (1024, 1024))
+    logo.paste(Image.open(ROOT / "assets/logo.png").convert("RGBA").resize((824, 824), Image.Resampling.LANCZOS), (100, 100))
     for size in (16, 32, 128, 256, 512):
         for scale in (1, 2):
             name = f"icon_{size}x{size}{'@2x' if scale == 2 else ''}.png"
@@ -52,10 +73,10 @@ def mac() -> Path:
     subprocess.run(["/usr/bin/iconutil", "-c", "icns", "-o", str(contents / "Resources/Jarvis.icns"), str(icons)], check=True)
     with (contents / "Info.plist").open("wb") as f:
         plistlib.dump({
-            "CFBundleName": "Jarvis", "CFBundleDisplayName": "Jarvis", "CFBundleIdentifier": "local.jarvis.app",
+            "CFBundleName": "Jarvis", "CFBundleDisplayName": "Jarvis", "CFBundleIdentifier": "local.jarvis.mac" if program else "local.jarvis.app",
             "CFBundleExecutable": "Jarvis", "CFBundleIconFile": "Jarvis", "CFBundlePackageType": "APPL",
-            "CFBundleShortVersionString": "1.0", "CFBundleVersion": "1", "LSMinimumSystemVersion": "13.0",
-            "NSHighResolutionCapable": True,
+            "CFBundleShortVersionString": "1.0", "CFBundleVersion": "1", "LSMinimumSystemVersion": "14.0" if program else "13.0",
+            "NSHighResolutionCapable": True, "JarvisRoot": str(ROOT),
             "NSMicrophoneUsageDescription": "Jarvis listens for its name and for what you ask. The sound stays on this Mac.",
             "NSAppleEventsUsageDescription": "Jarvis opens, closes and controls apps for you.",
             "NSDesktopFolderUsageDescription": "Jarvis finds and sorts files when you ask for it.",
@@ -66,4 +87,4 @@ def mac() -> Path:
     return app
 
 
-print("made", windows() if sys.platform == "win32" else mac())
+print("made", windows() if sys.platform == "win32" else mac(Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT.parent))

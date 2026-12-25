@@ -1,0 +1,196 @@
+import Foundation
+import Testing
+@testable import Jarvis
+
+private func online(_ extra: [String: JSON] = [:]) -> (Store, () -> [JSON], () -> [Store.Effect]) {
+    final class Box { var sent: [JSON] = []; var effects: [Store.Effect] = [] }
+    let store = Store(), box = Box()
+    store.transport = { box.sent.append(JSON(text: $0)!) }
+    store.effect = { box.effects.append($0) }
+    store.apply(.object(["type": "ready", "state": "idle", "settings": ["voice": ["speak": true]]].merging(extra) { $1 }))
+    return (store, { box.sent }, { box.effects })
+}
+
+@Test func jsonKeepsTypesApartAndForgivesGaps() {
+    let j = JSON(text: #"{"a":true,"b":1,"c":2.5,"d":null,"e":[{"f":"x"}]}"#)!
+    #expect(j.a == .bool(true) && j.b == .number(1) && j.c.double == 2.5 && j.d.isNull)
+    #expect(j.e.array[0].f.string == "x" && j.nothing.here.at.all.isNull && j.b.string == nil)
+    #expect(JSON.object(["n": 1, "x": 0.5, "ok": true]).encoded() == #"{"n":1,"ok":true,"x":0.5}"#)
+}
+
+@Test func replyStreamsAndTheWindowLeavesSpeakingToTheCore() {
+    let (s, _, effects) = online()
+    s.apply(["type": "user.echo", "text": "hi"])
+    s.apply(["type": "state", "state": "thinking"])
+    s.apply(["type": "assistant.start", "model": "qwen"])
+    s.apply(["type": "assistant.delta", "text": "Hel"])
+    s.apply(["type": "assistant.delta", "text": "lo"])
+    #expect(s.busy && s.messages.last?.text == "Hello" && s.messages.last?.streaming == true)
+    s.apply(["type": "assistant.done", "cancelled": false])
+    s.apply(["type": "state", "state": "idle"])
+    #expect(!s.busy && s.messages.count == 2 && s.messages.last?.streaming == false)
+    #expect(effects() == [.notify(id: "reply", title: "Jarvis", body: "Hello")])  // the core speaks, with its own voice
+}
+
+@Test func toolOnlyTurnLeavesNoBubbleAndErrorsEndTheStream() {
+    let (s, _, effects) = online()
+    s.apply(["type": "assistant.start"])
+    s.apply(["type": "assistant.done", "has_tools": true])
+    #expect(s.messages.isEmpty)
+    s.apply(["type": "assistant.start"])
+    s.apply(["type": "assistant.delta", "text": "partial"])
+    s.apply(["type": "error", "message": "boom"])
+    #expect(s.messages.map(\.kind) == [.assistant, .error] && s.messages[0].streaming == false)
+    #expect(effects().map { if case .notify(_, _, let body) = $0 { body } else { "" } } == ["boom"])
+}
+
+@Test func approvalRoundTrip() {
+    let (s, sent, effects) = online()
+    s.apply(["type": "state", "state": "acting"])
+    s.apply(["type": "tool.start", "call_id": "c", "tool": "git_push", "tier": 3, "summary": "Push"])
+    #expect(!s.canSend)
+    s.apply(["type": "approval.request", "approval_id": "a", "call_id": "c", "tier": 3, "summary": "Push", "timeout_s": 60])
+    #expect(s.approvals[0].needsClick && s.actions[0].status == "waiting" && s.canSend)
+    #expect(effects().contains(.notify(id: "a", title: "Needs your click", body: "Push")))
+    #expect(s.answer(s.approvals[0], allow: false))
+    #expect(sent().last == ["type": "approval.respond", "approval_id": "a", "decision": "deny", "remember": false])
+    s.apply(["type": "approval.resolved", "approval_id": "a", "decision": "deny"])
+    #expect(s.approvals.isEmpty && s.actions[0].status == "running")
+}
+
+@Test func approvalWithoutATierIsTreatedAsTheStrictest() {
+    #expect(Store.Approval(["approval_id": "a"]).needsClick)
+}
+
+@Test func spokenRequestIsSentOrKeptButNeverLost() {
+    let (s, sent, _) = online()
+    s.apply(["type": "voice.session", "state": "listening", "text": "", "window_s": 12])
+    #expect(s.voice.active && s.voice.window == 12)
+    s.apply(["type": "voice.session", "state": "final", "text": "open Chrome"])
+    #expect(!s.voice.active && sent().last == ["type": "user.message", "text": "open Chrome"])
+    s.apply(["type": "state", "state": "thinking"])
+    s.apply(["type": "voice.session", "state": "final", "text": "and Safari"])
+    #expect(s.draft == "and Safari" && sent().count == 1)
+}
+
+@Test func reconnectingIsNotStuckOnWorking() {
+    let (s, _, _) = online(["state": "thinking"])
+    #expect(s.busy)
+    s.disconnected()
+    #expect(s.link == .reconnecting && !s.submit("lost?") && !s.send("run.cancel"))
+    s.apply(["type": "ready", "state": "idle"])
+    #expect(s.online && !s.busy)
+}
+
+@Test func refreshKeepsTheResultOfARun() {
+    let (s, _, _) = online()
+    s.apply(["type": "runs.page", "poll": false, "result": ["ok": 1], "error": "bad path"])
+    s.apply(["type": "runs.page", "poll": true, "tasks": [["id": "t"]], "result": nil, "error": nil])
+    #expect(s.runs.result == ["ok": 1] && s.runs.error == "bad path" && s.runs.tasks.array.count == 1)
+}
+
+@Test func readsTheAddressFromTheCore() {
+    let found = Core.parse("HUD: http://127.0.0.1:47821/#t=abc-DEF_123")
+    #expect(found?.port == 47821 && found?.token == "abc-DEF_123")
+    #expect(Core.parse("some other line") == nil)
+}
+
+@Test func takesAnotherPortWhenTheUsualOneIsTaken() {
+    let fd = socket(AF_INET, SOCK_STREAM, 0)
+    defer { close(fd) }
+    var address = sockaddr_in()
+    address.sin_family = sa_family_t(AF_INET)
+    address.sin_addr.s_addr = inet_addr("127.0.0.1")
+    var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+    withUnsafeMutablePointer(to: &address) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { _ = bind(fd, $0, length); _ = getsockname(fd, $0, &length) }
+    }
+    listen(fd, 1)
+    let taken = UInt16(bigEndian: address.sin_port)
+    let got = Core.freePort(preferring: taken)
+    #expect(got != taken && got != 0)
+}
+
+@Test func markdownKeepsCodeApartAndMarksLists() {
+    #expect(Markdown.blocks("Hi\n```swift\nlet a = 1\n```\nBye") == [.prose("Hi"), .code("let a = 1"), .prose("Bye")])
+    #expect(String(Markdown.style("# Title\n- **one**\n2 * 3 * 4").characters) == "Title\n•  one\n2 * 3 * 4")
+}
+
+@Test func rulesForKeysAndAddresses() {
+    #expect(Rules.provider(forKey: " sk-ant-abc ") == "anthropic" && Rules.provider(forKey: "sk-or-x") == "openrouter")
+    #expect(Rules.provider(forKey: "sk-0123456789abcdefgh") == "openai" && Rules.provider(forKey: "hello") == nil)
+    for host in ["192.168.1.5", "10.0.0.2", "100.100.1.1", "gaming-pc", "mini.local", "mini.tail1.ts.net"] { #expect(Rules.ownNetwork(host), "\(host)") }
+    for host in ["8.8.8.8", "172.32.0.1", "example.com", "100.128.0.1", ""] { #expect(!Rules.ownNetwork(host), "\(host)") }
+    #expect(Rules.pairs("A=1\n\nB: two=2") == ["A": "1", "B": "two=2"] && Rules.pairs("nonsense") == nil)
+    #expect(Rules.words(#"npx -y "my server" x"#) == ["npx", "-y", "my server", "x"])
+}
+
+@Test func onlyTheCurrentRequestIsShown() {
+    let store = Store()
+    var sent: [String] = []
+    store.transport = { sent.append($0) }
+    store.apply(["type": "ready", "settings": [:]])
+    store.apply(["type": "user.echo", "text": "How busy is my Mac?"])
+    for (id, panel) in [("1", "load"), ("2", "todos"), ("3", "load")] as [(String, JSON)] {
+        store.apply(["type": "tool.start", "call_id": .string(id), "tool": "t", "tier": 0, "summary": "s", "args": [:], "panel": panel])
+        store.apply(["type": "tool.end", "call_id": .string(id), "status": "ok", "duration_ms": 1])
+    }
+    store.apply(["type": "tool.start", "call_id": "4", "tool": "t", "tier": 0, "summary": "s", "args": [:], "panel": nil])
+    #expect(store.panels == ["load", "todos"] && store.actions.count == 4 && store.pulse == 3)
+    #expect(sent.count == 1 && sent[0].contains("desk.get"))  // asked once, for the step that needed it
+    store.apply(["type": "user.echo", "text": "Thanks"])
+    #expect(store.panels.isEmpty && store.actions.isEmpty)
+    // The core sends the report of the place that was asked for. Asking again would replace it with home.
+    store.apply(["type": "tool.start", "call_id": "5", "tool": "weather_get", "tier": 0, "summary": "s", "args": ["location": "Paris"], "panel": "weather"])
+    store.apply(["type": "tool.end", "call_id": "5", "status": "ok", "duration_ms": 1])
+    #expect(sent.count == 1 && store.panels == ["weather"])
+    store.apply(["type": "ready", "settings": [:]])
+    #expect(store.actions.isEmpty)
+}
+
+@Test func theWindowShowsOnlyTheLastRequest() {
+    let s = Store()
+    s.apply(["type": "ready", "history": [["role": "user", "text": "old"], ["role": "assistant", "text": "old answer"]]])
+    #expect(s.messages.count == 2 && s.exchange.isEmpty)  // yesterday's talk stays in the history
+    s.apply(["type": "notice", "message": "Timer is up"])
+    #expect(s.exchange.map(\.text) == ["Timer is up"])
+    for word in ["one", "two"] {
+        s.apply(["type": "user.echo", "text": .string(word)])
+        s.apply(["type": "assistant.start"]); s.apply(["type": "assistant.delta", "text": .string(word + "!")]); s.apply(["type": "assistant.done"])
+    }
+    #expect(s.exchange.map(\.text) == ["two", "two!"])
+    // The connection comes back: the current request stays, and a window without one stays empty.
+    let past: JSON = [["role": "user", "text": "one"], ["role": "assistant", "text": "one!"], ["role": "user", "text": "two"]]
+    s.apply(["type": "error", "message": "down"]); s.disconnected()
+    s.apply(["type": "ready", "history": past]); #expect(s.exchange.map(\.text) == ["two", "down"])
+    let fresh = Store()
+    for _ in 1...2 { fresh.apply(["type": "ready", "history": past]); #expect(fresh.exchange.isEmpty) }
+    fresh.apply(["type": "ready", "history": past, "state": "thinking"]); fresh.apply(["type": "assistant.delta", "text": "rest"])
+    #expect(fresh.exchange.map(\.text) == ["two", "rest"])
+    s.apply(["type": "voice.speaking", "level": 0.4]); #expect(s.speaking == 0.4)
+    s.apply(["type": "voice.speaking", "level": nil]); #expect(s.speaking == nil)
+}
+
+@Test func theFloatingGlobeKeepsTheWindowBackUntilThereIsSomethingToSee() {
+    let floating: JSON = ["onboarding_complete": true, "background": ["floating_globe": true]]
+    let (s, _, effects) = online(["settings": floating])
+    #expect(FloatingGlobe.wanted(s, windowInFront: false) && !FloatingGlobe.wanted(s, windowInFront: true))
+    s.apply(["type": "ui.focus", "reason": "wake", "text": ""])
+    #expect(effects().isEmpty)
+    s.apply(["type": "desk.show", "card": "agenda"])
+    #expect(effects() == [.summon] && s.screen == .desk)
+    s.apply(["type": "integrations", "game": "Valorant"])
+    #expect(!FloatingGlobe.wanted(s, windowInFront: false))
+    let (d, _, summoned) = online(["settings": ["background": ["floating_globe": true], "voice": ["wake_keys": "ctrl+alt"]]])
+    d.apply(["type": "ui.focus", "reason": "wake", "text": ""])
+    #expect(summoned() == [.summon])  // a dictation app types into the window in front
+}
+
+@Test func aConversationKeepsTheAnswerInViewUntilTheNextWords() {
+    let (s, _, _) = online()
+    s.screen = .audit
+    s.apply(["type": "voice.session", "state": "listening", "text": "", "window_s": 0, "follow": true])
+    #expect(s.voice.waiting && s.screen == .audit)
+    s.apply(["type": "voice.session", "state": "listening", "text": "and tomorrow"])
+    #expect(!s.voice.waiting && s.voice.active)
+}
