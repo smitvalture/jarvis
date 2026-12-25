@@ -63,8 +63,7 @@ _COMMAND_APPS = frozenset({
     "taskmgr", "powertoys.powerlauncher", "spotlight", "raycast", "alfred", "script editor", "automator", "shortcuts",
 })
 _SHELLS = frozenset({"sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "csh", "nu", "cmd", "powershell", "pwsh", "wsl"})
-# With one of these a shell does one job and ends; browsers and many other programs start their helpers that way.
-_ONE_JOB = re.compile(r"-[a-z]*c|/[cC].*|-(?i:command|file|encodedcommand)")
+_TERMINAL_PARTS = frozenset({"login", "openconsole", "tmux", "screen"})  # only terminals have these; every console helper has conhost
 
 
 def _plain(process: str) -> str:
@@ -75,14 +74,34 @@ def is_command_app(name: str) -> bool:
     return _plain(name) in _COMMAND_APPS
 
 
+def _does_one_job(shell: str, words: list[str]) -> bool:
+    """`bash -c "make"`, `cmd /c helper.bat`: runs that and ends. Browsers and others start their helpers so. The options
+    are read up to the first word that is not one; whatever is not understood counts as a shell that waits."""
+    for word in words:
+        if shell == "cmd":
+            if not word.startswith("/") or word[1:2] in "kK":
+                return False
+            if word[1:2] in "cC":
+                return True
+        elif shell in ("powershell", "pwsh"):
+            option = word[1:].lower() if word[:1] in "-/" else ""
+            if "noexit".startswith(option) and len(option) > 2:
+                return False
+            if option and any(name.startswith(option) for name in ("command", "encodedcommand", "file", "ec")):
+                return True
+        elif not word.startswith("-") or (not word.startswith("--") and set(word) & set("is")):
+            return False
+        elif not word.startswith("--") and "c" in word:
+            return True
+    return False
+
+
 def _waits_for_commands(process: psutil.Process) -> bool:
     try:
-        if _plain(process.name()) not in _SHELLS:
-            return False
-        words = process.cmdline()[1:]
+        name = _plain(process.name()).lstrip("-")  # a login shell can be called -zsh
+        return name in _TERMINAL_PARTS or (name in _SHELLS and not _does_one_job(name, process.cmdline()[1:]))
     except psutil.NoSuchProcess:
         return False  # it has just ended; the others still count
-    return "-noexit" in map(str.lower, words) or not any(map(_ONE_JOB.fullmatch, words))
 
 
 def _runs_commands(app: dict[str, Any]) -> bool:

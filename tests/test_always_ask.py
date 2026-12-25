@@ -90,14 +90,17 @@ def test_a_program_with_a_shell_in_it_is_a_terminal_whatever_its_name(front, mon
     def shell(line: str):
         return SimpleNamespace(name=lambda: line.split()[0], cmdline=line.split)
 
-    for child, asked in ((shell("zsh -il"), True), (shell("powershell.exe -noexit -command x"), True), (shell("fish -C x"), True),
-                         (shell("cmd.exe"), True), (SimpleNamespace(name=secret), True),
-                         (SimpleNamespace(name=lambda: "bash", cmdline=secret), True), (shell("helper -il"), False),
-                         (shell("cmd.exe /d /c helper.bat"), False), (shell("bash -lc make"), False),
-                         (shell("powershell.exe -NoProfile -Command x"), False)):
+    waiting = ("zsh -il", "-zsh", "zsh", "fish -C x", "bash --rcfile /code/rc", "bash --init-file x -c", "bash -ic x", "sh -s",
+               "sh script.sh /c", "cmd.exe", "cmd.exe /k x /c", "cmd.exe /d /K x", "powershell.exe", "powershell.exe -noe -c x",
+               "pwsh /NoExit -Command x", "powershell.exe -ExecutionPolicy Bypass", "login -pf me", "OpenConsole.exe x", "wsl.exe -d U")
+    one_job = ("cmd.exe /d /c helper.bat", "cmd.exe /d /s /C x", "bash -c make", "bash -lc make", "zsh -l -c x", "sh --norc -c x",
+               "powershell.exe -NoProfile -Command x", "powershell.exe -NoProfile -ExecutionPolicy Bypass -File x.ps1",
+               "pwsh -nop -enc x", "helper -il")
+    for child, asked in (*((shell(line), True) for line in waiting), *((shell(line), False) for line in one_job),
+                         (SimpleNamespace(name=secret), True), (SimpleNamespace(name=lambda: "bash", cmdline=secret), True)):
         inside = [SimpleNamespace(name=gone), child]
         monkeypatch.setattr(computer.psutil, "Process", lambda pid, i=inside: SimpleNamespace(children=lambda recursive: i))
-        assert asks("ui_type", text="ls") == asked, child
+        assert asks("ui_type", text="ls") == asked, getattr(child, "cmdline", None) and child.name()
 
 
 @pytest.mark.skipif(not host.IS_MAC, reason="panels and a front app without a window are a matter of macOS")
