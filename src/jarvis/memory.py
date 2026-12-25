@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sqlite3
 import threading
 import uuid
@@ -107,19 +108,26 @@ class MemoryStore:
         return cur.rowcount > 0
 
     def search(self, query: str, type_: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
+        """The memories that share a word with the question, best match first. Words like "what" and "my" do not count."""
+        from .tools.relevance import _STOP, _stem  # here, because loading the tools takes a while
+
         limit = max(1, min(limit, 100))
         parts, params = [], []
         if query.strip():
+            said = re.findall(r"\w+", query[:1000].lower())
+            words = sorted({_stem(w) for w in said if w not in _STOP and (len(w) > 1 or w.isdigit())})[:40]
+            if not words:
+                return []
             parts.append("memories_fts MATCH ?")
-            safe = "".join(c for c in query if c.isalnum() or c in " .-_")[:200].strip()
-            params.append(f'"{safe}"' if safe else "memory")
+            # "broker" also finds "brokers"; a short word has to be the same, or "car" would find "card"
+            params.append(" OR ".join(f'"{w}"*' if len(w) > 3 else f'"{w}"' for w in words))
         if type_:
             parts.append("m.type = ?")
             params.append(type_)
         where = " AND ".join(parts) if parts else "1=1"
         sql = (f"SELECT m.* FROM memories m "
                f"JOIN memories_fts f ON f.rowid = m.rowid "
-               f"WHERE {where} ORDER BY m.importance DESC, m.updated_at DESC LIMIT ?")
+               f"WHERE {where} ORDER BY {'f.rank, ' if query.strip() else ''}m.importance DESC, m.updated_at DESC LIMIT ?")
         params.append(limit)
         with self._lock:
             try:

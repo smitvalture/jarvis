@@ -34,6 +34,8 @@ async def memory_recall(a: RecallArgs) -> dict:
     from . import context
     hub = context._hub  # type: ignore[attr-defined]
     results = hub.memory.search(a.query, limit=a.limit)
+    if not results:  # "what do you know about me?" has no word to look for
+        return {"results": [], "count": 0, "latest_memories": hub.memory.recall(limit=a.limit)}
     return {"results": results, "count": len(results)}
 
 
