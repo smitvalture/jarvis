@@ -14,6 +14,7 @@ For answers Jarvis needs [Ollama](https://ollama.com) with a model, or a key of 
 It updates itself. Once a day Jarvis asks GitHub for a newer version, downloads it quietly and installs it the next time Jarvis
 starts, or at once with Settings → General → Restart Now. The switch "Install updates automatically" is there too; without it,
 Check for Updates does the same by hand. Settings and conversations stay. An update that did not work is not tried again by itself.
+Every update carries the owner's signature; Jarvis leaves anything else alone, even when it comes from the right GitHub project.
 
 Once per device it needs a sign-in, because the project is private: it uses the one of GitHub's `gh` program if
 that is on the computer. Otherwise make a key once on github.com (Settings → Developer settings → Fine-grained tokens;

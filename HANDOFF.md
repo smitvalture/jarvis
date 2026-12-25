@@ -172,9 +172,9 @@ Known limit: over loudspeakers no local model hears a "stop" spoken exactly whil
 the pauses (`hearing.stops_over`). The way out would be to subtract the sound being played from the microphone (echo cancelling).
 
 A release: raise the version in `src/jarvis/__init__.py`, `pyproject.toml` and `uv.lock`, commit, run `install/make-release.py`
-(needs Xcode and `brew install makensis`), and publish the three files of `dist/` with the tag `v<version>`. The installed apps look
-only at the latest release of `smitvalture/jarvis` and take the file that ends in `-Mac.dmg` or `-Setup.exe`, checked against GitHub's
-fingerprint (`updates.py`). 1.8.0 and 1.8.1 on Windows look for `-Windows.zip`; drop the zip when nobody has those any more.
+(needs Xcode and `brew install makensis`), and publish the four files of `dist/` with the tag `v<version>`. The installed apps look
+only at the latest release of `smitvalture/jarvis` and take the file that ends in `-Mac.dmg` or `-Setup.exe`, with the owner's
+signature from `-Signatures.json` (`updates.py`). 1.8.0 and 1.8.1 on Windows look for `-Windows.zip`; drop the zip when nobody has those any more.
 
 Automatic updates: `Hub._update_loop` looks once a day, `data/update/waiting.json` says what waits. It is installed at the next start:
 on a Mac before the first window (`Update.installWaiting`), on Windows by the setup file with `/UPDATE` (`_setup_takes_over` in
@@ -186,14 +186,15 @@ The Mac app, also the download, is signed with the certificate named in `git con
 `security find-identity -v -p codesigning`). With it macOS keeps the permissions from one version to the next; the owner's name can be
 read in it. It is valid until 2027-11-29. A build without it is signed ad hoc, and then permissions are lost with the update.
 It is not notarized; that needs a paid Apple Developer account and would end the "Open Anyway" step.
-What waits in `data/update` is started by itself, so it is guarded: Jarvis's own file tools cannot touch that folder, only the one
-file name we chose is accepted, and on Windows the file is compared with its fingerprint again right before it starts. The Mac app
-installs a new version only when it is signed by the same Apple team as itself (`Update.sameOwner`), so a renewed certificate is fine;
-with another team, or none, the new version has to be installed by hand from the disk image.
 
-On Windows an update is still only as trustworthy as the GitHub account, because the fingerprint comes from the same place as the
-file. To close that, sign the releases with a key that is kept away from GitHub
-(Ed25519; the public half goes into `updates.py`, checked before `unpack`). Whoever makes releases has to look after that key.
+Updates are signed (Ed25519). The key is in the Keychain of the Mac that makes the releases, item "Jarvis update signing"
+(`install/signing.py`); it is never in the project or on GitHub. `PUBLIC_KEY` in `updates.py` is its public half. The signature covers
+the file name with its version and the fingerprint. It is checked before the download is offered, and on Windows again right before the
+waiting file is started. A new key means that the next version has to be installed by hand on every device. The Mac app also installs a new version
+only when it is signed by the same Apple team as itself (`Update.sameOwner`), so a renewed certificate is fine.
+
+Jarvis's file tools never write, move or delete a part of Jarvis, in any mode (`policy.is_own_path`): the program, its Python, its
+data, the Mac app, or a folder that holds one of them. A shell command could, but that always asks. Files can be copied out. `data/update` is closed to its file tools altogether.
 
 Windows over SSH: a program started from an SSH session cannot follow uv's folder links (os error 448), so the updater fails there.
 Start it in the user's own session, for example with a scheduled task.
