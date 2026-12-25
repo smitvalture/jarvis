@@ -89,6 +89,16 @@ def test_the_public_project_never_sees_a_key(monkeypatch):
             assert ("Authorization" in client.headers) is not public
 
 
+def test_the_public_setup_file_holds_nothing_private():
+    release = runpy.run_path(str(ROOT / "install/make-release.py"))
+    names = release["files"]()
+    assert {"src/jarvis/__main__.py", "install/Update-Jarvis.ps1", "pyproject.toml", "uv.lock", "LICENSE"} <= set(names)
+    assert not [n for n in names if n.startswith(("tests/", "checks/", "mac/", "HANDOFF", "CONTEXT", "README", "install/signing"))]
+    release["nothing_private"](names)
+    with pytest.raises(SystemExit, match="BeeDee"):
+        release["nothing_private"]([*names, "tests/test_updates.py"])
+
+
 def test_the_download_is_checked():
     release = updates.check(github())
     seen = []
