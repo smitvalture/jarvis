@@ -44,6 +44,13 @@ def version() -> str:
     return tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]["version"]
 
 
+def signer() -> str:
+    """The certificate for the app on this Mac: `git config jarvis.sign <fingerprint>`, kept in .git and never in the project.
+    With it macOS knows the next build as the same app and keeps its permissions. "-" is a signature without a name."""
+    found = subprocess.run(["git", "config", "jarvis.sign"], cwd=ROOT, capture_output=True, text=True, check=False)
+    return found.stdout.strip() or "-"
+
+
 def mac(folder: Path, carry: list[str] | None = None) -> Path:
     """Jarvis.app: the SwiftUI app, or without Apple's developer tools a small launcher for the web window.
 
@@ -100,7 +107,8 @@ def mac(folder: Path, carry: list[str] | None = None) -> Path:
             "NSDocumentsFolderUsageDescription": "Jarvis finds and sorts files when you ask for it.",
             "NSDownloadsFolderUsageDescription": "Jarvis finds and sorts files when you ask for it.",
         }, f)
-    subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", str(app)], check=True)
+    # The download is for others too, so it never carries a personal certificate.
+    subprocess.run(["/usr/bin/codesign", "--force", "--timestamp=none", "--sign", "-" if carry else signer(), str(app)], check=True)
     return app
 
 
