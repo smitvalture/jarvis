@@ -33,7 +33,7 @@ def _dir() -> Path:
 
 def _file(name: str) -> Path:
     """Always a file in the folder of the runbooks: the name comes from the model."""
-    slug = re.sub(r"[^\w-]+", "-", name.lower()).strip("-")
+    slug = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "-", name.lower().replace(" ", "-")).lstrip(".-")
     if not slug:
         raise ToolError("That name has no letters or digits.")
     return _dir() / f"{slug}.json"

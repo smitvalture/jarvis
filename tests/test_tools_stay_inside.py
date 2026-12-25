@@ -21,8 +21,9 @@ async def test_names_stay_in_their_folder(monkeypatch, tmp_path):
     (victim := tmp_path / "settings.json").write_text("{}")
     made = await call("runbook_create", name="../settings", steps=[{"title": "x"}])
     assert made["slug"] == "settings" and (tmp_path / "runbooks/settings.json").exists()
-    await call("runbook_create", name="Déploy  the App", steps=[{"title": "x"}])
-    assert (await call("runbook_get", name="déploy the app"))["name"] == "Déploy  the App"
+    await call("runbook_create", name="Déploy v1.2 & go", steps=[{"title": "x"}])
+    assert (tmp_path / "runbooks/déploy-v1.2-&-go.json").exists()  # as earlier versions named it
+    assert (await call("runbook_get", name="déploy v1.2 & go"))["name"] == "Déploy v1.2 & go"
     await call("runbook_delete", name="../settings")
     with pytest.raises(ToolError):
         await call("runbook_create", name="../..", steps=[{"title": "x"}])
