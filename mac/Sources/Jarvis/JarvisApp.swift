@@ -1,7 +1,14 @@
 import AppKit
 import SwiftUI
 
-@main struct JarvisApp: App {
+@main enum Start {
+    static func main() {
+        if CommandLine.arguments.contains(Permission.screenQuestion) { exit(CGPreflightScreenCaptureAccess() ? 0 : 1) }
+        JarvisApp.main()
+    }
+}
+
+struct JarvisApp: App {
     @NSApplicationDelegateAdaptor private var app: AppDelegate
 
     var body: some Scene {

@@ -1,5 +1,3 @@
-import ApplicationServices
-import AVFoundation
 import ServiceManagement
 import SwiftUI
 
@@ -788,33 +786,6 @@ private struct ConnectionSettings: View {
 
     private func connect(_ cfg: JSON) {
         if store.set("mcp_servers", server.name.trimmingCharacters(in: .whitespaces), cfg) { server = ("", "", "") }
-    }
-}
-
-// MARK: Permissions
-
-private struct PermissionSettings: View {
-    @State private var tick = 0
-    var body: some View {
-        Section {
-            row("Microphone", "For the wake word and spoken requests.", "Privacy_Microphone", AVCaptureDevice.authorizationStatus(for: .audio) == .authorized)
-            row("Accessibility", "To move and close windows, and to type in other apps.", "Privacy_Accessibility", AXIsProcessTrusted())
-            row("Screen Recording", "To answer questions about what is on the screen.", "Privacy_ScreenCapture", CGPreflightScreenCaptureAccess())
-            row("Automation", "To control apps such as Finder. macOS asks the first time.", "Privacy_Automation", nil)
-            Help("Jarvis works without these; it tells you when one is missing. After you allow Accessibility or Screen Recording, quit and open Jarvis again.")
-        }
-        .id(tick)
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in tick += 1 }
-    }
-
-    private func row(_ name: String, _ why: String, _ pane: String, _ allowed: Bool?) -> some View {
-        LabeledContent {
-            HStack {
-                if let allowed { Label(allowed ? "Allowed" : "Off", systemImage: allowed ? "checkmark.circle.fill" : "circle.dashed").foregroundStyle(allowed ? .green : .secondary) }
-                Button("Open") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)")!) }
-                    .accessibilityLabel("Open \(name) in System Settings")
-            }
-        } label: { Text(name); Text(why).font(.callout).foregroundStyle(.secondary) }
     }
 }
 

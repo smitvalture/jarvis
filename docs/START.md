@@ -51,7 +51,9 @@ or to stop, double-click it to open Jarvis. It goes away while a game runs. To h
 Settings → Voice on Windows.
 
 On a Mac, System Settings → Privacy & Security also has to allow Jarvis: Microphone (to hear), Accessibility (to close
-windows and type), Screen Recording (only to look at the screen). macOS may ask for these again after an update.
+windows and type), Screen Recording (only to look at the screen) and Automation (windows and keys, through System Events).
+Jarvis → Settings → Permissions shows what is allowed at this moment, and "Allow…" makes macOS ask. After an update macOS
+forgets them, although the switches in System Settings still look on: press "Allow…" again.
 
 ## Things to say
 | | |

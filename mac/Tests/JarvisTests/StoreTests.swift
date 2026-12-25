@@ -227,3 +227,8 @@ private func online(_ extra: [String: JSON] = [:]) -> (Store, () -> [JSON], () -
     }
     #expect(try Mouse.byHand(click(from: 0)) && !Mouse.byHand(click(from: 4242)))
 }
+
+@Test func whatMacOSAnswersAboutControllingOtherApps() {
+    #expect(Permission.state(of: 0) == .allowed && Permission.state(of: -1743) == .off && Permission.state(of: -1744) == .notAsked)
+    #expect(Permission.state(of: -600) == nil)  // System Events is not running, so it says nothing about the permission
+}
