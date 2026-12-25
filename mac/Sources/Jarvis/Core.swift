@@ -62,6 +62,7 @@ final class Core {
         var environment = ProcessInfo.processInfo.environment
         environment["PYTHONUNBUFFERED"] = "1"
         environment["JARVIS_DATA_DIR"] = environment["JARVIS_DATA_DIR"] ?? data.path
+        environment["JARVIS_APP"] = Bundle.main.bundlePath  // its own file tools keep away from it (policy.py)
         environment["JARVIS_PORT"] = environment["JARVIS_PORT"] ?? String(Self.freePort(preferring: 47821))
         p.environment = environment
         let output = Pipe()

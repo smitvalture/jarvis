@@ -1,20 +1,32 @@
 """Updates: what is offered, what is refused, and that one version number is used everywhere."""
 
+import asyncio
+import base64
 import hashlib
 import json
+import os
+import runpy
 import sys
 import tomllib
 from types import SimpleNamespace
 
 import httpx
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from jarvis import __version__, updates
 from jarvis.config import ROOT
 
+KEY = Ed25519PrivateKey.generate()
+
+
+def sign(body, name=f"Jarvis-99.0.0{updates.ENDING}", key=KEY):
+    return base64.b64encode(key.sign(updates.message(name, hashlib.sha256(body).hexdigest()))).decode()
+
 
 @pytest.fixture(autouse=True)
 def folder(monkeypatch, tmp_path):
+    monkeypatch.setattr(updates, "PUBLIC_KEY", base64.b64encode(KEY.public_key().public_bytes_raw()).decode())
     monkeypatch.setattr(updates, "FOLDER", tmp_path / "update")
     monkeypatch.setattr(updates, "sys", SimpleNamespace(platform="win32"))  # the plain case: one file, no disk image
 
@@ -22,15 +34,19 @@ def folder(monkeypatch, tmp_path):
 BODY = b"the new Jarvis" * 1000
 
 
-def github(tag="v99.0.0", status=200, body=BODY, digest=None, name=None):
+def github(tag="v99.0.0", status=200, body=BODY, digest=None, name=None, signature=None):
+    """`signature`: what the list of signatures says; "" is a release without such a list."""
+    signature = sign(BODY) if signature is None else signature
     release = {"tag_name": tag, "body": "News", "assets": [
-        {"name": "Jarvis-other.txt", "url": "https://api.github.com/x", "size": 1},
+        {"name": "Jarvis-99.0.0-Signatures.json", "url": "https://api.github.com/signatures", "size": 1} if signature else {},
         {"name": name or f"Jarvis-99.0.0{updates.ENDING}", "url": "https://api.github.com/file", "size": len(BODY),
          "digest": digest or "sha256:" + hashlib.sha256(BODY).hexdigest()}]}
 
     def answer(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/file"):
             return httpx.Response(200, content=body)
+        if request.url.path.endswith("/signatures"):
+            return httpx.Response(200, content=json.dumps({f"Jarvis-99.0.0{updates.ENDING}": signature}))
         return httpx.Response(status, content=json.dumps(release))
 
     return httpx.Client(transport=httpx.MockTransport(answer))
@@ -72,6 +88,46 @@ def test_the_download_is_checked():
         updates.download({**release, "digest": ""}, client=github())
 
 
+def test_only_the_owner_can_release():
+    stranger, name = Ed25519PrivateKey.generate(), f"Jarvis-99.0.0{updates.ENDING}"
+    for bad in ("", "no signature", 7, sign(BODY, key=stranger), sign(b"another file"), sign(BODY, name.replace("99", "98"))):
+        with pytest.raises(updates.UpdateError, match="not signed by the owner"):
+            updates.check(github(signature=bad))
+    with pytest.raises(updates.UpdateError, match="not signed by the owner"):  # GitHub announces a file the owner never saw
+        updates.check(github(digest="sha256:" + hashlib.sha256(b"evil").hexdigest()))
+
+
+def test_a_broken_answer_is_an_error_like_any_other(monkeypatch):
+    def answers(signatures):
+        release = {"tag_name": "v99.0.0", "assets": [
+            {"name": f"Jarvis-99.0.0{updates.ENDING}", "url": "https://api.github.com/f", "size": 1, "digest": "sha256:" + "0" * 64},
+            {"name": "Jarvis-99.0.0-Signatures.json", "url": "https://api.github.com/s", "size": 1}]}
+        return httpx.Client(transport=httpx.MockTransport(
+            lambda r: httpx.Response(200, content=signatures if r.url.path == "/s" else json.dumps(release))))
+
+    for signatures in (b"[" * 100_000, b"null", b"[]", b"\xff", b""):
+        with pytest.raises(updates.UpdateError, match="not signed by the owner"):
+            updates.check(answers(signatures))
+    updates.FOLDER.mkdir()
+    for note in ('{"version": null, "file": "x"}', '{"version": 5}', "[" * 100_000, "[]", "null"):
+        (updates.FOLDER / updates.NOTE).write_text(note)
+        assert updates.waiting() is None and updates.take() is None  # asked while Jarvis starts
+
+
+def test_the_release_script_signs_what_the_updater_accepts(monkeypatch, tmp_path):
+    release = runpy.run_path(str(ROOT / "install/make-release.py"))
+    monkeypatch.syspath_prepend(str(ROOT / "install"))
+    import signing
+
+    monkeypatch.setattr(signing, "load", lambda: KEY)
+    (made := tmp_path / f"Jarvis-99.0.0{updates.ENDING}").write_bytes(BODY)
+    signature = json.loads(release["signatures"]([made], tmp_path / "s.json").read_text())[made.name]
+    assert updates.check(github(signature=signature))["signature"] == signature
+    monkeypatch.setattr(signing, "load", Ed25519PrivateKey.generate)  # not the key that the installed copies know
+    with pytest.raises(SystemExit):
+        release["signatures"]([made], tmp_path / "s.json")
+
+
 def test_an_update_waits_and_is_taken_once():
     release = updates.check(github())
     updates.keep(release, updates.download(release, client=github()))
@@ -90,8 +146,9 @@ def test_a_planted_or_changed_update_is_not_started(monkeypatch, tmp_path):
     release = updates.check(github())
     file = updates.download(release, client=github())
     file.write_bytes(b"something else")
-    updates.keep(release, file)
-    assert updates.waiting() and updates.take() is None
+    for note in (release, release | {"signature": None}, release | {"digest": "sha256:" + hashlib.sha256(b"something else").hexdigest()}):
+        updates.keep(note, file)
+        assert updates.waiting() and updates.take() is None
     (updates.FOLDER / "evil").touch()
     for name in ("evil", "../evil", str(tmp_path / "evil")):
         (updates.FOLDER / updates.NOTE).write_text(json.dumps({"version": "99.0.0", "file": name}))
@@ -110,6 +167,76 @@ def test_a_planted_or_changed_update_is_not_started(monkeypatch, tmp_path):
         with pytest.raises(ToolError, match="off limits"):
             check(extra.MoveArgs(source=str(tmp_path / "elsewhere/update"), destination=str(tmp_path / "data")))
     assert (tmp_path / "elsewhere/update").is_dir() and not (tmp_path / "data/update").exists()
+
+
+def test_jarvis_keeps_its_hands_off_itself(monkeypatch, tmp_path):
+    from jarvis import policy
+    from jarvis.tools import ToolError, extra, files, tidy_tools
+
+    home, other = tmp_path / "home", tmp_path / "other"
+    for folder in (home / "Jarvis/data/clips", home / "Jarvis/src", home / "Pictures", other / "data/update"):
+        folder.mkdir(parents=True)
+    for file in (home / "Jarvis/src/a.py", home / "Jarvis/data/clips/1.png", other / "b.py", other / "Jarvis"):
+        file.write_text("x")
+    monkeypatch.setattr(policy, "_OWN", [home / "Jarvis", home / "Jarvis/data"])
+    alias = home / "Jarvis"
+    if sys.platform != "win32":  # there a link needs special rights
+        (alias := tmp_path / "alias").symlink_to(home / "Jarvis", target_is_directory=True)
+
+    def refused(call, args):
+        with pytest.raises(ToolError, match="its own|off limits"):
+            call(args)
+
+    J = home / "Jarvis"
+    for gone in (J, J / "data", J / "src/a.py", J / "data/clips/1.png", home, alias / "src", tmp_path):
+        refused(extra._classify_delete, extra.DeleteArgs(path=str(gone)))
+        refused(extra._delete, extra.DeleteArgs(path=str(gone)))
+        for call in (extra._classify_move, extra._move):
+            refused(call, extra.MoveArgs(source=str(gone), destination=str(other / "away")))
+    for as_copy in (True, False):  # nothing gets in, neither into a folder nor under a new name
+        for source, to in ((other / "b.py", J / "src"), (other / "b.py", J / "src/new.py"), (other / "data", J / "data/skills"),
+                           (other / "b.py", alias / "src")):
+            for call in (extra._classify_move, extra._move):
+                refused(call, extra.MoveArgs(source=str(source), destination=str(to), as_copy=as_copy))
+    refused(files._classify_write, files.WriteArgs(path=str(J / "src/a.py"), content="y", overwrite=True))
+    refused(files._write, files.WriteArgs(path=str(alias / "data/new.json"), content="y"))
+    with pytest.raises(ToolError, match="its own"):  # an empty .git would switch the automatic updates off
+        asyncio.run(extra.files_mkdir(extra.MkdirArgs(path=str(J / ".git"))))
+    if alias != J:
+        (home / "Pictures/Other").symlink_to(J / "src", target_is_directory=True)
+        refused(tidy_tools._checked, [(home / "Pictures/x.pth", home / "Pictures/Other/x.pth")])
+        (home / "Pictures/Other").unlink()
+    refused(tidy_tools._checked, [(J / "data/clips/1.png", J / "data/clips/2.png")])
+    assert (J / "src/a.py").read_text() == "x" and [p.name for p in (J / "src").iterdir()] == ["a.py"]
+    # Copies out, and everything beside Jarvis, work as before
+    extra._move(extra.MoveArgs(source=str(J / "data/clips/1.png"), destination=str(home / "Pictures"), as_copy=True))
+    extra._move(extra.MoveArgs(source=str(other / "b.py"), destination=str(home)))
+    assert (home / "Pictures/1.png").exists() and (home / "b.py").exists()
+    assert policy.is_own_path(J.parent) and not policy.is_own_path(home / "Jarvis-other") and not policy.is_own_path(home / "Pictures")
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="other names of a folder on a Mac disk")
+def test_other_spellings_name_the_same_folder(tmp_path):
+    from jarvis.policy import canonical, is_sensitive_path, is_system_path
+
+    (tmp_path / ".ssh").mkdir()
+    for path in (f"{tmp_path}/.\u017fsh/config", f"/.nofollow{tmp_path.resolve()}/.ssh", f"{tmp_path}/.\u00dfh/x"):
+        assert is_sensitive_path(canonical(path)), path
+    for path in ("/.nofollow/Applications/X.app", "/Application\u017f/X.app", "~/Library/LaunchAgents/x.plist"):
+        assert is_system_path(canonical(path)), path
+    (tmp_path / "Ünï code").mkdir()
+    (tmp_path / "Ünï code/a").write_text("x")
+    os.link(tmp_path / "Ünï code/a", tmp_path / "b")  # a second name of a file is left as it is
+    for name in ("Ünï code/a", "b", "Ünï code/not there/yet", "b/below a file"):
+        assert canonical(str(tmp_path / name)) == (tmp_path / name).resolve()
+
+
+def test_the_real_jarvis_is_known():
+    from jarvis.config import DATA_DIR
+    from jarvis.policy import canonical, is_own_path
+
+    for path in (ROOT, DATA_DIR / "update/waiting.json", ROOT / "src/jarvis/updates.py", sys.prefix, os.path.dirname(ROOT)):
+        assert is_own_path(canonical(str(path)))
 
 
 def test_a_project_folder_is_left_alone(monkeypatch, tmp_path):
@@ -141,7 +268,7 @@ def hub(store, monkeypatch):
 
     hub.broadcast = broadcast
     monkeypatch.setattr(updates, "check", lambda: {"version": "99.0.0", "notes": "News", "size": 5, "url": "u",
-                                                   "digest": "sha256:" + hashlib.sha256(BODY).hexdigest()})
+                                                   "digest": "sha256:" + hashlib.sha256(BODY).hexdigest(), "signature": sign(BODY)})
     monkeypatch.setattr(updates, "download", download)
     monkeypatch.setattr(updates, "unpack", lambda f, v: f)
     monkeypatch.setattr(updates, "start_setup", hub.started.append)

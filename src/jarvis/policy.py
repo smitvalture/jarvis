@@ -13,7 +13,7 @@ from enum import IntEnum
 from pathlib import Path
 from typing import Literal
 
-from .config import DATA_DIR
+from .config import DATA_DIR, ROOT
 
 
 class Tier(IntEnum):
@@ -84,29 +84,79 @@ _MACOS_ROOTS = ["/system", "/library", "/applications", "/bin", "/sbin", "/usr/b
                 "/usr/libexec", "/usr/share", "/etc", "/private/etc", "/private/var/db", "/private/var/root",
                 "/cores", "/opt/homebrew", "/usr/local/cellar"]
 _SYSTEM_ROOTS = _WINDOWS_ROOTS if sys.platform == "win32" else _MACOS_ROOTS
+# What lies here is started at the next sign-in.
+_AUTOSTART = str(Path(os.environ.get("APPDATA") or Path.home() / "AppData/Roaming") / r"Microsoft\Windows\Start Menu\Programs\Startup"
+                 if sys.platform == "win32" else Path.home() / "Library/LaunchAgents").casefold()
 
 
 def canonical(path: str) -> Path:
     """Expand and resolve a user/model supplied path before any policy check (SEC-7)."""
     expanded = os.path.expandvars(os.path.expanduser(path.strip().strip('"')))
-    return Path(expanded).resolve(strict=False)
+    return _disk_name(Path(expanded).resolve(strict=False))
 
 
-_UPDATES = [p.lower() for p in canonical(str(DATA_DIR / "update")).parts]  # what lies there is started by itself (updates.py)
+def _disk_name(path: Path) -> Path:
+    """macOS: folders as the disk itself spells them. `/.nofollow/Applications` and `~/.ſsh` are other names of real
+    folders that `resolve` leaves alone. Only folders are asked: a file with two hard links would answer with either."""
+    if sys.platform != "darwin":
+        return path
+    import fcntl
+
+    for folder in (path, *path.parents):
+        if not folder.is_dir():
+            continue
+        try:
+            fd = os.open(folder, os.O_EVTONLY | os.O_NONBLOCK)
+        except OSError:
+            continue
+        try:
+            name = fcntl.fcntl(fd, fcntl.F_GETPATH, bytes(1024)).rstrip(b"\0").decode()
+        except (OSError, ValueError):
+            return path
+        finally:
+            os.close(fd)
+        return Path(name) / path.relative_to(folder)
+    return path
+
+
+_UPDATES = [p.casefold() for p in canonical(str(DATA_DIR / "update")).parts]  # what lies there is started by itself (updates.py)
 
 
 def is_sensitive_path(path: Path) -> bool:
-    parts = [p.lower() for p in path.parts]
+    parts = [p.casefold() for p in path.parts]
     if parts[:len(_UPDATES)] == _UPDATES:
         return True
     if any(p in _SENSITIVE_DIR_PARTS for p in parts[:-1]) or (parts and parts[-1] in {".ssh", ".gnupg", ".aws"}):
         return True
-    return bool(_SENSITIVE_NAME_RE.match(path.name))
+    return bool(_SENSITIVE_NAME_RE.match(path.name.casefold()))
+
+
+# Jarvis itself: its program, its data (conversations, settings, skills, what waits to be installed), its Python, on a Mac
+# the app (Core.swift says where it is) and on Windows the tool that installs the packages of an update.
+_OWN = [canonical(str(p)) for p in (
+    ROOT, DATA_DIR, sys.prefix, sys.base_prefix, os.environ.get("JARVIS_APP"),
+    Path.home() / ".local/bin/uv.exe" if sys.platform == "win32" else None) if p]
+
+
+def _same(a: Path, b: Path) -> bool:
+    if str(a).casefold() == str(b).casefold():
+        return True
+    try:
+        return os.path.samefile(a, b)  # one folder can have several names, on Windows also \\localhost\c$\...
+    except (OSError, ValueError):
+        return False
+
+
+def is_own_path(path: Path) -> bool:
+    """Part of Jarvis, or a folder that holds a part of it. Whoever moves or deletes that could swap the program, its
+    settings or the update that waits, so Jarvis never does it, whatever mode the user has chosen."""
+    return any(_same(path, holder) for own in _OWN for holder in (own, *own.parents)) or \
+        any(_same(folder, own) for own in _OWN for folder in path.parents)
 
 
 def is_system_path(path: Path) -> bool:
-    low = str(path).lower()
-    return any(low == root or low.startswith(root + os.sep) for root in _SYSTEM_ROOTS)
+    low = str(path).casefold()
+    return any(low == root or low.startswith(root + os.sep) for root in [*_SYSTEM_ROOTS, _AUTOSTART])
 
 
 # ---------------------------------------------------------------------------------------------

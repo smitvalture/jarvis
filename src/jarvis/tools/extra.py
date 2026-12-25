@@ -10,7 +10,7 @@ from pathlib import Path
 from pydantic import Field
 
 from .. import host
-from ..policy import Tier, canonical, is_sensitive_path, is_system_path
+from ..policy import Tier, canonical, is_own_path, is_sensitive_path, is_system_path
 from .registry import Args, ToolError, tool
 
 
@@ -23,6 +23,12 @@ def _guard(raw: str | Path, *, write: bool = False) -> Path:
     return path
 
 
+def _not_own(path: Path) -> Path:
+    if is_own_path(path):
+        raise ToolError("Jarvis does not change its own program and data. Files can be copied out of there.")
+    return path
+
+
 class MkdirArgs(Args):
     path: str = Field(..., min_length=1, max_length=400)
 
@@ -31,6 +37,8 @@ class MkdirArgs(Args):
       summary=lambda a: f"Create folder {a.path}")
 async def files_mkdir(a: MkdirArgs) -> dict:
     path = _guard(a.path, write=True)
+    if not path.exists():
+        _not_own(path)
     try:
         await asyncio.to_thread(path.mkdir, parents=True, exist_ok=True)
     except OSError as exc:
@@ -47,7 +55,8 @@ class MoveArgs(Args):
 def _move_paths(a: MoveArgs) -> tuple[Path, Path]:
     """Source and final place. The final place is checked too: a harmless folder plus a name can be a protected one."""
     src, dst = _guard(a.source, write=not a.as_copy), _guard(a.destination, write=True)
-    return src, _guard(dst / src.name, write=True) if dst.is_dir() else dst
+    target = _guard(dst / src.name, write=True) if dst.is_dir() else dst
+    return src if a.as_copy else _not_own(src), _not_own(target)
 
 
 def _classify_move(a: MoveArgs) -> tuple[Tier, str]:
@@ -90,7 +99,7 @@ class DeleteArgs(Args):
 
 
 def _classify_delete(a: DeleteArgs) -> tuple[Tier, str]:
-    path = _guard(a.path, write=True)
+    path = _not_own(_guard(a.path, write=True))
     mounted_volume = not host.IS_WINDOWS and len(path.parts) == 3 and path.parts[1] == "Volumes"
     if len(path.parts) <= 2 or mounted_volume:
         raise ToolError("Jarvis will not delete a drive or a top-level folder.")
@@ -103,7 +112,7 @@ def _classify_delete(a: DeleteArgs) -> tuple[Tier, str]:
 def _delete(a: DeleteArgs) -> dict:
     from send2trash import send2trash
 
-    path = _guard(a.path, write=True)
+    path = _not_own(_guard(a.path, write=True))
     if not path.exists():
         raise ToolError(f"{path} does not exist.")
     try:

@@ -18,7 +18,7 @@ from typing import Any, Literal
 from pydantic import Field
 
 from .. import config
-from ..policy import Tier, canonical, is_sensitive_path, is_system_path
+from ..policy import Tier, canonical, is_own_path, is_sensitive_path, is_system_path
 from .registry import Args, ToolError, tool
 
 MAX_FILES = 300
@@ -61,6 +61,9 @@ def _checked(moves: Moves) -> Moves:
         raise ToolError("There is nothing to change.")
     targets: set[str] = set()
     for source, target in moves:
+        real = target.parent.resolve() / target.name  # a subfolder can be a link to somewhere else
+        if is_own_path(source) or is_own_path(real) or is_sensitive_path(real) or is_system_path(real):
+            raise ToolError(f"{target} is off limits to Jarvis. Nothing was changed.")
         key = os.path.normcase(str(target))
         only_case = os.path.normcase(str(source)) == key
         if key in targets or (target.exists() and not only_case):

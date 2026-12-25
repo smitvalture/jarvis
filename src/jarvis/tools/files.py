@@ -12,7 +12,7 @@ from pathlib import Path
 from pydantic import Field
 
 from .. import host
-from ..policy import Tier, canonical, is_executable_file, is_sensitive_path, is_system_path
+from ..policy import Tier, canonical, is_executable_file, is_own_path, is_sensitive_path, is_system_path
 from .registry import Args, ToolError, tool
 
 READ_CAP = 64 * 1024
@@ -141,8 +141,14 @@ class WriteArgs(Args):
     overwrite: bool = Field(False, description="Must be true to replace an existing file")
 
 
+def _writable(raw: str) -> Path:
+    if is_own_path(path := _guard(raw)):
+        raise ToolError("Jarvis does not change its own program and data.")
+    return path
+
+
 def _classify_write(a: WriteArgs) -> tuple[Tier, str]:
-    path = _guard(a.path)
+    path = _writable(a.path)
     if is_system_path(path):
         raise ToolError("Jarvis does not write inside the operating system or installed applications.")
     if path.exists():
@@ -155,7 +161,7 @@ def _classify_write(a: WriteArgs) -> tuple[Tier, str]:
 
 
 def _write(a: WriteArgs) -> dict:
-    path = _guard(a.path)
+    path = _writable(a.path)
     if not path.parent.is_dir():
         raise ToolError(f"The folder {path.parent} does not exist.")
     try:
