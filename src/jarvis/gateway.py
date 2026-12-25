@@ -327,6 +327,8 @@ def validate_settings_patch(patch: dict[str, Any]) -> dict[str, Any]:
         elif key == "assistant_name":
             if not isinstance(value, str) or not 1 <= len(value.strip()) <= 40:
                 raise ValueError("assistant_name must be 1–40 characters")
+            if not wake_mod.called(value):
+                raise ValueError("I listen for the name, so it needs at least 3 letters from A to Z, in up to 3 words, and no digits")
         elif key == "persona":
             if not isinstance(value, str) or len(value) > 2000:
                 raise ValueError("persona must be a string under 2000 chars")
@@ -1041,6 +1043,19 @@ class Hub:
         with self._wake_lock:
             self.wake.stop()
 
+    def _rename(self, patch: dict[str, Any]) -> None:
+        """The spellings learned from the user's voice belong to one name: put them away, and bring back the new one's."""
+        settings = self.store.get_settings()
+        old, new = wake_mod.answer_to(settings), wake_mod.answer_to(patch)
+        if old != new:
+            learned = self.store.kv("learned_names", {old: list(settings["voice"].get("wake_aliases") or [])})
+            patch["voice"] = {**(patch.get("voice") or {}), "wake_aliases": learned.get(new, [])}
+
+    @property
+    def spoken_name(self) -> str:
+        return str(self.store.get_settings().get("assistant_name") or "").replace(".", "").strip().title() \
+            if wake_mod._called != wake_mod.JARVIS else "Jarvis"
+
     def _apply_wake(self, settings: dict[str, Any] | None = None) -> None:
         """Blocking: it may wait seconds for the listener to end. Without settings: the newest ones."""
         with self._wake_lock:
@@ -1051,13 +1066,9 @@ class Hub:
             self._voice_settings = settings
             return
         voice = settings.get("voice") or {}
-        aliases = list(voice.get("wake_aliases") or [])
-        custom_name = settings.get("assistant_name") or ""
-        if custom_name and custom_name != "J.A.R.V.I.S":
-            aliases.insert(0, custom_name.replace(".", "").strip())
         self.wake.apply(bool(voice.get("wake_word")), float(voice.get("wake_sensitivity", 0.5)),
-                        aliases, str(voice.get("stt_model") or "base.en"),
-                        voice.get("corrections") or {})
+                        list(voice.get("wake_aliases") or []), str(voice.get("stt_model") or "base.en"),
+                        voice.get("corrections") or {}, wake_mod.answer_to(settings))
         self._wake_ack = (bool(voice.get("wake_ack", True)), str(voice.get("wake_reply", "Yes?")),
                           str(voice.get("tts_voice") or ""))
         self._speak_all = bool(voice.get("speak"))
@@ -1202,7 +1213,7 @@ class Hub:
         if action == "start":
             if self._trainer is not None:
                 return
-            self._trainer = voice_training.Trainer()
+            self._trainer = voice_training.Trainer(name=await asyncio.to_thread(lambda: self.spoken_name))
             if not self.wake.set_training(self._training_utterance):
                 self._trainer = None
                 await ws.send_text(json.dumps(msg("voice.training", state="unavailable", index=0, total=0, sentence="")))
@@ -1280,14 +1291,14 @@ class Hub:
             if value > scores[best] + margin:
                 best = name
         before, alignments = trainer.score(transcripts[best])
-        aliases, corrections = voice_training.learn(alignments)
+        aliases, corrections = voice_training.learn(alignments, trainer.name.lower())
         after, _ = trainer.score(transcripts[best], corrections)
-        names = sum(1 for s in trainer.kept_sentences() for w in voice_training.words(s) if w == "jarvis")
+        names = sum(1 for s in trainer.kept_sentences() if trainer.name in s)
         heard_names = sum(1 for t in transcripts[best] if wake_mod.find_wake(t, tuple(aliases))[0])
         return {"sentences": len(trainer.heard), "skipped": len(trainer.skipped), "model": best,
                 "models": [{"name": n, "accuracy": round(v, 3)} for n, v in scores.items()],
                 "aliases": aliases, "corrections": corrections, "before": round(before, 3), "after": round(after, 3),
-                "name_sentences": sum(1 for s in trainer.kept_sentences() if "jarvis" in s.lower()),
+                "name_sentences": sum(1 for s in trainer.kept_sentences() if trainer.name in s),
                 "name_recognised": heard_names, "name_total": names}
 
     async def integrations(self) -> dict[str, Any]:
@@ -1377,6 +1388,8 @@ class Hub:
                 except ValueError as exc:
                     await ws.send_text(json.dumps(msg("error", message=f"Setting rejected: {exc}", code="settings")))
                     return
+                if "assistant_name" in patch:
+                    await asyncio.to_thread(self._rename, patch)
                 bg_patch, voice_patch = patch.get("background") or {}, patch.get("voice") or {}
                 # What starts at sign-in follows three switches: the app itself, or else the small wake listener.
                 if "start_at_login" in bg_patch or (self.can_background and (
@@ -1492,7 +1505,7 @@ class Hub:
                     if self.summon and self.floats():
                         await asyncio.to_thread(self.summon)  # the floating globe has no room for a message
                     await self.broadcast(msg("notice", level="info",
-                                             message="I can't listen yet. Turn on “Hey Jarvis” under Settings, Voice."))
+                                             message=f"I can't listen yet. Turn on “Hey {self.spoken_name}” under Settings, Voice."))
             case protocol.VoicePreview():
                 settings = await asyncio.to_thread(self.store.get_settings)
                 if m.voice in phonon.VOICES:  # one of Jarvis's own voices, tried out before it is saved
@@ -1500,7 +1513,7 @@ class Hub:
                 own = m.voice in phonon.VOICES or not m.voice
                 chosen = m.voice or str(settings["voice"].get("tts_voice") or "")
                 speech.stop()
-                speech.say("Hi, it's Jarvis. This is how I sound when we talk. So, what are we doing today?", settings if own else {},
+                speech.say(f"Hi, it's {self.spoken_name}. This is how I sound when we talk. So, what are we doing today?", settings if own else {},
                            lambda text, turn: ack.say(text, chosen, turn))
             case protocol.VoiceTrain():
                 await self._voice_train(ws, m.action)

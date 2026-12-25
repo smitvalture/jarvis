@@ -7,8 +7,16 @@ from jarvis import models, work
 from jarvis.config import DEFAULT_SETTINGS
 from jarvis.orchestrator import Orchestrator
 from jarvis.providers import ollama_native
+from jarvis.store import Store
 
 ORIGINAL_ORDER = ["anthropic", "openai", "gemini", "nvidia", "openrouter", "groq", "lmstudio", "ollama"]
+
+
+@pytest.fixture
+def store():
+    s = Store(":memory:")
+    yield s
+    s.close()
 
 
 async def _nothing(self):

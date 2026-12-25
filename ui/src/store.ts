@@ -75,7 +75,7 @@ const nid = () => `i${++seq}`;
 const push = (arr: number[], v: number) => [...arr.slice(-(HISTORY - 1)), v];
 
 /** The assistant's name as it is spoken: "J.A.R.V.I.S" is said "JARVIS". */
-export const spokenName = (s: HudState): string => s.settings?.assistant_name?.replace(/\./g, '') || 'Jarvis';
+export const spokenName = (s: HudState): string => s.settings?.assistant_name?.replace(/\./g, '').replace(/^JARVIS$/, 'Jarvis') || 'Jarvis';
 
 /** What the window shows below the globe: the last request and what came of it. */
 export function exchangeOf(transcript: TranscriptItem[], old: number): TranscriptItem[] {

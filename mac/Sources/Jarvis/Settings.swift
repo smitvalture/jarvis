@@ -144,6 +144,7 @@ private struct GeneralSettings: View {
                 let clean = name.trimmingCharacters(in: .whitespaces)
                 if (1...40).contains(clean.count) { store.set(nil, "assistant_name", .string(clean)) }
             }) { TextField("Name", text: $0) }
+            Help("This is also what you call it: “Hey \(store.name)”. With several computers, give each a name of its own (not “Jarvis” and “Jarvis Mac”), and only the one you call answers. Easy names such as Friday are heard best; if it misses yours, teach it under Voice.")
             Toggle("Open at login", isOn: Binding(get: { atLogin }, set: setLogin))
             if !loginError.isEmpty { Text(loginError).foregroundStyle(.red) }
             Help("Closing the window keeps Jarvis in the menu bar. Quit it there or with ⌘Q.")
@@ -500,8 +501,8 @@ private struct VoiceSettings: View {
     var body: some View {
         let v = store.settings.voice, wake = store.integrations.wake, dictation = !v.wake_keys.str.isEmpty
         Section {
-            Toggle("Listen for “Hey Jarvis”", isOn: store.bool("voice", "wake_word"))
-            Help("Say “Hey Jarvis, open Chrome” in one breath. Speech is recognised on this Mac, and anything without the name is thrown away at once.")
+            Toggle("Listen for “Hey \(store.name)”", isOn: store.bool("voice", "wake_word"))
+            Help("Say “Hey \(store.name), open Chrome” in one breath. Speech is recognised on this Mac, and anything without the name is thrown away at once.")
             if v.wake_word.bool { microphone(wake) }
         }
         if v.wake_word.bool {
@@ -572,7 +573,7 @@ private struct VoiceSettings: View {
             LabeledContent("Microphone", value: wake.device.str.isEmpty ? "Default" : wake.device.str)
             LabeledContent("Level") { ProgressView(value: min(max(store.telemetry.wake.level.double ?? 0, 0), 1)).frame(width: 180) }
             if wake.speech.string == "loading" { Label("Loading speech recognition. The first time downloads about 145 MB.", systemImage: "arrow.down.circle") }
-            if wake.speech.string == "unavailable" { Label("Speech recognition is not available, so only “Hey Jarvis” works.", systemImage: "exclamationmark.triangle") }
+            if wake.speech.string == "unavailable" { Label("Speech recognition is not available, so only “Hey Jarvis” works, and no other name.", systemImage: "exclamationmark.triangle") }
         case "error": Label(wake.error.str, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
         default: Label("Starting the microphone…", systemImage: "hourglass").foregroundStyle(.secondary)
         }
@@ -606,9 +607,9 @@ private struct VoiceSettings: View {
             Button(listening ? "Listening…" : "Start") { picked = []; store.send("wake.calibrate") }.disabled(listening || wake.speech.string != "ready")
         } label: {
             Text("Teach it how you say the name")
-            Text(wake.voiceprint.int >= 2 ? "Learned from \(wake.voiceprint.int) examples." : "Say “Hey Jarvis” five times, with a pause between.").font(.callout).foregroundStyle(.secondary)
+            Text(wake.voiceprint.int >= 2 ? "Learned from \(wake.voiceprint.int) examples." : "Say “Hey \(store.name)” five times, with a pause between.").font(.callout).foregroundStyle(.secondary)
         }
-        if listening { Label("Say “Hey Jarvis” now, five times. It stops by itself after 30 seconds.", systemImage: "mic.fill").foregroundStyle(.blue) }
+        if listening { Label("Say “Hey \(store.name)” now, five times. It stops by itself after 30 seconds.", systemImage: "mic.fill").foregroundStyle(.blue) }
         if c.state.string == "unavailable" { Text("Speech recognition is still loading. Try again in a moment.").foregroundStyle(.orange) }
         if c.state.string == "done" {
             let items = c.items.array

@@ -12,6 +12,7 @@ Only the embedding vectors are stored (data/wake/voiceprint.npz) — never audio
 from __future__ import annotations
 
 import logging
+import re
 import threading
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,13 @@ log = logging.getLogger(__name__)
 
 PRINT_PATH = DATA_DIR / "wake" / "voiceprint.npz"
 SAMPLE_RATE = 16000
+
+
+def path_for(name: str) -> Path:
+    """Every name has a sound of its own."""
+    return PRINT_PATH if name == "jarvis" else PRINT_PATH.with_name(f"voiceprint-{re.sub('[^a-z]+', '-', name)}.npz")
+
+
 HOP = 1280  # one embedding every 80 ms…
 WINDOW = 12400  # …each covering about 775 ms of audio
 MIN_CLIP_S, MAX_CLIP_S = 0.25, 2.5  # an enrolment recording must be one short phrase

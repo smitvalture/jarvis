@@ -5,7 +5,7 @@ import { KeysSection } from './Keys';
 import { TrainingSection } from './Training';
 import type { PrivacyMode, ProviderStatus, Settings as SettingsT, ThemeId, ToolInfo } from './protocol';
 import { send } from './socket';
-import { useHud } from './store';
+import { spokenName, useHud } from './store';
 import { IS_MAC, KEY_STORE, OS_NAME } from './text';
 
 const patch = (p: Partial<SettingsT> | Record<string, unknown>) => send({ type: 'settings.set', patch: p });
@@ -268,6 +268,7 @@ function WakeControls({ settings }: { settings: SettingsT }) {
   const wake = useHud((s) => s.integrations?.wake);
   const live = useHud((s) => s.telemetry?.wake ?? null);
   const calibration = useHud((s) => s.calibration);
+  const name = useHud(spokenName);
   const v = settings.voice;
   const [picked, setPicked] = useState<Record<string, boolean>>({});
   const learnable = calibration.items.filter((i) => !i.recognised && /^[a-z']+( [a-z']+){0,2}$/.test(i.alias) && i.alias.length >= 3);
@@ -277,13 +278,13 @@ function WakeControls({ settings }: { settings: SettingsT }) {
     <>
       <label className="check">
         <input type="checkbox" checked={v.wake_word} onChange={(e) => patch({ voice: { wake_word: e.target.checked } })} />
-        <span><strong>Wake when I say “Jarvis”</strong>
-          <small>Say “Jarvis” to bring it forward, or “Jarvis, open Chrome” to give the command in one breath. Speech is recognised on this machine only; nothing is recorded or sent anywhere, and anything that does not contain “Jarvis” is discarded at once.</small></span>
+        <span><strong>Wake when I say “{name}”</strong>
+          <small>Say “{name}” to bring it forward, or “{name}, open Chrome” to give the command in one breath. Speech is recognised on this machine only; nothing is recorded or sent anywhere, and anything that does not contain “{name}” is discarded at once.</small></span>
       </label>
       {v.wake_word && (
         <>
           <p className={`callout${wake?.state === 'error' ? ' callout--warn' : ''}`} role="status">
-            {wake?.state === 'listening' ? `Listening on ${wake.device || 'the default microphone'} · woke ${wake.wakes} time${wake.wakes === 1 ? '' : 's'} · ${wake.speech === 'ready' ? `speech recognition ready, ${wake.utterances} phrases checked` : wake.speech === 'loading' ? 'speech recognition loading…' : 'speech recognition unavailable — only “Hey Jarvis” will work'}`
+            {wake?.state === 'listening' ? `Listening on ${wake.device || 'the default microphone'} · woke ${wake.wakes} time${wake.wakes === 1 ? '' : 's'} · ${wake.speech === 'ready' ? `speech recognition ready, ${wake.utterances} phrases checked` : wake.speech === 'loading' ? 'speech recognition loading…' : name === 'Jarvis' ? 'speech recognition unavailable — only “Hey Jarvis” will work' : 'speech recognition unavailable, so the name cannot be heard'}`
               : wake?.state === 'error' ? wake.error
               : 'Starting the microphone…'}
           </p>
@@ -304,12 +305,12 @@ function WakeControls({ settings }: { settings: SettingsT }) {
               <span className="mono">{Math.round(v.wake_sensitivity * 100)}%</span>
             </div>
           </div>
-          <p className="field__help" id="wake-sens-help">Applies to the instant “Hey Jarvis” detector. Plain “Jarvis” is recognised from your words and takes about half a second longer.</p>
+          <p className="field__help" id="wake-sens-help">{name === 'Jarvis' ? 'Applies to the instant “Hey Jarvis” detector. Plain “Jarvis” is recognised from your words and takes about half a second longer.' : `Applies to the name Jarvis only. “${name}” is recognised from your words.`}</p>
           <label className="check">
             <input type="checkbox" checked={v.wake_listen && !v.wake_keys} disabled={!!v.wake_keys} onChange={(e) => patch({ voice: { wake_listen: e.target.checked } })} />
             <span><strong>Keep listening for my request</strong>
               <small>{v.wake_keys ? 'Off while a dictation shortcut is set below — that app takes the request instead.'
-                : 'After “Jarvis”, the sphere lights up and Jarvis listens until you finish speaking, then carries out what you asked and answers aloud. You can also say it in one breath: “Jarvis, open Chrome”.'}</small></span>
+                : `After “${name}”, the sphere lights up and I listen until you finish speaking, then carry out what you asked and answer aloud. You can also say it in one breath: “${name}, open Chrome”.`}</small></span>
           </label>
           {v.wake_listen && !v.wake_keys && (
             <>
@@ -347,8 +348,8 @@ function WakeControls({ settings }: { settings: SettingsT }) {
           <VoicePicker settings={settings} />
           {(wake?.near_misses.length ?? 0) > 0 && (
             <div className="calib">
-              <strong>Was this you saying “Jarvis”?</strong>
-              <p className="field__help">Jarvis half-recognised its name in these phrases but the words did not match. If one is how your “Jarvis” comes out, accept it and Jarvis will answer to it. They are kept in memory only and vanish when Jarvis closes.</p>
+              <strong>Was this you saying “{name}”?</strong>
+              <p className="field__help">Jarvis half-recognised its name in these phrases but the words did not match. If one is how your “{name}” comes out, accept it and Jarvis will answer to it. They are kept in memory only and vanish when Jarvis closes.</p>
               <div className="presets">
                 {wake!.near_misses.map((phrase) => {
                   const alias = phrase.toLowerCase().replace(/[^a-z' ]/g, ' ').trim().split(/\s+/).slice(0, 2).join(' ');
@@ -370,11 +371,11 @@ function WakeControls({ settings }: { settings: SettingsT }) {
                 {calibration.state === 'listening' ? 'Listening…' : 'Start'}
               </button>
             </div>
-            <p className="field__help">If Jarvis misses you, press Start and say “Hey Jarvis” or “Jarvis” five times, in your normal voice, pausing a second between each. Jarvis learns the sound of how you say it — so it no longer depends on spelling — and shows what it heard. Only sound fingerprints are kept, never recordings, and they stay on this computer.</p>
+            <p className="field__help">If Jarvis misses you, press Start and say “Hey {name}” or “{name}” five times, in your normal voice, pausing a second between each. Jarvis learns the sound of how you say it — so it no longer depends on spelling — and shows what it heard. Only sound fingerprints are kept, never recordings, and they stay on this computer.</p>
             <p className={`field__help${(wake?.voiceprint ?? 0) >= 2 ? ' ok' : ''}`} role="status">
               {(wake?.voiceprint ?? 0) >= 2 ? `Your voice is learned from ${wake!.voiceprint} recordings. Run it again any time to add more, including a soft voice.` : 'Your voice has not been learned yet.'}
             </p>
-            {calibration.state === 'listening' && <p className="callout" role="status">Say “Jarvis” now — five times, with a short pause between each. Stops by itself after 30 seconds.</p>}
+            {calibration.state === 'listening' && <p className="callout" role="status">Say “{name}” now — five times, with a short pause between each. Stops by itself after 30 seconds.</p>}
             {calibration.state === 'unavailable' && <p className="callout callout--warn" role="alert">Speech recognition is not ready yet. Wait for it to finish loading, then try again.</p>}
             {calibration.state === 'done' && (calibration.items.length === 0 ? (
               <p className="callout callout--warn" role="alert">Jarvis did not hear any speech. Watch the microphone bar above while you talk; if it does not move, the microphone is the problem.</p>
@@ -384,7 +385,7 @@ function WakeControls({ settings }: { settings: SettingsT }) {
                   {calibration.items.map((it, i) => (
                     <li key={i} className={it.recognised ? 'is-ok' : ''}>
                       <span className="mono">“{it.text}”</span>
-                      <span>{it.recognised ? 'recognised as Jarvis' : 'not recognised'}</span>
+                      <span>{it.recognised ? 'recognised as the name' : 'not recognised'}</span>
                     </li>
                   ))}
                 </ul>
@@ -392,7 +393,7 @@ function WakeControls({ settings }: { settings: SettingsT }) {
                   <p className="field__help ok">{calibration.items.every((i) => i.recognised) ? 'Every attempt was recognised. Nothing to learn.' : 'Nothing new to learn from these attempts.'}</p>
                 ) : (
                   <>
-                    <p className="field__help">Tick the spellings that were you saying “Jarvis”. Leave out everyday words such as “service”, or Jarvis will wake whenever someone says them.</p>
+                    <p className="field__help">Tick the spellings that were you saying “{name}”. Leave out everyday words such as “service”, or Jarvis will wake whenever someone says them.</p>
                     <div className="presets">
                       {uniqueAliases.map((a) => (
                         <label key={a} className="chip calib__pick"><input type="checkbox" checked={!!picked[a]} onChange={(e) => setPicked({ ...picked, [a]: e.target.checked })} /> {a}</label>
@@ -542,9 +543,10 @@ export function SettingsView() {
       <section className="card" aria-labelledby="s-name">
         <h2 id="s-name">Assistant name</h2>
         <label className="field"><span className="field__label">Display name</span>
-          <input type="text" value={settings.assistant_name || 'J.A.R.V.I.S'} maxLength={40} spellCheck={false}
-            onChange={(e) => patch({ assistant_name: e.target.value })} />
-          <span className="field__help">Appears in the title bar, wake word, taskbar and throughout the app. Change it to anything you like.</span>
+          <input key={settings.assistant_name} type="text" defaultValue={settings.assistant_name || 'J.A.R.V.I.S'} maxLength={40} spellCheck={false}
+            onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+            onBlur={(e) => { const next = e.target.value.trim(); if (next && next !== settings.assistant_name) patch({ assistant_name: next }); }} />
+          <span className="field__help">This is also what you call it: “Hey {spokenName(useHud.getState())}”. With several computers, give each a name of its own (not “Jarvis” and “Jarvis Mac”), and only the one you call answers. Easy names such as Friday are heard best; if it misses yours, teach it under Voice.</span>
         </label>
       </section>
 

@@ -57,13 +57,6 @@ def make_router(store: Store, fakes: dict[str, FakeProvider]) -> Router:
     return Router(store.get_settings, factory=factory, key_lookup=lambda pid: "k" if pid in fakes else None)
 
 
-@pytest.fixture
-def store():
-    s = Store(":memory:")
-    yield s
-    s.close()
-
-
 def fake(pid: str, script: list[Any]) -> FakeProvider:
     return FakeProvider(PROVIDER_BY_ID[pid], script)
 

@@ -93,13 +93,13 @@ def align(expected: str, heard: str) -> Alignment:
     return Alignment(matched, len(exp), subs, merged)
 
 
-def learn(alignments: list[Alignment]) -> tuple[list[str], dict[str, str]]:
+def learn(alignments: list[Alignment], name: str = "jarvis") -> tuple[list[str], dict[str, str]]:
     """Turn the mistakes of a training run into (wake aliases, corrections)."""
     aliases: list[str] = []
     votes: dict[str, dict[str, int]] = {}
     for al in alignments:
         for heard, expected in [*al.substitutions, *al.merged]:
-            if expected == "jarvis":
+            if expected == name:
                 # A common word must never become the wake word, however this voice was transcribed.
                 if (heard not in aliases and len(heard) >= 3
                         and not (set(heard.split()) & (_NEVER_MAP_FROM | _NEVER_ALIAS))):
@@ -139,6 +139,7 @@ class Trainer:
     audio: list[Any] = field(default_factory=list)  # one int16 array per accepted sentence
     heard: list[str] = field(default_factory=list)
     skipped: list[int] = field(default_factory=list)
+    name: str = "Jarvis"  # what this assistant is called
 
     @property
     def total(self) -> int:
@@ -149,7 +150,10 @@ class Trainer:
         return self.index >= len(PASSAGE)
 
     def sentence(self) -> str:
-        return PASSAGE[self.index] if not self.finished else ""
+        return self._named(PASSAGE[self.index]) if not self.finished else ""
+
+    def _named(self, sentence: str) -> str:
+        return sentence.replace("Jarvis", self.name)
 
     def offer(self, pcm: Any, text: str) -> dict[str, Any]:
         """Judge one utterance against the current sentence. Returns what to tell the user."""
@@ -178,7 +182,7 @@ class Trainer:
             self.attempts = 0
 
     def kept_sentences(self) -> list[str]:
-        return [PASSAGE[i] for i in range(len(PASSAGE)) if i not in self.skipped][: len(self.heard)]
+        return [self._named(PASSAGE[i]) for i in range(len(PASSAGE)) if i not in self.skipped][: len(self.heard)]
 
     def score(self, transcripts: list[str], corrections: dict[str, str] | None = None) -> tuple[float, list[Alignment]]:
         """Word accuracy of a set of transcripts against the sentences that were read."""

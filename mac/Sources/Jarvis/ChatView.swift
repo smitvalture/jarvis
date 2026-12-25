@@ -126,7 +126,7 @@ private struct StateLine: View {
                 if wake.silent.bool { return ("The microphone is silent", Ion.amber) }
                 if wake.state.string == "error" { return ("The microphone does not work", Ion.amber) }
                 if !store.exchange.isEmpty { return nil }
-                return (wake.state.string == "listening" ? "Say “Hey Jarvis”" : "Starting the microphone", Ion.dim)
+                return (wake.state.string == "listening" ? "Say “Hey \(store.name)”" : "Starting the microphone", Ion.dim)
             }
             return store.exchange.isEmpty ? ("Ready", Ion.dim) : nil
         }

@@ -8,7 +8,6 @@ import wave
 
 import numpy as np
 import pytest
-from test_core import store  # noqa: F401 - a fixture
 
 from jarvis import ack, config, ears, gateway, hearing, models, speech
 from jarvis.models import fetch

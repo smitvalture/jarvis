@@ -120,14 +120,12 @@ def signal_stop() -> None:
 def configure(listener: Any, settings: dict[str, Any]) -> None:
     """Tune the listener the way the app does (see Hub._apply_wake), but never send audio anywhere."""
     voice = settings.get("voice") or {}
-    aliases = list(voice.get("wake_aliases") or [])
-    custom_name = settings.get("assistant_name") or ""
-    if custom_name and custom_name != "J.A.R.V.I.S":
-        aliases.insert(0, custom_name.replace(".", "").strip())
+    from .wake import answer_to
+
     listener.capture_enabled = False  # a wake is completed in one utterance; the app takes over from there
     listener.request_stt = None
-    listener.apply(True, float(voice.get("wake_sensitivity", 0.5)), aliases,
-                   str(voice.get("stt_model") or "base.en"), voice.get("corrections") or {})
+    listener.apply(True, float(voice.get("wake_sensitivity", 0.5)), list(voice.get("wake_aliases") or []),
+                   str(voice.get("stt_model") or "base.en"), voice.get("corrections") or {}, answer_to(settings))
 
 
 class Sentinel:

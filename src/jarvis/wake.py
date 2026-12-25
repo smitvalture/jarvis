@@ -24,6 +24,7 @@ import re
 import sys
 import threading
 import time
+import unicodedata
 from collections import deque
 from collections.abc import Callable
 from pathlib import Path
@@ -32,7 +33,7 @@ from typing import Any
 from . import ears, hearing
 from .config import DATA_DIR
 from .voice_training import apply_corrections
-from .voiceprint import Voiceprint, trim
+from .voiceprint import Voiceprint, path_for, trim
 
 log = logging.getLogger(__name__)
 
@@ -152,10 +153,73 @@ def normalise_phrase(text: str) -> str:
     return " ".join(m.group(0).lower() for m in _WORD_RE.finditer(text))
 
 
+JARVIS = "jarvis"
+# What this assistant is called, in the form of `normalise_phrase`. With two computers in one room each has its own name.
+# ponytail: one assistant per program, so one name for the module; pass it along if that ever changes.
+_called = JARVIS
+
+
+def called(name: str) -> str:
+    """The spoken form of the name in the settings, or "" for one that cannot be listened for (digits, other scripts)."""
+    plain = "".join(c for c in unicodedata.normalize("NFKD", name.replace(".", "")) if not unicodedata.combining(c))
+    if not re.fullmatch(r"[A-Za-z' -]+", plain):
+        return ""
+    phrase = normalise_phrase(plain)
+    words = phrase.split()
+    if len(phrase.replace(" ", "")) < 3 or len(words) > 3 or set(words) <= _GREETINGS or hearing.is_stop(phrase) and phrase != JARVIS:
+        return ""
+    return phrase
+
+
+def answer_to(settings: dict[str, Any]) -> str:
+    return called(str(settings.get("assistant_name") or "")) or JARVIS
+
+
+def _like(word: str, target: str) -> bool:
+    if target == JARVIS:
+        return _is_name(word)
+    return word == target or len(target) >= 5 and word[:1] == target[0] and _within_one_edit(word, target)
+
+
+def _own_name(lowered: list[str], i: int) -> int:
+    """How many words the chosen name takes up here, 0 if it is not here. Speech models split and join names freely."""
+    target = _called.split()
+    for span in (len(target), len(target) + 1, len(target) - 1):
+        part = lowered[i:i + span]
+        if not part or len(part) < span:
+            continue
+        part[-1] = part[-1].removesuffix("'s")
+        if "".join(part) == "".join(target) or span == len(target) and all(map(_like, part, target)):
+            return span
+    return 0
+
+
+def _addressed(text: str, words: list[re.Match[str]], i: int) -> bool:
+    """A chosen name can be an everyday word ("remind me on Friday"): it counts where one calls somebody."""
+    return i == 0 or words[i - 1].group(0).lower() in _GREETINGS - {"a", "eh", "oh"} or \
+        any(c in ",.!?;:" for c in text[words[i - 1].end():words[i].start()])
+
+
+def for_somebody_else(text: str) -> bool:
+    """"Hey Friday, …" while this one is not called Friday: the other computer in the room is meant."""
+    if _name_at(text):
+        return False
+    first = _WORD_RE.search(text)
+    return re.match(r"\W*(?:[Hh]ey|[Hh]i|[Hh]ello),? (?!I\b)[A-Z][a-z]", text) is not None or \
+        _called != JARVIS and first is not None and _is_name(first.group(0))
+
+
 def _name_at(text: str, aliases: tuple[str, ...] = ()) -> tuple[int, int] | None:
     """Where the name stands in the text, with a greeting before it: (start, end)."""
     words = list(_WORD_RE.finditer(text))
     lowered = [w.group(0).lower() for w in words]
+    if _called != JARVIS:
+        for i in range(len(lowered)):
+            learned = [len(a.split()) for a in aliases if lowered[i:i + len(a.split())] == a.split()]
+            span = _own_name(lowered, i) or (learned[0] if learned else 0)
+            if span and _addressed(text, words, i):
+                return words[i - 1 if i >= 1 and lowered[i - 1] in _GREETINGS else i].start(), words[i + span - 1].end()
+        return None
     for i, word in enumerate(lowered):
         spans = [len(a.split()) for a in aliases if a.split() and lowered[i:i + len(a.split())] == a.split()]
         span = spans[0] if spans else 1 if _is_name(word) else 0
@@ -194,6 +258,11 @@ def find_wake(text: str, aliases: tuple[str, ...] = ()) -> tuple[bool, str]:
     return True, re.sub(r"\s+", " ", command).strip(" .,!?;:-")
 
 
+def says_stop(text: str) -> bool:
+    woke, rest = find_wake(text)
+    return hearing.is_stop(text) or woke and hearing.is_stop(rest)
+
+
 def loose_wake(text: str) -> tuple[bool, str]:
     """A forgiving match, used only when the wake model itself half-recognised "hey Jarvis" in the same audio.
 
@@ -205,7 +274,8 @@ def loose_wake(text: str) -> tuple[bool, str]:
     if not lowered:
         return False, ""
     for i, word in enumerate(lowered[:3]):
-        if len(word) >= 4 and word not in _NOT_NAMES and (word[0] in "jgyz" or word.startswith(("ch", "dj"))):
+        near = word[0] == _called[0] if _called != JARVIS else word[0] in "jgyz" or word.startswith(("ch", "dj"))
+        if len(word) >= 4 and word not in _NOT_NAMES and near:
             return True, re.sub(r"\s+", " ", text[words[i].end():]).strip(" .,!?;:-")
     return (True, "") if len(lowered) <= 3 else (False, "")
 
@@ -415,7 +485,13 @@ class WakeListener:
                 "voiceprint": len(self.voiceprint.templates)}
 
     def apply(self, enabled: bool, sensitivity: float, aliases: tuple[str, ...] | list[str] = (),
-              model: str = STT_MODEL, corrections: dict[str, str] | None = None) -> None:
+              model: str = STT_MODEL, corrections: dict[str, str] | None = None, name: str = JARVIS) -> None:
+        global _called
+        if name != _called:
+            _called = name
+            self.near_misses.clear()
+            if self.speech == "ready":  # otherwise it is loaded with the speech model
+                self.voiceprint = Voiceprint.load(path_for(name))
         self.aliases = tuple(a for a in (normalise_phrase(x) for x in aliases) if a)
         self.corrections = dict(corrections or {})
         if model != self.model_name:
@@ -474,14 +550,14 @@ class WakeListener:
         try:
             learned = Voiceprint.enrol(clips, keep=self.voiceprint.templates)
             if len(learned.templates) >= 2:
-                learned.save()
+                learned.save(path_for(_called))
                 self.voiceprint = learned
                 log.info("voiceprint: %d templates, threshold %.3f", len(learned.templates), learned.threshold)
         except Exception:
             log.exception("voiceprint enrolment failed")
 
     def forget_voice(self) -> None:
-        Voiceprint.clear()
+        Voiceprint.clear(path_for(_called))
         self.voiceprint = Voiceprint()
         self._notify()
 
@@ -699,7 +775,7 @@ class WakeListener:
                 except queue.Empty:
                     pass
             return
-        self.voiceprint = Voiceprint.load()
+        self.voiceprint = Voiceprint.load(path_for(_called))
         self.speech = "ready"
         self._notify()
         self.load_second(stop)  # after "ready": the name can be heard meanwhile
@@ -718,7 +794,7 @@ class WakeListener:
                             and time.monotonic() - self._last_fire > COOLDOWN_S):
                         hear = self._second if saying and self._second else lambda p: transcribe(stt, p)
                         text = apply_corrections(hear(pcm), self.corrections)  # the stronger model hears "stop" in a pause
-                        if saying and self.on_stop and (hearing.is_stop(text) or hearing.stops_over(text, saying)):
+                        if saying and self.on_stop and (says_stop(text) or hearing.stops_over(text, saying)):
                             self.on_stop()
                             continue
                         hit = (match_wake(text, self.aliases, hint)[0]
@@ -756,7 +832,7 @@ class WakeListener:
                 text = apply_corrections(text, self.corrections)
                 saying = saying or (self._over if self._early_at else "")
                 text = without_own_voice(text, saying, self.aliases, asked and self._early_at > 0)
-                if self.on_stop and ((saying or self.capturing or self.engaged()) and hearing.is_stop(text)
+                if self.on_stop and ((saying or self.capturing or self.engaged()) and says_stop(text)
                                      or hearing.stops_over(text, saying)):
                     self._early_at = 0.0
                     self.on_stop()
@@ -765,6 +841,9 @@ class WakeListener:
                 if hearing.is_echo(text, saying) and not called:
                     continue  # Jarvis hears itself
                 if self.capturing and self.following and hearing.is_nothing(text):
+                    continue
+                if self.following and for_somebody_else(text):
+                    self._finish_capture()  # the conversation has moved to the other computer
                     continue
                 if asked and self._early_at:  # this is the sentence the name was heard in
                     woke, command = request_in(text, self.aliases, other)
@@ -838,7 +917,8 @@ class WakeListener:
                     lost += bool(overflowed)
                     samples = np.squeeze(frame)
                     ring.append(samples.copy())
-                    score = float(max(model.predict(samples).values()))
+                    # The wake model knows "hey Jarvis" only. Another name is heard by its words.
+                    score = float(max(model.predict(samples).values())) if _called == JARVIS else 0.0
                     self.last_score = score
                     now = time.monotonic()
                     rms_raw = float(np.sqrt(np.mean(samples.astype(np.float32) ** 2)))

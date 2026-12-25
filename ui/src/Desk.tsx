@@ -513,7 +513,7 @@ function Ask() {
     <section className="desk-ask" aria-label="Ask Jarvis">
       <form onSubmit={submit}>
         <label className="sr-only" htmlFor="desk-ask">Ask Jarvis</label>
-        <input id="desk-ask" value={text} maxLength={4000} placeholder="Ask for anything, or say “Jarvis”…" onChange={(e) => setText(e.target.value)} />
+        <input id="desk-ask" value={text} maxLength={4000} placeholder="Ask for anything, or say its name…" onChange={(e) => setText(e.target.value)} />
         <button className="btn btn--primary" type="submit" disabled={!text.trim() || busy} aria-label="Send"><SendHorizontal size={14} aria-hidden="true" /></button>
       </form>
       <div className="desk-ask__reply" aria-live="polite">

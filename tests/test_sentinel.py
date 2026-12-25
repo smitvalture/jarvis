@@ -30,8 +30,9 @@ class FakeListener:
         self.applied: list[tuple] = []
         self.stopped = 0
 
-    def apply(self, enabled: bool, sensitivity: float, aliases: Any = (), model: str = "", corrections: Any = None) -> None:
-        self.applied.append((enabled, sensitivity, tuple(aliases), model))
+    def apply(self, enabled: bool, sensitivity: float, aliases: Any = (), model: str = "", corrections: Any = None,
+              name: str = "") -> None:
+        self.applied.append((enabled, sensitivity, tuple(aliases), model, name))
         self.state = "listening"
 
     def stop(self) -> None:
@@ -74,7 +75,7 @@ def test_the_name_starts_jarvis_once_and_the_rest_of_the_sentence_is_handed_over
     wait_for(lambda: made and made[0].applied)
     listener = made[0]
     assert listener.capture_enabled is False and listener.request_stt is None   # one utterance, never the cloud
-    assert listener.applied[0] == (True, 0.6, ("Friday", "jar this"), "base.en")
+    assert listener.applied[0] == (True, 0.6, ("jar this",), "base.en", "friday")
     listener.on_wake(0.9, "", "early")
     listener.on_wake(0.9, "", "early")          # the same word reaching a second path must not start a second copy
     assert launches == [1] and chimes == [1]

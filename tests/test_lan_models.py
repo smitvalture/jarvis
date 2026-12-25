@@ -134,13 +134,6 @@ def _router(store, url: str) -> Router:
     return Router(store.get_settings, key_lookup=lambda pid: None)
 
 
-@pytest.fixture
-def store():
-    s = Store(":memory:")
-    yield s
-    s.close()
-
-
 @pytest.mark.parametrize("server", [("lmstudio", ["qwen-coder-7b", "gemma-26b", "llama-3b"], ["gemma-26b"]),
                                     ("ollama", ["llama3.2:3b", "qwen2.5:14b"], ["qwen2.5:14b"])], indirect=True)
 async def test_the_model_already_loaded_on_the_other_machine_is_used_in_local_only_mode(store, server):
