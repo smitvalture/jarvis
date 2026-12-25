@@ -306,7 +306,7 @@ Every tool has a risk tier:
 | T2 | Modify | Requires your approval before execution |
 | T3 | Destructive | Requires explicit click every time |
 
-Once a run reads untrusted content (a file, the clipboard, command output), every further action in that run needs approval regardless of tier. JARVIS never elevates privileges, never reads credential stores, and listens on loopback only.
+Once untrusted content was read (a file, the clipboard, command output), every action that changes something needs approval for as long as that content is part of the conversation. Saving to long-term memory counts as such an action. JARVIS never elevates privileges, never reads credential stores, and listens on loopback only.
 
 **Kill switch**: Ctrl+Alt+Backspace cancels every run and denies all pending approvals instantly.
 

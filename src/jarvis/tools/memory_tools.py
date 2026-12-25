@@ -14,8 +14,9 @@ class RememberArgs(Args):
     type: str = Field("fact", description="Memory type: fact, entity, correction, habit")
 
 
+# Tier 1, because it lasts: after outside text was read, saving asks first, so a web page cannot plant an instruction.
 @tool("memory_remember", "Save a fact, preference, or instruction to long-term memory.",
-      RememberArgs, Tier.T0, summary=lambda a: f"Remember: {a.text[:60]}")
+      RememberArgs, Tier.T1, summary=lambda a: f"Remember: {a.text[:60]}")
 async def memory_remember(a: RememberArgs) -> dict:
     from . import context
     hub = context._hub  # type: ignore[attr-defined]

@@ -28,7 +28,7 @@ class AgentListArgs(Args):
 
 
 @tool("agent_list", "List background agent tasks.",
-      AgentListArgs, Tier.T0, summary=lambda a: "List agents")
+      AgentListArgs, Tier.T0, summary=lambda a: "List agents", taints=True)  # its results may come from the web
 async def agent_list(a: AgentListArgs) -> dict:
     from . import context
     hub = context._hub  # type: ignore[attr-defined]
@@ -71,7 +71,7 @@ class AgentStatusArgs(Args):
 
 
 @tool("agent_status", "Get detailed status of a background agent task.",
-      AgentStatusArgs, Tier.T0, summary=lambda a: f"Agent status: {a.task_id}")
+      AgentStatusArgs, Tier.T0, summary=lambda a: f"Agent status: {a.task_id}", taints=True)
 async def agent_status(a: AgentStatusArgs) -> dict:
     from . import context
     hub = context._hub  # type: ignore[attr-defined]
@@ -89,7 +89,7 @@ class AgentHandoffArgs(Args):
 
 
 @tool("agent_handoff", "Delegate work to a background sub-agent. Can optionally wait for completion.",
-      AgentHandoffArgs, Tier.T1, summary=lambda a: f"Handoff: {a.name[:40]}")
+      AgentHandoffArgs, Tier.T1, summary=lambda a: f"Handoff: {a.name[:40]}", taints=True)
 async def agent_handoff(a: AgentHandoffArgs) -> dict:
     import asyncio
     from . import context
