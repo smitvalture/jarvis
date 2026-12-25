@@ -277,7 +277,7 @@ def validate_settings_patch(patch: dict[str, Any]) -> dict[str, Any]:
                 raise ValueError("invalid integrations settings")
         elif key == "background":
             if not isinstance(value, dict) or not set(value) <= {"keep_running", "start_at_login", "floating_globe",
-                                                                 "wake_when_closed"} or not all(
+                                                                 "wake_when_closed", "auto_update"} or not all(
                     isinstance(v, bool) for v in value.values()):
                 raise ValueError("background settings must be true or false")
         elif key == "max_steps":
@@ -437,6 +437,7 @@ class Hub:
         self.quit_for_update: Callable[[], None] | None = None  # set by the entry point (Windows)
         self._release: dict[str, Any] | None = None  # the newer version that was found
         self._updating = False
+        self._update_told: dict[str, Any] | None = None  # for a window that connects later
         self.floats: Callable[[], bool] = bool  # set by the entry point: the floating globe shows what goes on
         self.window_control = window_control
         self.can_background = False  # set by the entry point once the notification-area icon is up
@@ -458,7 +459,7 @@ class Hub:
         self.loop = asyncio.get_running_loop()
         self._tasks = [asyncio.create_task(self._telemetry_loop()), asyncio.create_task(self._probe_loop()),
                        asyncio.create_task(self._heal_loop()), asyncio.create_task(self._desk_loop()),
-                       asyncio.create_task(self._game_loop())]
+                       asyncio.create_task(self._game_loop()), asyncio.create_task(self._update_loop())]
         work.JOBS.on_end = self._job_ended
         speech.on_level = self._on_speaking
         logging.getLogger().addHandler(self._fault_handler)
@@ -1357,38 +1358,84 @@ class Hub:
             avatar=await asyncio.to_thread(digital_human_tools.current_state),
         )
 
-    async def _update(self, install: bool) -> None:
-        """Look for a newer release and, once the user has said so, fetch it and hand it over."""
-        async def tell(state: str, **more: Any) -> None:
-            await self.broadcast(msg("update", state=state, **more))
+    async def _update(self, install: bool, quiet: bool = False) -> None:
+        """Look for a newer release and, once the user has said so, fetch it and hand it over.
 
+        `quiet` is the daily look: what it finds is fetched and waits for the next start."""
+        async def tell(state: str, **more: Any) -> None:
+            message = msg("update", state=state, **more)
+            self._update_told = None if state == "ready" else message  # "ready" is acted on, so it is said only once
+            await self.broadcast(message)
+
+        waiting = await asyncio.to_thread(updates.waiting)
         try:
-            if not install or not self._release:
+            if not install or not (self._release or waiting):
                 await tell("checking")
                 self._release = await asyncio.to_thread(updates.check)
-            if not (release := self._release):
-                await tell("current")
+                if not self._release:
+                    await asyncio.to_thread(updates.forget)  # also one that has been withdrawn since
+                    await tell("current")
+                    return
+            release = self._release or waiting
+            about = {k: release[k] for k in ("version", "notes", "size")}
+            if not waiting or waiting["version"] != release["version"]:
+                if not (install or quiet) or quiet and release["version"] == await asyncio.to_thread(updates.failed):
+                    await tell("available", **about)
+                    return
+                await tell("downloading", percent=0, **about)
+                waiting = None  # the download takes its place
+                file = await asyncio.to_thread(updates.download, release, lambda percent: self.call_soon(
+                    lambda: tell("downloading", percent=percent, **about)))
+                ready = await asyncio.to_thread(updates.unpack, file, release["version"])
+                await asyncio.to_thread(updates.keep, release, ready)
+            if quiet and not await self._updates_wanted():  # switched off meanwhile
+                await asyncio.to_thread(updates.forget)
+                await tell("idle")
                 return
-            about = {"version": release["version"], "notes": release["notes"], "size": release["size"]}
             if not install:
-                await tell("available", **about)
+                await tell("waiting", **about)
                 return
-            await tell("downloading", percent=0, **about)
-            file = await asyncio.to_thread(updates.download, release, lambda percent: self.call_soon(
-                lambda: tell("downloading", percent=percent, **about)))
-            ready = await asyncio.to_thread(updates.unpack, file, release["version"])
-            await tell("ready", path=str(ready), **about)  # the Mac app takes over from here
+            if not (taken := await asyncio.to_thread(updates.take)):
+                raise updates.UpdateError("The update is gone. Look for it again.")
+            await tell("ready", path=str(taken), **about)  # the Mac app takes over from here
             if sys.platform == "win32":
-                await asyncio.to_thread(updates.start_windows_updater, ready)
+                await asyncio.to_thread(updates.start_setup, taken)
                 if self.quit_for_update:
                     await asyncio.to_thread(self.quit_for_update)
-        except updates.UpdateError as exc:
-            await tell("signin" if isinstance(exc, updates.SignInNeeded) else "failed", error=str(exc))
-        except OSError as exc:
-            log.warning("the update failed", exc_info=True)
-            await tell("failed", error=f"The update could not be installed: {exc}")
+        except (updates.UpdateError, OSError) as exc:
+            if isinstance(exc, OSError):
+                log.warning("the update failed", exc_info=True)
+            if isinstance(exc, updates.SignInNeeded):
+                await tell("signin", error=str(exc))
+            elif not quiet:
+                await tell("failed", error=str(exc) if isinstance(exc, updates.UpdateError)
+                           else f"The update could not be installed: {exc}")
+            elif waiting:
+                await tell("waiting", **{k: waiting[k] for k in ("version", "notes", "size")})
+            else:
+                await tell("idle")
         finally:
             self._updating = False
+
+    async def _updates_wanted(self) -> bool:
+        return bool((await asyncio.to_thread(self.store.get_settings))["background"].get("auto_update", True))
+
+    async def _update_loop(self) -> None:
+        """Soon after the start and then once a day, by the clock: a computer that sleeps does not count the hours."""
+        await asyncio.sleep(60)
+        if not (self._updating or await asyncio.to_thread(updates.waiting) or await asyncio.to_thread(updates.failed)):
+            await asyncio.to_thread(updates.forget)  # left over from the last update
+        due = 0.0
+        while updates.automatic():
+            if time.time() >= due and not self.game and not self._updating and await self._updates_wanted():
+                self._updating = True
+                try:
+                    await self._update(False, quiet=True)
+                except Exception:
+                    log.exception("looking for an update failed")
+                offline = (self._update_told or {}).get("state") == "idle"
+                due = time.time() + (3600 if offline else 86400)
+            await asyncio.sleep(600)
 
     # -- message dispatch -----------------------------------------------------------------------
 
@@ -1470,6 +1517,10 @@ class Hub:
                     self._want_voice(settings)
                 if {"privacy_mode", "routing", "models"} & patch.keys():
                     await self.refresh_providers()
+                if (patch.get("background") or {}).get("auto_update") is False and not self._updating:
+                    await asyncio.to_thread(updates.forget)
+                    self._update_told = msg("update", state="idle")
+                    await self.broadcast(self._update_told)
                 if "mcp_servers" in patch:
                     # A null value removes a server; drop those keys so they do not linger in storage.
                     servers = {k: v for k, v in (settings.get("mcp_servers") or {}).items() if v}
@@ -1709,7 +1760,7 @@ def create_app(hub: Hub, port: int = PORT) -> FastAPI:
                 await ws.close(code=4401)
             return
 
-        queued = hub.joining[ws] = []
+        queued = hub.joining[ws] = [json.dumps(hub._update_told)] if hub._update_told else []
         try:
             await ws.send_text(json.dumps(await hub.ready_payload(), default=str))
             while queued:

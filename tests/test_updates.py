@@ -11,6 +11,12 @@ import pytest
 from jarvis import __version__, updates
 from jarvis.config import ROOT
 
+
+@pytest.fixture(autouse=True)
+def folder(monkeypatch, tmp_path):
+    monkeypatch.setattr(updates, "FOLDER", tmp_path / "update")
+
+
 BODY = b"the new Jarvis" * 1000
 
 
@@ -64,26 +70,63 @@ def test_the_download_is_checked():
         updates.download({**release, "digest": ""}, client=github())
 
 
-async def test_the_core_tells_the_window(store, monkeypatch, tmp_path):
+def test_an_update_waits_and_is_taken_once():
+    release = updates.check(github())
+    updates.keep(release, updates.download(release, client=github()))
+    assert updates.waiting()["version"] == "99.0.0"
+    assert updates.take().read_bytes() == BODY
+    assert updates.waiting() is None and updates.take() is None and updates.failed() == "99.0.0"
+    updates.keep(release | {"version": __version__}, updates.download(release, client=github()))
+    assert updates.waiting() is None and updates.take() is None  # installed already
+    updates.forget()
+    assert not updates.FOLDER.exists() and updates.waiting() is None
+
+
+def test_a_project_folder_is_left_alone(monkeypatch, tmp_path):
+    monkeypatch.setattr(updates, "ROOT", tmp_path)
+    assert updates.automatic()
+    (tmp_path / ".git").mkdir()
+    assert not updates.automatic()
+    (tmp_path / "Uninstall Jarvis.exe").touch()  # the setup file was used here
+    assert updates.automatic()
+
+
+@pytest.fixture
+def hub(store, monkeypatch):
+    """A hub that writes down what it tells the window, and a GitHub with version 99."""
     from jarvis.gateway import Hub
 
-    hub, told = Hub("t" * 32, store=store), []
+    hub = Hub("t" * 32, store=store)
+    hub.told, hub.started, hub.fetched = [], [], []
 
     async def broadcast(message):
-        told.append(message)
+        hub.told.append(message)
+
+    def download(release, progress):
+        hub.fetched.append(release["version"])
+        updates.FOLDER.mkdir(exist_ok=True)
+        (updates.FOLDER / "file").touch()
+        return updates.FOLDER / "file"
 
     hub.broadcast = broadcast
-    release = {"version": "99.0.0", "notes": "News", "size": 5, "url": "u", "digest": "d"}
-    monkeypatch.setattr(updates, "check", lambda: release)
-    monkeypatch.setattr(updates, "download", lambda r, p: tmp_path / "file")
-    monkeypatch.setattr(updates, "unpack", lambda f, v: tmp_path / "new")
-    started = []
-    monkeypatch.setattr(updates, "start_windows_updater", started.append)
+    monkeypatch.setattr(updates, "check", lambda: {"version": "99.0.0", "notes": "News", "size": 5, "url": "u", "digest": "d"})
+    monkeypatch.setattr(updates, "download", download)
+    monkeypatch.setattr(updates, "unpack", lambda f, v: f)
+    monkeypatch.setattr(updates, "start_setup", hub.started.append)
+    return hub
+
+
+def states(hub):
+    seen, hub.told = [m["state"] for m in hub.told], []
+    return seen
+
+
+async def test_the_core_tells_the_window(hub, monkeypatch):
     await hub._update(False)
-    assert [m["state"] for m in told] == ["checking", "available"] and "url" not in told[-1]
+    assert "url" not in hub.told[-1] and states(hub) == ["checking", "available"] and not hub.fetched
     await hub._update(True)
-    assert told[-1]["state"] == "ready" and told[-1]["path"] == str(tmp_path / "new")
-    assert bool(started) == (sys.platform == "win32")
+    assert hub.told[-1]["path"] == str(updates.FOLDER / "file") and states(hub) == ["downloading", "ready"]
+    assert bool(hub.started) == (sys.platform == "win32") and hub._update_told is None
 
     def refuse():
         raise updates.SignInNeeded("sign in")
@@ -91,7 +134,46 @@ async def test_the_core_tells_the_window(store, monkeypatch, tmp_path):
     hub._release = None
     monkeypatch.setattr(updates, "check", refuse)
     await hub._update(False)
-    assert told[-1] == {"type": "update", "state": "signin", "error": "sign in"} and not hub._updating
+    assert hub.told[-1] == {"type": "update", "state": "signin", "error": "sign in"} and not hub._updating
+
+
+async def test_the_daily_look_fetches_once_and_waits(hub, monkeypatch):
+    await hub._update(False, quiet=True)
+    assert states(hub) == ["checking", "downloading", "waiting"] and not hub.started and updates.waiting()
+    await hub._update(False, quiet=True)
+    assert states(hub) == ["checking", "waiting"] and hub.fetched == ["99.0.0"]
+
+    def offline():
+        raise updates.UpdateError("offline")
+
+    monkeypatch.setattr(updates, "check", offline)
+    await hub._update(False, quiet=True)
+    assert states(hub) == ["checking", "waiting"]  # nobody asked, so no error is shown
+    await hub._update(True)  # "Restart now" needs no internet
+    assert states(hub) == ["ready"] and updates.waiting() is None
+    await hub._update(False, quiet=True)
+    assert states(hub) == ["checking", "idle"]
+
+
+async def test_an_update_that_did_not_work_is_not_tried_again_by_itself(hub, monkeypatch):
+    await hub._update(False, quiet=True)
+    updates.take()
+    states(hub)
+    await hub._update(False, quiet=True)
+    assert states(hub) == ["checking", "available"] and hub.fetched == ["99.0.0"]
+    await hub._update(True)  # a click may
+    assert states(hub) == ["downloading", "ready"]
+
+
+async def test_the_switch_counts_while_it_downloads_and_a_withdrawn_release_goes(hub, monkeypatch):
+    hub.store.update_settings({"background": {"auto_update": False}})
+    await hub._update(False, quiet=True)
+    assert states(hub)[-1] == "idle" and not updates.FOLDER.exists()
+    hub.store.update_settings({"background": {"auto_update": True}})
+    await hub._update(False, quiet=True)
+    monkeypatch.setattr(updates, "check", lambda: None)
+    await hub._update(False, quiet=True)
+    assert states(hub)[-1] == "current" and not updates.FOLDER.exists()
 
 
 async def test_jarvis_keeps_its_hands_off_its_own_window(monkeypatch):

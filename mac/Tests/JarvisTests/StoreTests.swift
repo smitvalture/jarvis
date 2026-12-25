@@ -219,6 +219,23 @@ private func online(_ extra: [String: JSON] = [:]) -> (Store, () -> [JSON], () -
     try files.removeItem(at: folder)
 }
 
+@Test func aWaitingUpdateIsTakenOnceAndOnlyWhenItIsNewer() throws {
+    let files = FileManager.default, folder = files.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? files.removeItem(at: folder) }
+    try files.createDirectory(at: folder.appending(path: "new/Jarvis.app"), withIntermediateDirectories: true)
+    func leave(_ version: String, _ file: String = "new/Jarvis.app") throws {
+        try #"{"version": "\#(version)", "notes": "", "size": 1, "file": "\#(file)"}"#
+            .write(to: folder.appending(path: "waiting.json"), atomically: true, encoding: .utf8)
+    }
+    try leave("1.10.0")
+    #expect(Update.takeWaiting(in: folder, newerThan: "1.9.0")?.lastPathComponent == "Jarvis.app")
+    #expect(Update.takeWaiting(in: folder, newerThan: "1.9.0") == nil)
+    try leave("1.9.0")
+    #expect(Update.takeWaiting(in: folder, newerThan: "1.9.0") == nil)
+    try leave("2.0.0", "gone.app")
+    #expect(Update.takeWaiting(in: folder, newerThan: "1.9.0") == nil)
+}
+
 @Test func aClickMadeByAProgramDoesNotCount() throws {
     func click(from pid: Int64) throws -> NSEvent {
         let event = try #require(CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: .zero, mouseButton: .left))

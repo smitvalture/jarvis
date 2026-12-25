@@ -14,7 +14,7 @@ from typing import Any
 
 import uvicorn
 
-from . import __version__, floating, sentinel, tray, work
+from . import __version__, floating, sentinel, tray, updates, work
 from .config import DB_PATH, HOST, LOG_PATH, PORT, ensure_dirs
 from .gateway import Hub, create_app
 from .hotkeys import HotkeyThread
@@ -78,6 +78,8 @@ def main() -> None:
     except Exception:  # noqa: BLE001 - never a reason not to start
         pass
     _setup_logging(args.verbose)
+    if not args.no_window and _setup_takes_over(hidden=args.background, install=not args.woke):
+        return
     log = logging.getLogger("jarvis")
 
     # A fixed token is honoured only for development so the Vite dev server can reconnect across restarts.
@@ -198,6 +200,7 @@ def main() -> None:
         icon = tray.Tray(name, on_open=summon, on_quit=quit_app,
                          on_toggle_wake=lambda on: hub.call_soon(lambda: hub.set_wake_word(on)),
                          status=hub.background_status)
+        icon.on_setup = quit_for_update
         if icon.start():
             background["icon"] = icon
             hub.can_background = True
@@ -247,6 +250,30 @@ def main() -> None:
                 sentinel.spawn_sentinel()
             except OSError:
                 log.warning("could not start the wake listener", exc_info=True)
+
+
+def _setup_takes_over(hidden: bool, install: bool) -> bool:
+    """Windows: files are being replaced right now, or an update has been waiting for this start.
+
+    The setup starts Jarvis when it is done."""
+    if sys.platform != "win32":
+        return False  # the Mac app does this itself, before it starts the core
+    import pywintypes
+    import win32con
+    import win32event
+
+    try:
+        win32event.OpenMutex(win32con.SYNCHRONIZE, False, updates.SETUP_MUTEX)
+        return True
+    except pywintypes.error:
+        pass  # no setup is at work
+    try:
+        if install and (setup := updates.take()):
+            updates.start_setup(setup, hidden)
+            return True
+    except OSError:  # for example Smart App Control: then this version simply goes on
+        logging.getLogger("jarvis").exception("the waiting update could not be started")
+    return False
 
 
 def _hand_over_wake(hub: Hub, log: logging.Logger) -> None:

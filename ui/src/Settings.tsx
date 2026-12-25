@@ -712,7 +712,7 @@ export function SettingsView() {
           <div><dt>Console / Audit / Settings</dt><dd><kbd>Ctrl+1</kbd> <kbd>Ctrl+2</kbd> <kbd>Ctrl+4</kbd> · Repair <kbd>Ctrl+3</kbd> · Runs <kbd>Ctrl+5</kbd> · Desk <kbd>Ctrl+6</kbd> · Weather <kbd>Ctrl+7</kbd></dd></div>
           <div><dt>Focus command bar · cancel run</dt><dd><kbd>Ctrl+L</kbd> <kbd>Ctrl+.</kbd></dd></div>
         </dl>
-        <UpdateRow version={version} />
+        <UpdateRow version={version} automatic={background.auto_update ?? true} onAutomatic={(on) => patch({ background: { auto_update: on } })} />
       </section>
       )}
     </div>

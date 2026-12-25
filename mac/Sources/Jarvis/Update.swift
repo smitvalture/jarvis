@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import SystemConfiguration
 
 /// The last step of an update. The core has downloaded and checked the new app; this puts it in the place of this one.
 enum Update {
@@ -26,6 +27,45 @@ enum Update {
         LSRegisterURL(app as CFURL, true)
     }
 
+    /// The newer app that the daily look has downloaded and checked (`keep` in src/jarvis/updates.py), once: one that
+    /// cannot be installed must not keep Jarvis from starting.
+    static func takeWaiting(in folder: URL, newerThan version: String) -> URL? {
+        struct Note: Decodable { let version, file: String }
+        let note = folder.appending(path: "waiting.json")
+        guard let data = try? Data(contentsOf: note) else { return nil }
+        let tried = folder.appending(path: "tried.json")
+        try? FileManager.default.removeItem(at: tried)
+        guard (try? FileManager.default.moveItem(at: note, to: tried)) != nil,
+              let found = try? JSONDecoder().decode(Note.self, from: data),
+              version.compare(found.version, options: .numeric) == .orderedAscending else { return nil }
+        let app = folder.appending(path: found.file)
+        return Home.exists(app) ? app : nil
+    }
+
+    private static var online: Bool {
+        var nowhere = sockaddr_in(), flags = SCNetworkReachabilityFlags()
+        nowhere.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        nowhere.sin_family = sa_family_t(AF_INET)
+        let route = withUnsafePointer(to: &nowhere) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { SCNetworkReachabilityCreateWithAddress(nil, $0) }
+        }
+        return route.map { SCNetworkReachabilityGetFlags($0, &flags) } == true && flags.contains(.reachable) && !flags.contains(.connectionRequired)
+    }
+
+    /// Called before anything is on the screen. True: the new app is in place and opens when this one is gone.
+    static func installWaiting() -> Bool {
+        guard Home.bundled != nil, let data = Home.data, online,  // the new version may need new packages
+              let fresh = takeWaiting(in: data.appending(path: "update"), newerThan: Home.version) else { return false }
+        do {
+            try install(fresh)
+            try reopen()
+            return true
+        } catch {
+            NSLog("The waiting update could not be installed: %@", error.localizedDescription)
+            return false
+        }
+    }
+
     /// Opens the new app as soon as this one, with its core, is gone.
     static func reopen(_ app: URL = Bundle.main.bundleURL) throws {
         let p = Process()
@@ -48,16 +88,18 @@ struct UpdateSection: View {
                 case "checking": ProgressView().controlSize(.small)
                 case "downloading": ProgressView(value: update.percent.double ?? 0, total: 100).frame(width: 160)
                 case "ready": Text("Restarting…").foregroundStyle(.secondary)
+                case "waiting": Button("Restart Now") { act("install") }.buttonStyle(.ion(.primary))
                 case "available": Button("Update and Restart") { act("install") }.buttonStyle(.ion(.primary))
                 default: Button("Check for Updates") { act("check") }
                 }
             }
             switch state {
             case "current": Help("This is the newest version.")
-            case "available", "downloading":
+            case "available", "downloading", "waiting":
                 Text("Jarvis \(update.version.str)").font(.headline) + Text("  \(Int64(update.size.double ?? 0).formatted(.byteCount(style: .file)))").foregroundStyle(.secondary)
                 ScrollView { Text(update.notes.str).font(.callout).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 160)
-                Help("Your settings and conversations stay. The old app goes to the Trash.")
+                Help(state == "waiting" ? "Ready. It is installed the next time Jarvis starts."
+                     : "Your settings and conversations stay. The old app goes to the Trash.")
             case "signin":
                 Help("\(update.error.str) Save a GitHub key here that may read the project, or get the new version from the download page.")
                 SecretField(label: "GitHub key", provider: "github", saved: store.integrations.vault.strings.contains("github"), prompt: "github_pat_…")
@@ -67,6 +109,10 @@ struct UpdateSection: View {
                 Button("Open Download Page") { act("page") }
             default: EmptyView()
             }
+            Toggle("Install updates automatically", isOn: Binding(
+                get: { store.settings.background.auto_update.bool },
+                set: { store.patch(["background": ["auto_update": .bool($0)]]) }))
+            Help("Jarvis looks once a day, downloads quietly and updates itself the next time it starts.")
         }
     }
 

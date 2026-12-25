@@ -52,6 +52,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         super.init()
     }
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        if Update.installWaiting() { exit(0) }  // nothing is running yet, so there is nothing to stop
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         store.effect = { [weak self] in self?.perform($0) }
         notifier.open = { [weak self] in self?.summon() }

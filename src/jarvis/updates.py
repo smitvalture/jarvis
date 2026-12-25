@@ -1,7 +1,8 @@
 """Updates: looks for a newer release on GitHub, downloads and checks it, and hands it to the system's own last step.
 
-On a Mac the app swaps itself (mac/Sources/Jarvis/Update.swift). On Windows files in use are locked, so
-install/Update-Jarvis.ps1 waits until Jarvis has quit. GitHub is asked only when the user presses the button.
+On a Mac the app swaps itself (mac/Sources/Jarvis/Update.swift). On Windows it is the setup file (install/setup.nsi).
+GitHub is asked when the user presses the button and, unless that is switched off, once a day (Hub._update_loop).
+What the daily look finds waits in data/update and is installed the next time Jarvis starts, never while it is used.
 
 The project is private: GitHub answers only with a sign-in. That is the key called "github" in the settings, or else
 the sign-in of GitHub's own `gh` program when it is there. It goes to api.github.com and nowhere else.
@@ -10,6 +11,7 @@ the sign-in of GitHub's own `gh` program when it is there. It goes to api.github
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 import plistlib
@@ -17,7 +19,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import zipfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -25,16 +26,20 @@ from typing import Any
 import httpx
 
 from . import __version__, secrets
-from .config import ROOT
+from .config import DATA_DIR, ROOT
 
 log = logging.getLogger(__name__)
 
 REPO = "smitvalture/jarvis"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
 PAGE = f"https://github.com/{REPO}/releases/latest"
-ENDING = "-Windows.zip" if sys.platform == "win32" else "-Mac.dmg"
+ENDING = "-Setup.exe" if sys.platform == "win32" else "-Mac.dmg"
 BUNDLE_ID = "local.jarvis.mac"
 MAX_BYTES = 1_000_000_000
+FOLDER = DATA_DIR / "update"  # one download at a time
+SETUP_MUTEX = "JarvisSetup"  # install/setup.nsi holds it while it replaces files
+NOTE = "waiting.json"  # written last; mac/Sources/Jarvis/Update.swift reads it too
+TRIED = "tried.json"
 
 
 class UpdateError(Exception):
@@ -49,6 +54,42 @@ def number(version: str) -> tuple[int, ...]:
     """'v1.8.0' -> (1, 8, 0). Anything else is no version, so it is never offered."""
     parts = version.strip().removeprefix("v").split(".")
     return tuple(int(p) for p in parts) if all(p.isascii() and p.isdigit() for p in parts) else ()
+
+
+def automatic() -> bool:
+    """A project folder with git is never changed without a click, unless the setup file has been used there."""
+    return not (ROOT / ".git").exists() or (ROOT / "Uninstall Jarvis.exe").is_file()
+
+
+def waiting(note: str = NOTE) -> dict[str, Any] | None:
+    """The update that is installed at the next start: version, notes, size and file."""
+    try:
+        found = json.loads((FOLDER / note).read_text("utf-8"))
+        return found if number(found["version"]) > number(__version__) and (FOLDER / found["file"]).exists() else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def keep(release: dict[str, Any], ready: Path) -> None:
+    note = {k: release[k] for k in ("version", "notes", "size")} | {"file": ready.relative_to(FOLDER).as_posix()}
+    (FOLDER / NOTE).write_text(json.dumps(note), "utf-8")
+
+
+def take() -> Path | None:
+    """The waiting update, once: one that cannot be installed must not keep Jarvis from starting."""
+    if not (found := waiting()):
+        return None
+    (FOLDER / NOTE).replace(FOLDER / TRIED)
+    return FOLDER / found["file"]
+
+
+def failed() -> str | None:
+    """The version that was tried and is still not the one that runs. It is not tried again without a click."""
+    return (waiting(TRIED) or {}).get("version")
+
+
+def forget() -> None:
+    shutil.rmtree(FOLDER, ignore_errors=True)
 
 
 def _token() -> str | None:
@@ -97,13 +138,15 @@ def check(client: httpx.Client | None = None) -> dict[str, Any] | None:
 
 def download(release: dict[str, Any], progress: Callable[[int], None] = lambda percent: None,
              client: httpx.Client | None = None) -> Path:
-    """The release file in a new folder of its own, checked against the fingerprint GitHub gives for it."""
+    """The release file, alone in its folder, checked against the fingerprint GitHub gives for it."""
     kind, _, wanted = release["digest"].partition(":")
     if kind != "sha256" or len(wanted) != 64:
         raise UpdateError("GitHub gave no fingerprint for the file, so it cannot be checked. Use the download page.")
     if not 0 < release["size"] <= MAX_BYTES:
         raise UpdateError("The size of the update is not plausible, so it was not downloaded.")
-    target = Path(tempfile.mkdtemp(prefix="Jarvis-update-")) / f"Jarvis-{release['version']}{ENDING}"
+    forget()
+    FOLDER.mkdir(parents=True, exist_ok=True)
+    target = FOLDER / f"Jarvis-{release['version']}{ENDING}"
     seen, done, last = hashlib.sha256(), 0, -1
     try:
         with (client or _client() as http,
@@ -129,14 +172,10 @@ def download(release: dict[str, Any], progress: Callable[[int], None] = lambda p
 
 
 def unpack(file: Path, version: str) -> Path:
-    """What the last step needs: the new Jarvis.app on a Mac, the unpacked folder on Windows."""
-    folder = file.parent / "new"
+    """What the last step needs: the new Jarvis.app on a Mac, the setup file as it is on Windows."""
     if sys.platform == "win32":
-        with zipfile.ZipFile(file) as z:
-            z.extractall(folder)
-        if not (folder / "app/install/Update-Jarvis.ps1").is_file():
-            raise UpdateError("The update is not complete, so nothing was changed.")
-        return folder
+        return file
+    folder = file.parent / "new"
     disk, app = file.parent / "disk", folder / "Jarvis.app"
     folder.mkdir()
     disk.mkdir()
@@ -157,12 +196,12 @@ def unpack(file: Path, version: str) -> Path:
         raise UpdateError("The update could not be unpacked, so nothing was changed.") from exc
     if (info.get("CFBundleIdentifier"), info.get("CFBundleShortVersionString")) != (BUNDLE_ID, version):
         raise UpdateError("The download is not the Jarvis that was announced, so nothing was changed.")
+    file.unlink()
     return app
 
 
-def start_windows_updater(folder: Path) -> None:
-    """Its window shows the progress. It waits until Jarvis has quit, replaces the files and starts Jarvis again."""
-    shell = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-    subprocess.Popen([str(shell), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",  # noqa: S603
-                      str(folder / "app/install/Update-Jarvis.ps1"), "-Target", str(ROOT), "-Go"],
-                     cwd=str(folder), close_fds=True, creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
+def start_setup(file: Path, hidden: bool = False) -> None:
+    """A small window shows the progress. It waits until Jarvis has quit, updates it and starts it again."""
+    # /D comes last and without quotes, also when the folder has spaces: that is how NSIS reads it.
+    subprocess.Popen(f'"{file}" /UPDATE{" /HIDDEN" if hidden else ""} /D={ROOT}', cwd=tempfile.gettempdir(),  # noqa: S603
+                     close_fds=True)
