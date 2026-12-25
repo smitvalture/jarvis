@@ -101,6 +101,16 @@ def test_a_planted_or_changed_update_is_not_started(monkeypatch, tmp_path):
         assert policy.is_sensitive_path(policy.canonical(str(tmp_path / path)))
     assert not policy.is_sensitive_path(policy.canonical(str(tmp_path / "updates.txt")))
 
+    from jarvis.tools import ToolError, extra  # neither can a folder called "update" be moved to that place
+
+    (tmp_path / "elsewhere" / "update").mkdir(parents=True)
+    (tmp_path / "data").mkdir()
+    monkeypatch.setattr(policy, "_UPDATES", [p.lower() for p in policy.canonical(str(tmp_path / "data/update")).parts])
+    for check in (extra._classify_move, extra._move):
+        with pytest.raises(ToolError, match="off limits"):
+            check(extra.MoveArgs(source=str(tmp_path / "elsewhere/update"), destination=str(tmp_path / "data")))
+    assert (tmp_path / "elsewhere/update").is_dir() and not (tmp_path / "data/update").exists()
+
 
 def test_a_project_folder_is_left_alone(monkeypatch, tmp_path):
     monkeypatch.setattr(updates, "ROOT", tmp_path)

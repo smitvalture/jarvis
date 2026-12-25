@@ -14,8 +14,8 @@ from ..policy import Tier, canonical, is_sensitive_path, is_system_path
 from .registry import Args, ToolError, tool
 
 
-def _guard(raw: str, *, write: bool = False) -> Path:
-    path = canonical(raw)
+def _guard(raw: str | Path, *, write: bool = False) -> Path:
+    path = canonical(raw) if isinstance(raw, str) else raw.resolve()
     if is_sensitive_path(path):
         raise ToolError("That location holds credentials or private keys and is off limits to Jarvis.")
     if write and is_system_path(path):
@@ -44,9 +44,14 @@ class MoveArgs(Args):
     as_copy: bool = Field(False, description="Copy instead of move")
 
 
-def _classify_move(a: MoveArgs) -> tuple[Tier, str]:
+def _move_paths(a: MoveArgs) -> tuple[Path, Path]:
+    """Source and final place. The final place is checked too: a harmless folder plus a name can be a protected one."""
     src, dst = _guard(a.source, write=not a.as_copy), _guard(a.destination, write=True)
-    target = dst / src.name if dst.is_dir() else dst
+    return src, _guard(dst / src.name, write=True) if dst.is_dir() else dst
+
+
+def _classify_move(a: MoveArgs) -> tuple[Tier, str]:
+    src, target = _move_paths(a)
     if target.exists():
         raise ToolError(f"{target} already exists. Choose another name or delete it first.")
     verb = "Copies" if a.as_copy else "Moves"
@@ -54,10 +59,9 @@ def _classify_move(a: MoveArgs) -> tuple[Tier, str]:
 
 
 def _move(a: MoveArgs) -> dict:
-    src, dst = _guard(a.source, write=not a.as_copy), _guard(a.destination, write=True)
+    src, target = _move_paths(a)
     if not src.exists():
         raise ToolError(f"{src} does not exist.")
-    target = dst / src.name if dst.is_dir() else dst
     if target.exists():
         raise ToolError(f"{target} already exists.")
     if not target.parent.is_dir():
