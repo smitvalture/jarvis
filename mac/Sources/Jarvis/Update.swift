@@ -28,7 +28,7 @@ enum Update {
         LSRegisterURL(app as CFURL, true)
     }
 
-    /// Signed by whoever signed this app, and complete. A build without a certificate has nobody to compare with.
+    /// Signed by whoever signed this app, complete and newer. A build without a certificate has nobody to compare with.
     static func sameOwner(_ app: URL) throws {
         var me: SecCode?, mine: SecStaticCode?, info: CFDictionary?, other: SecStaticCode?, rule: SecRequirement?
         guard SecCodeCopySelf([], &me) == errSecSuccess, let me, SecCodeCopyStaticCode(me, [], &mine) == errSecSuccess, let mine,
@@ -43,6 +43,12 @@ enum Update {
               SecStaticCodeCreateWithPath(app as CFURL, [], &other) == errSecSuccess, let other,
               SecStaticCodeCheckValidity(other, all, rule) == errSecSuccess else {
             throw Setup.Problem("The new version is not signed by the owner of this one, so nothing was changed.")
+        }
+        // The signature covers this file too. An old Jarvis of the same owner is not an update.
+        let about = NSDictionary(contentsOf: app.appending(path: "Contents/Info.plist"))
+        guard let version = about?["CFBundleShortVersionString"] as? String,
+              Home.version.compare(version, options: .numeric) == .orderedAscending else {
+            throw Setup.Problem("The new version is not newer than this one, so nothing was changed.")
         }
     }
 
