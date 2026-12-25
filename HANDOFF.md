@@ -179,6 +179,8 @@ Apple Developer account and would end the "Open Anyway" step and the repeated qu
 An update is as trustworthy as the GitHub account: the fingerprint comes from the same place as the file, and the Mac signature
 is ad hoc, so it proves only that the app is complete. To close that, sign the releases with a key that is kept away from GitHub
 (Ed25519; the public half goes into `updates.py`, checked before `unpack`). Whoever makes releases has to look after that key.
+On a Mac that builds Jarvis itself, `git config jarvis.sign <fingerprint>` (from `security find-identity -v -p codesigning`) signs the
+app with that certificate, so that macOS keeps its permissions from one build to the next. The downloads never carry it.
 Own names: `wake.called()` is the name of this computer, set by `WakeListener.apply(name=)`. With another name than Jarvis the
 "hey jarvis" model is not used, only the written words count, and the name counts only when somebody is addressed.
 macOS never asks an app to quit while a sheet is open; `AppDelegate.sheetOpened` switches that off for all sheets.
