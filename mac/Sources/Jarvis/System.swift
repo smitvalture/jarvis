@@ -31,9 +31,13 @@ final class Hotkeys {
 }
 
 /// What cannot be taken back needs a hand on the mouse: a key, a spoken click or another program does not count.
+/// A click made by a program carries that program's number; one from the mouse or trackpad carries 0.
 enum Mouse {
     static let kinds: [NSEvent.EventType] = [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp]
-    static var clicked: Bool { NSApp.currentEvent?.type == .leftMouseUp }
+    static var clicked: Bool { NSApp.currentEvent.map(byHand) ?? false }
+    static func byHand(_ event: NSEvent) -> Bool {
+        event.type == .leftMouseUp && event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID) == 0
+    }
 }
 
 /// Shown only while the conversation is not in view. A click opens the window; nothing can be approved from here.

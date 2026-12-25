@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import ctypes
+import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 from ctypes import wintypes
@@ -42,7 +43,16 @@ def _init_thread() -> None:
 _pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="jarvis-uia", initializer=_init_thread)
 
 
+def _not_my_own_window() -> None:
+    """Jarvis must never answer its own questions: what waits for a click in its window waits for the user."""
+    front = host.foreground_app()
+    if front and front["pid"] in (os.getpid(), os.getppid()):  # the parent is the Mac app
+        raise ToolError("Jarvis's own window is in front, and Jarvis does not click or type there. "
+                        "Bring the other window forward first.")
+
+
 async def _run(fn: Any, *args: Any) -> Any:
+    await asyncio.to_thread(_not_my_own_window)
     return await asyncio.get_running_loop().run_in_executor(_pool, fn, *args)
 
 
