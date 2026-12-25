@@ -68,6 +68,7 @@ def mac(folder: Path, carry: list[str] | None = None) -> Path:
     start = contents / "MacOS/Jarvis"
     if program:
         shutil.copy2(program, start)
+        subprocess.run(["/usr/bin/strip", "-S", "-x", str(start)], check=True)  # debug information names the folders of this Mac
         shutil.copytree(ROOT / "mac/Fonts", contents / "Resources/Fonts")
         for name in carry or []:
             (target := contents / "Resources/core" / name).parent.mkdir(parents=True, exist_ok=True)
