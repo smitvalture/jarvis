@@ -7,7 +7,7 @@ import type { PrivacyMode, ProviderStatus, Settings as SettingsT, ThemeId, ToolI
 import { send } from './socket';
 import { UpdateRow } from './Update';
 import { spokenName, useHud } from './store';
-import { IS_MAC, KEY_STORE, OS_NAME } from './text';
+import { AIS, IS_MAC, KEY_STORE, OS_NAME, aiOf, aiPatch } from './text';
 
 const patch = (p: Partial<SettingsT> | Record<string, unknown>) => send({ type: 'settings.set', patch: p });
 
@@ -512,6 +512,15 @@ function ToolsCatalog() {
   );
 }
 
+/** What is missing, when the Claude plan is chosen but can't be used. */
+export function ClaudeState() {
+  const chosen = useHud((s) => !!s.settings && aiOf(s.settings) === 'claude');
+  const claude = useHud((s) => s.providers.find((p) => p.id === 'claude'));
+  if (!chosen || !claude || claude.state === 'blocked') return null;
+  return claude.state === 'ok' ? <p className="field__help" role="status">Claude is ready.</p>
+    : <p className="callout callout--warn" role="alert">{claude.detail} Until then the AI on this computer answers.</p>;
+}
+
 export function SettingsView() {
   const settings = useHud((s) => s.settings);
   const providers = useHud((s) => s.providers);
@@ -577,6 +586,17 @@ export function SettingsView() {
       </>}
 
       {tab === 'models' && <>
+      <section className="card" aria-labelledby="s-ai">
+        <h2 id="s-ai">Who answers</h2>
+        <div className="segmented" role="radiogroup" aria-labelledby="s-ai">
+          {AIS.map((a) => (
+            <button key={a.id} role="radio" aria-checked={aiOf(settings) === a.id} className={aiOf(settings) === a.id ? 'is-on' : ''} onClick={() => patch(aiPatch(a.id, order))}>
+              <strong>{a.name}</strong><span>{a.help}</span>
+            </button>
+          ))}
+        </div>
+        <ClaudeState />
+      </section>
       <section className="card" aria-labelledby="s-route">
         <h2 id="s-route">Routing</h2>
         <div className="field field--inline">

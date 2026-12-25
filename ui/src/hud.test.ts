@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectProvider, isValidName, parsePairs, splitCommand } from './text';
+import { aiOf, aiPatch, detectProvider, isValidName, parsePairs, splitCommand } from './text';
 import { classifyInput } from './dictation';
 import type { Panel, ServerMessage, ToolStatus } from './protocol';
 import { exchangeOf, initialState, panelsOf, reduce, refreshAfter, waitsForMore, type HudState } from './store';
@@ -20,6 +20,18 @@ describe('dictation burst detector', () => {
 describe('MCP command parsing', () => {
   it('splits words and keeps quoted paths together', () => {
     expect(splitCommand('npx -y @scope/server "C:\\My Files\\data" --flag')).toEqual(['npx', '-y', '@scope/server', 'C:\\My Files\\data', '--flag']);
+  });
+});
+
+describe('who answers', () => {
+  it('puts the Claude plan first with the local model behind it, and takes it out again', () => {
+    const on = aiPatch('claude', ['ollama', 'openai']) as { privacy_mode: string; routing: { mode: string; order: string[] } };
+    expect(on).toEqual({ privacy_mode: 'hybrid', routing: { mode: 'auto', pins: {}, order: ['claude', 'ollama', 'openai'] } });
+    expect(aiOf(on)).toBe('claude');
+    const off = aiPatch('local', on.routing.order) as typeof on;
+    expect(off.routing.order).toEqual(['ollama', 'openai']);
+    expect(aiOf(off)).toBe('local');
+    expect(aiOf({ ...off, privacy_mode: 'hybrid' })).toBe('other');
   });
 });
 

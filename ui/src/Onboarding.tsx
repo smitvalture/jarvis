@@ -1,20 +1,16 @@
 import { useState, useEffect, useRef } from 'react';
 import { Check, ChevronRight, KeyRound } from 'lucide-react';
-import type { PrivacyMode, ThemeId } from './protocol';
+import type { ThemeId } from './protocol';
 import { send } from './socket';
 import { useHud } from './store';
 import { Scramble } from './Hud';
+import { ClaudeState } from './Settings';
+import { AIS, aiOf, aiPatch } from './text';
 
 const patch = (p: Record<string, unknown>) => send({ type: 'settings.set', patch: p });
 
-const STEPS = ['welcome', 'name', 'privacy', 'provider', 'theme', 'ready'] as const;
+const STEPS = ['welcome', 'name', 'ai', 'provider', 'theme', 'ready'] as const;
 type Step = typeof STEPS[number];
-
-const PRIVACY: { id: PrivacyMode; name: string; help: string }[] = [
-  { id: 'local', name: 'Local only', help: 'Everything stays on this machine (or a model server on your own network, if you add one). Cloud providers are blocked.' },
-  { id: 'hybrid', name: 'Hybrid', help: 'Use local and cloud providers in your preferred order.' },
-  { id: 'cloud', name: 'Cloud', help: 'Cloud providers only. Best quality for complex tasks.' },
-];
 
 const THEMES: { id: ThemeId; name: string; help: string }[] = [
   { id: 'ion', name: 'Blue', help: 'A blue globe with gold accents.' },
@@ -82,27 +78,24 @@ function NameStep({ onNext }: { onNext: () => void }) {
   );
 }
 
-function PrivacyStep({ onNext }: { onNext: () => void }) {
-  const current = useHud((s) => s.settings?.privacy_mode ?? 'hybrid');
-  const name = useHud((s) => s.settings?.assistant_name) || 'J.A.R.V.I.S';
-  const shortName = name.replace(/\./g, '');
-  const [selected, setSelected] = useState<PrivacyMode>(current);
-  const commit = () => { patch({ privacy_mode: selected }); onNext(); };
+function AiStep({ onNext }: { onNext: () => void }) {
+  const settings = useHud((s) => s.settings);
+  const [selected, setSelected] = useState<'local' | 'claude'>(settings && aiOf(settings) === 'claude' ? 'claude' : 'local');
+  const commit = () => { patch(aiPatch(selected, settings?.routing.order ?? [])); onNext(); };
   return (
     <div className="ob-step ob-step--slide">
-      <h2 className="ob-step-title">Privacy mode</h2>
-      <p className="ob-step-desc">Choose how {shortName} routes your requests. You can change this later in Settings.</p>
+      <h2 className="ob-step-title">Who answers?</h2>
+      <p className="ob-step-desc">You can change this later in Settings, under Models. Other AI services are there too.</p>
       <div className="ob-cards">
-        {PRIVACY.map((p) => (
-          <button key={p.id} className={`ob-card${selected === p.id ? ' is-selected' : ''}`}
-            onClick={() => setSelected(p.id)}>
-            <h3>{p.name}</h3>
-            <p>{p.help}</p>
-            {selected === p.id && <Check className="ob-card__check" size={18} />}
+        {AIS.map((a) => (
+          <button key={a.id} className={`ob-card${selected === a.id ? ' is-selected' : ''}`} aria-pressed={selected === a.id} onClick={() => setSelected(a.id)}>
+            <h3>{a.name}</h3>
+            <p>{a.help}</p>
+            {selected === a.id && <Check className="ob-card__check" size={18} />}
           </button>
         ))}
       </div>
-      <button className="ob-cta" onClick={commit}>Continue <ChevronRight size={18} /></button>
+      <button className="ob-cta" onClick={commit} disabled={!settings}>Continue <ChevronRight size={18} /></button>
     </div>
   );
 }
@@ -131,6 +124,8 @@ function ProviderStep({ onNext }: { onNext: () => void }) {
       <p className="ob-step-desc">
         At least one language model is needed. Paste a cloud API key below, or start a local server like LM Studio.
       </p>
+
+      <ClaudeState />
 
       <div className="ob-provider-section">
         <h3 className="ob-section-label">Cloud providers</h3>
@@ -271,7 +266,7 @@ export function Onboarding() {
         )}
         {step === 'welcome' && <WelcomeStep onNext={next} />}
         {step === 'name' && <NameStep onNext={next} />}
-        {step === 'privacy' && <PrivacyStep onNext={next} />}
+        {step === 'ai' && <AiStep onNext={next} />}
         {step === 'provider' && <ProviderStep onNext={next} />}
         {step === 'theme' && <ThemeStep onNext={next} />}
         {step === 'ready' && <ReadyStep onFinish={finish} />}

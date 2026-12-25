@@ -596,7 +596,7 @@ button.chip-s:hover { border-color: var(--ion); color: var(--text); }
 .card h2, .run-center h2 { font: 600 11px/1 var(--font-mono); letter-spacing: 0.18em; text-transform: uppercase; color: var(--ion-bright); }
 .card__head { display: flex; justify-content: space-between; align-items: center; }
 .segmented { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--s2); }
-.segmented button { border-radius: 14px; display: grid; gap: 4px; text-align: left; padding: var(--s3); background: var(--panel-raised); border: 1px solid var(--line-strong); transition: border-color var(--fast), background var(--fast), box-shadow var(--fast); }
+.segmented button { border-radius: 14px; display: grid; align-content: start; gap: 4px; text-align: left; padding: var(--s3); background: var(--panel-raised); border: 1px solid var(--line-strong); transition: border-color var(--fast), background var(--fast), box-shadow var(--fast); }
 .segmented button span { font-size: 12px; color: var(--text-dim); }
 .segmented button:hover { border-color: var(--ion-deep); }
 .segmented button.is-on { border-color: var(--ion); background: var(--ion-wash); }

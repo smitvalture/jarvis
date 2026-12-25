@@ -36,6 +36,19 @@ export function parsePairs(text: string): Record<string, string> | null {
   return out;
 }
 
+/** Who answers: the model on this computer, the owner's own Claude plan, or something they set up in detail ('other'). */
+export type Ai = 'local' | 'claude' | 'other';
+export const AIS: { id: 'local' | 'claude'; name: string; help: string }[] = [
+  { id: 'local', name: 'AI on this computer', help: 'Free and private: nothing you ask leaves this computer. Uses about 4 GB of memory while it works.' },
+  { id: 'claude', name: 'My Claude subscription', help: 'Smarter, and lighter for this computer. Needs Claude Code, signed in with your own plan. Requests go to Anthropic and count towards your limits. If Claude can\'t answer, the AI on this computer does.' },
+];
+export const aiOf = (s: { privacy_mode: string; routing: { mode: string; order: string[] } }): Ai =>
+  s.privacy_mode === 'local' ? 'local' : s.routing.mode === 'auto' && s.routing.order[0] === 'claude' ? 'claude' : 'other';
+export function aiPatch(ai: 'local' | 'claude', order: string[]): Record<string, unknown> {
+  const others = order.filter((id) => id !== 'claude');
+  return { privacy_mode: ai === 'claude' ? 'hybrid' : 'local', routing: { mode: 'auto', pins: {}, order: ai === 'claude' ? ['claude', ...others] : others } };
+}
+
 /** The HUD runs inside the OS web view, so the browser's own platform string tells the two apart. */
 export const IS_MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent);
 export const KEY_STORE = IS_MAC ? 'the macOS Keychain' : 'Windows Credential Manager';
