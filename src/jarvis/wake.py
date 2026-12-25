@@ -637,9 +637,9 @@ class WakeListener:
             self._over = self.spoken()
             self.wakes += 1
             if self.capture_enabled:
-                self._open_capture(now)
                 if source == "wake model":  # else the sentence with the name may be waiting in the queue already
                     self._window += 1
+                self._open_capture(now)
         log.info("wake word heard via %s (confidence %.2f)", source, score)
         self._deliver(score, "", "early")
         return True
@@ -687,7 +687,7 @@ class WakeListener:
         return (pause > 0 and bool(self._capture_parts) and not segmenter.active
                 and segmenter.silence * FRAME >= pause * SAMPLE_RATE)
 
-    def _fire_final(self, score: float, command: str, heard_name: bool, text: str = "") -> None:
+    def _fire_final(self, score: float, command: str, heard_name: bool, text: str = "", window: int | None = None) -> None:
         """An utterance ended. `command` is what followed the name in it; `text` is everything that was said.
 
         In listening mode nothing is acted on here: each utterance is added to the request being gathered, and
@@ -696,6 +696,11 @@ class WakeListener:
         deliver: list[tuple[str, str]] = []
         with self._fire_lock:
             now = time.monotonic()
+            if self._capture_until > 0 and window not in (None, self._window) and not heard_name:
+                # Said before this window opened, perhaps while it was being written down: not part of what is asked now,
+                # unless only the name follows it.
+                self._recent = (now, text.strip()) if len(text.split()) >= 2 else (0.0, "")
+                return
             pending = self._early_at > 0 and now - self._early_at <= FINAL_WINDOW_S
             self._early_at = 0.0
             listening = self._capture_until > 0
@@ -832,8 +837,8 @@ class WakeListener:
                         so_far = " ".join([*self._capture_parts, (rest if woke else text).strip()]).strip()
                         self._deliver(0.0, so_far, "partial")
                     continue
-                before = self.capturing and window != self._window  # said before this window opened
-                asked = self.capturing and not before and training is None and self._calibration is None
+                # In this order: a window is counted before it opens. What was said before it opened stays here.
+                asked = self.capturing and window == self._window and training is None and self._calibration is None
                 text, other = self._hear_request(stt, pcm, called=kind != "follow") if asked else (transcribe(stt, pcm), "")
                 self.utterances += 1
                 if training is not None:
@@ -878,10 +883,7 @@ class WakeListener:
                     if phrase not in self.near_misses:
                         self.near_misses.append(phrase)
                         self._notify()
-                if before and not woke:  # not part of what is asked now, unless only the name follows it
-                    self._recent = (time.monotonic(), text.strip()) if len(text.split()) >= 2 else (0.0, "")
-                    continue
-                self._fire_final(1.0 if woke else hint, command, woke, text)
+                self._fire_final(1.0 if woke else hint, command, woke, text, window)
                 # A transcript that is neither addressed to Jarvis nor a request it is waiting for is dropped
                 # here: it is not stored on disk, logged or sent anywhere.
             except Exception:

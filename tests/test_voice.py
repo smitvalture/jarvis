@@ -181,6 +181,12 @@ def test_only_what_is_said_after_the_name_goes_to_a_cloud_engine(monkeypatch):
     write_down()
     assert sent == ["what is the weather"] and not w._capture_parts
     w.hush()
+    w._restart = False
+    with monkeypatch.context() as m:                         # the click comes while the words are being written down
+        m.setattr(wake, "transcribe", lambda stt, pcm, hint="": (w.listen(), pcm)[1])
+        hear("she is ill again")
+    assert w.capturing and sent == ["what is the weather"] and not w._capture_parts
+    w.hush()
     w._last_fire = w._restart = 0
     w._queue("final", "open the calculator", 0.0)            # the request first, then only the name
     assert w._fire_early(0.9, "wake model")
