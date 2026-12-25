@@ -25,8 +25,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
 from . import (
-    __version__, ack, ears, game_rest, hearing, host, kokoro, local_models, mcp_oauth, phonon, playing, protocol, secrets, selfheal, speech, telemetry, tray,
-    updates, voice_training, work, workflows,
+    __version__, ack, ears, game_rest, hearing, host, kokoro, local_models, mcp_oauth, overlay, phonon, playing,
+    protocol, secrets, selfheal, speech, telemetry, tray, updates, voice_training, work, workflows,
 )
 from . import wake as wake_mod
 from .agents import AgentManager, PlanManager
@@ -799,6 +799,14 @@ class Hub:
         if self.summon:
             self.summon()
         self.call_soon(lambda: self.broadcast(msg("desk.show", card=card, tab=tab)))
+
+    def show_marks(self, marks: list[dict[str, Any]]) -> bool:
+        """Rings on the screen around controls. The Mac app draws them itself; False when it is not there. Any thread."""
+        if host.IS_WINDOWS:
+            overlay.show(marks)
+            return True
+        self.call_soon(lambda: self.broadcast(msg("screen.marks", marks=marks)))
+        return bool(self.clients)
 
     async def connections(self) -> dict[str, Any]:
         """What is connected and what each missing piece needs: wearables, map providers, channels, calendars, phones."""

@@ -71,7 +71,7 @@ import Observation
     }
 
     /// What a message asks of the rest of the app.
-    enum Effect: Equatable { case summon, notify(id: String, title: String, body: String), install(path: String) }
+    enum Effect: Equatable { case summon, marks([Marks.Mark]), notify(id: String, title: String, body: String), install(path: String) }
 
     var link = Link.starting
     var screen = Screen.chat
@@ -244,6 +244,7 @@ import Observation
             effect(.summon)  // first, because it goes to the globe
             screen = m.card.string == "weather" ? .weather : .desk
             deskCard = (m.card.str, m.tab.str, deskCard.tick + 1)
+        case "screen.marks": effect(.marks(m.marks.array.map(Marks.Mark.init)))
         case "connections": connections = m
         case "selfheal": selfheal = m
         case "avatar": avatar = m

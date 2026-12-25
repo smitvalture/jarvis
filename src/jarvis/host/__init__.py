@@ -174,6 +174,30 @@ def beep(freq: int = 1000, ms: int = 400) -> None:
         pass
 
 
+# -- the user's own hands ---------------------------------------------------------------------------
+
+def idle_seconds() -> float:
+    """How long ago a key or the mouse was last used. "Long ago" where the OS does not say. Never raises."""
+    return float(_quietly("idle_seconds", 1e9))
+
+
+def escape_down() -> bool:
+    return bool(_quietly("escape_down", False))
+
+
+def place() -> Any:
+    """Something that changes when another window comes to the front."""
+    return _quietly("place", None)
+
+
+def _quietly(name: str, otherwise: Any) -> Any:
+    fn = getattr(_impl, name, None)
+    try:
+        return fn() if fn else otherwise
+    except Exception:  # noqa: BLE001
+        return otherwise
+
+
 # -- session ----------------------------------------------------------------------------------------
 
 def lock_screen() -> None:

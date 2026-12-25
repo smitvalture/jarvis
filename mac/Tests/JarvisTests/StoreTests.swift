@@ -301,3 +301,24 @@ private func online(_ extra: [String: JSON] = [:]) -> (Store, () -> [JSON], () -
     s.model("delete", "a:1")
     #expect(sent().last == ["type": "models.action", "action": "delete", "name": "a:1"])
 }
+
+@Test func ringsLieAroundTheControlAndTheirNotesOnTheScreen() {
+    let screen = CGRect(x: 0, y: 0, width: 1000, height: 800), size = CGSize(width: 200, height: 30)
+    func place(_ x: CGFloat, _ y: CGFloat, on screens: [CGRect]) -> Marks.Place {
+        Marks.Place(CGRect(x: x, y: y, width: 40, height: 20), note: size, mainHeight: 800, screens: screens)
+    }
+    let middle = place(480, 100, on: [screen])
+    #expect(middle.ring == CGRect(x: 472, y: 672, width: 56, height: 36))  // 100 from the top is 680 from the bottom
+    #expect(middle.note == CGRect(x: 400, y: 632, width: 200, height: 30) && middle.panel.contains(middle.ring.union(middle.note)))
+    for (x, y) in [(0, 0), (960, 0), (0, 780), (960, 780)] as [(CGFloat, CGFloat)] {
+        let p = place(x, y, on: [screen])
+        #expect(screen.contains(p.note) && !p.note.intersects(p.ring))
+    }
+    let left = CGRect(x: -1000, y: 0, width: 1000, height: 800)
+    #expect(left.contains(place(-30, 400, on: [screen, left]).note))  // a second screen beside the main one
+    let (s, _, effects) = online()
+    s.apply(["type": "screen.marks", "marks": [["x": 1, "y": 2, "w": 3, "h": 4, "note": "Click here"]]])
+    if case .marks(let marks)? = effects().last {
+        #expect(marks.count == 1 && marks[0].frame == CGRect(x: 1, y: 2, width: 3, height: 4) && marks[0].note == "Click here")
+    } else { Issue.record("no rings") }
+}

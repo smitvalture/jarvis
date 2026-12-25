@@ -78,3 +78,23 @@ def foreground_app() -> dict[str, Any] | None:
     except (psutil.Error, OSError):
         process = ""
     return {"title": buf.value, "process": process, "pid": int(pid.value)}
+
+
+def idle_seconds() -> float:
+    """How long ago a key or the mouse was last used, by the user or by Jarvis."""
+    class LastInput(ctypes.Structure):
+        _fields_ = [("size", ctypes.c_uint), ("tick", ctypes.c_uint)]
+
+    info = LastInput(ctypes.sizeof(LastInput), 0)
+    if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
+        return 1e9
+    return ((ctypes.windll.kernel32.GetTickCount() - info.tick) & 0xFFFFFFFF) / 1000  # the counter starts again after 49 days
+
+
+def escape_down() -> bool:
+    return bool(ctypes.windll.user32.GetAsyncKeyState(0x1B) & 0x8000)
+
+
+def place() -> Any:
+    """Which window is in front."""
+    return ctypes.windll.user32.GetForegroundWindow()

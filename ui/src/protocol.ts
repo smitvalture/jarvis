@@ -280,6 +280,7 @@ export type ServerMessage =
   | ({ type: 'desk' } & DeskSnapshot)
   | ({ type: 'avatar' } & AvatarState)
   | { type: 'desk.show'; card: string; tab: string }
+  | { type: 'screen.marks'; marks: { x: number; y: number; w: number; h: number; note: string }[] } // drawn by the Mac app; on Windows by the core
   | ({ type: 'connections' } & Connections)
   | ({ type: 'runs.page'; poll: boolean } & RunPage)
   | {

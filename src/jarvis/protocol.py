@@ -192,7 +192,7 @@ SERVER_TYPES = frozenset({
     "ready", "state", "telemetry", "providers", "history", "user.echo", "assistant.start", "assistant.delta",
     "assistant.done", "tool.start", "tool.end", "approval.request", "approval.resolved", "settings",
     "audit.page", "ui.focus", "notice", "error", "integrations", "wake.calibration", "voice.training", "voice.session", "voice.level", "voice.speaking",
-    "selfheal", "weather", "desk", "avatar", "desk.show", "connections", "update", "models",
+    "selfheal", "weather", "desk", "avatar", "desk.show", "screen.marks", "connections", "update", "models",
     "memory.update", "schedule.fire", "agent.update", "clipboard.new", "screen.capture",
     "telegram.message", "ha.state",
     "bg_task.update", "bg_task.step", "research.progress", "research.done",

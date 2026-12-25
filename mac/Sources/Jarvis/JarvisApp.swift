@@ -44,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let notifier = Notifier()
     var openWindow: () -> Void = {}
     private var floating: FloatingGlobe?
+    private let marks = Marks()
 
     override init() {
         Ion.registerFonts()
@@ -99,6 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func perform(_ effect: Store.Effect) {
         switch effect {
         case .summon: summon()
+        case .marks(let new): marks.show(new)
         case .notify(let id, let title, let body): notifier.show(id: id, title: title, body: body)
         case .install(let path):
             do {

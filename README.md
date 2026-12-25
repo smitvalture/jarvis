@@ -7,20 +7,20 @@
 <h1 align="center">J.A.R.V.I.S.</h1>
 <p align="center">
   <b>Personal AI Desktop Assistant for Windows, macOS and Android</b><br/>
-  333 tools. Many providers for every service, India-first. Voice control. One HUD.
+  335 tools. Many providers for every service, India-first. Voice control. One HUD.
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/python-3.12-blue" alt="Python 3.12"/>
   <img src="https://img.shields.io/badge/react-19-61DAFB" alt="React 19"/>
   <img src="https://img.shields.io/badge/kotlin-jetpack_compose-7F52FF" alt="Kotlin"/>
-  <img src="https://img.shields.io/badge/tools-333-green" alt="333 Tools"/>
+  <img src="https://img.shields.io/badge/tools-335-green" alt="335 Tools"/>
   <img src="https://img.shields.io/badge/license-MIT-yellow" alt="MIT License"/>
 </p>
 
 ---
 
-JARVIS is a full-stack personal AI assistant that runs entirely on your own machine: Windows 10/11 and Apple Silicon Macs. It routes requests to local or cloud LLMs, acts on your computer through 333 audited tools across 84 modules, and presents everything around a glowing globe you can control by voice or keyboard. Each request sends the model only the tools it is likely to need, and simple commands skip the model altogether, so replies start quickly. New installs start with a guided onboarding wizard, and the assistant name, wake word, and branding are fully configurable.
+JARVIS is a full-stack personal AI assistant that runs entirely on your own machine: Windows 10/11 and Apple Silicon Macs. It routes requests to local or cloud LLMs, acts on your computer through 335 audited tools across 84 modules, and presents everything around a glowing globe you can control by voice or keyboard. Each request sends the model only the tools it is likely to need, and simple commands skip the model altogether, so replies start quickly. New installs start with a guided onboarding wizard, and the assistant name, wake word, and branding are fully configurable.
 
 Say it, see it happen, stay in control.
 
@@ -107,12 +107,15 @@ standing figure of light that waves, points, presents, nods or types.
 - **Switch by voice**: "switch to the fastest model", "use the Claude Opus model", "which model are you using", "check for new models", "go back to automatic"
 - **Streaming responses** with token-by-token output and model attribution
 
-### Computer Control (333 tools across 84 modules)
+### Computer Control (335 tools across 84 modules)
 
 **Desktop and Windows**
 - Search and launch installed applications
 - List, focus, minimize, maximize, and close windows
-- UI Automation: snapshot any window's controls, click, type, press hotkeys
+- Work in any window: read its controls, click, type and press shortcuts, several steps after one question
+- "Show me where": a glowing ring and a short note on the screen, and you do the click yourself
+- You stay in charge: it waits while you use the mouse or keyboard, stops when another window comes up, and Esc twice ends it
+- Always asks before a Send, Delete or Pay button and before Enter in a chat, in Trusted mode too
 - Lock, sleep, restart, shut down (with 30s cancellation window)
 
 **Files and Documents**
@@ -524,7 +527,7 @@ JARVIS
 |   |-- Provider Router (8 providers, health tracking, fallback)
 |   |-- Policy Engine (tier enforcement, taint tracking)
 |   |-- Fast-Path Intent Matcher (instant commands)
-|   |-- Tool Registry (333 tools across 84 modules, pydantic validation)
+|   |-- Tool Registry (335 tools across 84 modules, pydantic validation)
 |   |-- Background Task Engine (SQLite, checkpointing)
 |   |-- Deep Research Pipeline (5-stage with verification)
 |   |-- Routine Engine (scheduled proactive tasks)
@@ -698,7 +701,7 @@ JARVIS/
 |   |-- gateway.py        # Hub class, WebSocket server, lifecycle
 |   |-- orchestrator.py   # Agent loop, tool dispatch
 |   |-- providers/        # LLM provider implementations
-|   |-- tools/            # 333 tools across 84 modules
+|   |-- tools/            # 335 tools across 84 modules
 |   |-- desk.py           # The Desk snapshot and briefing
 |   |-- weather_providers.py, maps.py, health.py, channels.py, news_sources.py, call_providers.py   # provider layers
 |   |-- phone.py          # Paired phone web app (home network, off by default)

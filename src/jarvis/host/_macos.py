@@ -652,64 +652,221 @@ def click_at(x: float, y: float, *, right: bool = False, double: bool = False) -
         time.sleep(0.06)
 
 
-_SNAPSHOT_JXA = r"""
-function run(argv) {
-  const se = Application('System Events');
-  if (!se.uiElementsEnabled()) { return 'NO_AX'; }
-  const kinds = {AXButton: 'button', AXMenuButton: 'button', AXTextField: 'edit', AXTextArea: 'edit',
-    AXSearchField: 'edit', AXComboBox: 'combo', AXPopUpButton: 'combo', AXMenuItem: 'menuitem',
-    AXCheckBox: 'checkbox', AXRadioButton: 'radio', AXLink: 'link', AXSlider: 'slider', AXRow: 'row',
-    AXIncrementor: 'spinner', AXDisclosureTriangle: 'button'};
-  const limit = parseInt(argv[0], 10), deadline = Date.now() + 7000;
-  const p = se.applicationProcesses.whose({frontmost: true})[0];
-  const app = p.name();
-  let w;
-  try { w = p.windows[0]; w.name(); } catch (e) { return JSON.stringify({app: app, window: '', elements: [], texts: []}); }
-  let title = '';
-  try { title = w.name() || ''; } catch (e) {}
-  let all = [];
-  try { all = w.entireContents(); } catch (e) {}
-  const elements = [], texts = [];
-  let truncated = false;
-  for (const el of all) {
-    if (Date.now() > deadline || elements.length >= limit) { truncated = true; break; }
-    let role;
-    try { role = el.role(); } catch (e) { continue; }
-    if (role === 'AXStaticText') {
-      if (texts.length < 60) { try { const t = el.value(); if (t) { texts.push(String(t).slice(0, 200)); } } catch (e) {} }
-      continue;
-    }
-    const kind = kinds[role];
-    if (!kind) { continue; }
-    let name = '', pos, size;
-    try { pos = el.position(); size = el.size(); } catch (e) { continue; }
-    if (!pos || !size || size[0] <= 0 || size[1] <= 0) { continue; }
-    try { name = el.name() || el.description() || el.title() || ''; } catch (e) {}
-    const item = {type: kind, name: String(name).slice(0, 120), x: pos[0] + size[0] / 2, y: pos[1] + size[1] / 2};
-    try { if (!el.enabled()) { item.disabled = true; } } catch (e) {}
-    if (kind === 'edit' || kind === 'combo') {
-      let secure = false;
-      try { secure = el.subrole() === 'AXSecureTextField'; } catch (e) {}
-      if (secure) { item.password_field = true; }
-      else { try { const v = el.value(); if (v) { item.value = String(v).slice(0, 200); } } catch (e) {} }
-    }
-    if (!item.name && !item.value && kind !== 'edit' && kind !== 'combo') { continue; }
-    elements.push(item);
-  }
-  return JSON.stringify({app: app, window: title, elements: elements, texts: texts, truncated: truncated});
+_AX_KINDS = {
+    "AXButton": "button", "AXMenuButton": "button", "AXDisclosureTriangle": "button", "AXTextField": "edit",
+    "AXTextArea": "edit", "AXSearchField": "edit", "AXComboBox": "combo", "AXPopUpButton": "combo",
+    "AXMenuItem": "menuitem", "AXMenuBarItem": "menu", "AXCheckBox": "checkbox", "AXRadioButton": "radio",
+    "AXLink": "link", "AXSlider": "slider", "AXRow": "row", "AXIncrementor": "spinner",
 }
-"""
+_AX_READ = ("AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue", "AXEnabled", "AXPosition", "AXSize",
+            "AXChildren", "AXPlaceholderValue", "AXSelected")
+_AX_POINT, _AX_SIZE = 1, 2  # kAXValueCGPointType, kAXValueCGSizeType
+_AX_CANNOT_COMPLETE = -25204  # the app did not answer in time, for example because the press opened a menu
+_ax_calls: dict[str, Any] = {}
+
+
+def _ax() -> dict[str, Any]:
+    """The Accessibility calls of macOS itself. One message fetches everything about a control, so a window takes
+    a fraction of a second; System Events needs several Apple events for each control and took 7 s for sixteen."""
+    if not _ax_calls:
+        import objc
+        from Foundation import NSBundle
+
+        found: dict[str, Any] = {}
+        objc.loadBundleFunctions(NSBundle.bundleWithPath_(
+            "/System/Library/Frameworks/ApplicationServices.framework/Frameworks/HIServices.framework"), found, [
+                ("AXIsProcessTrusted", b"Z"), ("AXUIElementCreateApplication", b"@i"),
+                ("AXUIElementSetMessagingTimeout", b"i@f"), ("AXUIElementCopyAttributeValue", b"i@@o^@"),
+                ("AXUIElementCopyMultipleAttributeValues", b"i@@Io^@"), ("AXUIElementPerformAction", b"i@@"),
+                ("AXUIElementCopyActionNames", b"i@o^@")])
+        found["point"] = _ax_struct(b"{CGPoint=dd}")
+        found["size"] = _ax_struct(b"{CGSize=dd}")
+        _ax_calls.update(found)
+    return _ax_calls
+
+
+def _ax_struct(encoding: bytes) -> Any:
+    import objc
+    from Foundation import NSBundle
+
+    found: dict[str, Any] = {}
+    objc.loadBundleFunctions(NSBundle.bundleWithPath_(
+        "/System/Library/Frameworks/ApplicationServices.framework/Frameworks/HIServices.framework"), found,
+        [("AXValueGetValue", b"Z@Io^" + encoding)])
+    return found["AXValueGetValue"]
+
+
+def _ax_get(el: Any, name: str) -> Any:
+    err, value = _ax()["AXUIElementCopyAttributeValue"](el, name, None)
+    return value if err == 0 else None
+
+
+def _ax_read(el: Any) -> dict[str, Any] | None:
+    """What macOS knows about a control. An attribute it does not have is None; None for all: it is gone."""
+    err, values = _ax()["AXUIElementCopyMultipleAttributeValues"](el, list(_AX_READ), 0, None)
+    if err != 0 or values is None:
+        return None
+    got = dict(zip(_AX_READ, values, strict=True))
+    if not isinstance(got["AXRole"], str):  # each value that is missing comes as an error object
+        return None
+    kids = got["AXChildren"]
+    got["AXChildren"] = list(kids) if hasattr(kids, "objectAtIndex_") else []
+    got["frame"] = None
+    ok_at, at = _ax()["point"](got["AXPosition"], _AX_POINT, None)
+    ok_size, size = _ax()["size"](got["AXSize"], _AX_SIZE, None)
+    if ok_at and ok_size:
+        got["frame"] = (float(at.x), float(at.y), float(size.width), float(size.height))
+    return got
+
+
+def _ax_text(value: Any) -> str:
+    return " ".join(value.split()) if isinstance(value, str) else ""
+
+
+def _ax_name(got: dict[str, Any]) -> str:
+    return _ax_text(got["AXTitle"]) or _ax_text(got["AXDescription"]) or _ax_text(got["AXPlaceholderValue"])
+
+
+def _overlap(a: tuple[float, ...], b: tuple[float, ...]) -> tuple[float, float, float, float] | None:
+    left, top = max(a[0], b[0]), max(a[1], b[1])
+    width, height = min(a[0] + a[2], b[0] + b[2]) - left, min(a[1] + a[3], b[1] + b[3]) - top
+    return (left, top, width, height) if width > 0 and height > 0 else None
+
+
+def _ax_window() -> tuple[Any, Any, str]:
+    """(app, its window, the app's name) for the app that gets the keys, or else the one whose window is on top."""
+    for app in filter(None, (front_app(), foreground_app())):
+        element = _ax()["AXUIElementCreateApplication"](app["pid"])
+        _ax()["AXUIElementSetMessagingTimeout"](element, 0.5)
+        window = _ax_get(element, "AXFocusedWindow") or _ax_get(element, "AXMainWindow")
+        if window is not None:
+            return element, window, str(app["process"])
+    raise ToolError("No window is in the foreground.")
 
 
 def ui_snapshot(limit: int = 140) -> dict[str, Any]:
-    """Controls of the frontmost window, each with the screen point at its centre (x, y)."""
-    raw = osascript(_SNAPSHOT_JXA, str(limit), jxa=True, timeout=40)
-    if raw.strip() == "NO_AX":
+    """The controls that can be seen in the frontmost window, each with the screen point at its centre (x, y), its size
+    (w, h) and the control itself (el). The menus of the menu bar come last."""
+    if not _ax()["AXIsProcessTrusted"]():
         raise ToolError(ACCESSIBILITY_HELP)
-    try:
-        return dict(json.loads(raw))
-    except json.JSONDecodeError as exc:
-        raise ToolError("macOS returned an unreadable control list.") from exc
+    app, window, process = _ax_window()
+    top = _ax_read(window) or {}
+    elements: list[dict[str, Any]] = []
+    menus: list[dict[str, Any]] = []
+    texts: list[str] = []
+    out: dict[str, Any] = {"app": process, "window": _ax_name(top) if top else "", "elements": elements, "texts": texts,
+                           "truncated": False}
+    deadline = time.monotonic() + 4.0
+    bar = _ax_get(app, "AXMenuBar")
+    # (control, the part of the screen it can be seen in, the nameless control around it)
+    waiting = [(window, top.get("frame"), None)]
+    if bar is not None:
+        waiting.append((bar, None, None))  # taken first, so a full window does not push it out
+    seen = 0
+    while waiting:
+        el, view, around = waiting.pop()
+        seen += 1
+        if seen > 6000 or time.monotonic() > deadline or len(elements) >= 4 * limit:
+            out["truncated"] = True
+            break
+        got = _ax_read(el)
+        if got is None:
+            continue
+        role, frame, kids = got["AXRole"], got["frame"], got["AXChildren"]
+        if role == "AXMenu":
+            view = None  # an open menu reaches beyond its window
+        elif frame and frame[2] > 0 and frame[3] > 0 and view:
+            part = _overlap(frame, view)
+            if part is None:
+                if role in _AX_KINDS:
+                    out["more_by_scrolling"] = True
+                continue
+            if role in ("AXScrollArea", "AXWebArea"):
+                view = part
+        if role == "AXStaticText":
+            text = _ax_text(got["AXValue"]) or _ax_text(got["AXTitle"])
+            if text and around is not None and not around["name"]:
+                around["name"] = text[:120]  # a row or a link is called what is written in it
+            if text and len(texts) < 60:
+                texts.append(text[:200])
+            continue
+        kind = _AX_KINDS.get(role)
+        if kind and frame and frame[2] > 0 and frame[3] > 0:
+            shown = _overlap(frame, view) if view else frame
+            left, upper, width, height = shown or frame
+            item = {"type": kind, "name": _ax_name(got)[:120], "x": left + width / 2, "y": upper + height / 2,
+                    "w": width, "h": height, "el": el, "title": _ax_name(got)}
+            if got["AXEnabled"] is False:
+                item["disabled"] = True
+            if got["AXSubrole"] == "AXSecureTextField":
+                item["password_field"] = True
+            elif kind in ("edit", "combo") and _ax_text(got["AXValue"]):
+                item["value"] = _ax_text(got["AXValue"])[:200]
+            elif kind in ("checkbox", "radio") and got["AXValue"] in (0, 1):
+                item["on"] = bool(got["AXValue"])
+            (menus if kind == "menu" else elements).append(item)
+            around = item if kind != "edit" else None
+            if kind == "menu" and got["AXSelected"] is not True:
+                continue  # closed: what is in it cannot be seen
+        waiting.extend((kid, view, around) for kid in reversed(kids))
+    named = [e for e in elements if e["name"] or "value" in e or e["type"] in ("edit", "combo")]
+    out["truncated"] = out["truncated"] or len(named) > limit
+    elements[:] = named[:limit] + menus
+    return out
+
+
+def ui_locate(item: dict[str, Any]) -> dict[str, Any]:
+    """Where a control of the last snapshot is now. It may have moved, and another one may be in its place."""
+    if item.get("el") is None:
+        return item
+    got = _ax_read(item["el"])
+    if got is None or not got["frame"] or got["frame"][2] <= 0:
+        raise ToolError("That control no longer exists. Take a new ui_snapshot.")
+    if _ax_name(got) != item["title"]:
+        raise ToolError(f"“{item['name'][:80]}” has changed into “{_ax_name(got)[:80]}”. Take a new ui_snapshot.")
+    left, top, width, height = got["frame"]
+    if abs(left + width / 2 - item["x"]) > item["w"] / 2 or abs(top + height / 2 - item["y"]) > item["h"] / 2:
+        item = {**item, "x": left + width / 2, "y": top + height / 2, "w": width, "h": height}
+    return item
+
+
+def press(item: dict[str, Any]) -> bool:
+    """Press a button without the mouse, so the user's pointer stays where it is. False: use the mouse."""
+    if item.get("el") is None or item.get("type") not in ("button", "checkbox", "radio", "menuitem"):
+        return False
+    err, names = _ax()["AXUIElementCopyActionNames"](item["el"], None)
+    if err != 0 or "AXPress" not in list(names or []):
+        return False
+    return _ax()["AXUIElementPerformAction"](item["el"], "AXPress") in (0, _AX_CANNOT_COMPLETE)
+
+
+# -- the user's own hands ---------------------------------------------------------------------------
+
+def idle_seconds() -> float:
+    """How long ago a key or the mouse was last used, by the user or by Jarvis."""
+    import Quartz
+
+    return float(Quartz.CGEventSourceSecondsSinceLastEventType(Quartz.kCGEventSourceStateHIDSystemState, 0xFFFFFFFF))
+
+
+def escape_down() -> bool:
+    import Quartz
+
+    return bool(Quartz.CGEventSourceKeyState(Quartz.kCGEventSourceStateHIDSystemState, 53))
+
+
+def place() -> Any:
+    """Which window is on top, and what its app has opened above it (a menu). Something else: look again first."""
+    import Quartz
+
+    rows = Quartz.CGWindowListCopyWindowInfo(
+        Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements, Quartz.kCGNullWindowID) or []
+    top = next((r for r in rows if r.get("kCGWindowLayer") == 0 and (r.get("kCGWindowBounds") or {}).get("Height", 0) >= 40), None)
+    if top is None:
+        return None
+    pid = top.get("kCGWindowOwnerPID")
+    return (top.get("kCGWindowNumber"), *sorted(int(r["kCGWindowNumber"]) for r in rows
+                                               if r.get("kCGWindowOwnerPID") == pid and r.get("kCGWindowLayer", 0) > 0))
 
 
 # -- settings ---------------------------------------------------------------------------------------

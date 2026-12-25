@@ -25,7 +25,7 @@ CORE: frozenset[str] = frozenset({
     "files_list", "files_read", "files_write", "files_search", "files_open",
     "apps_open", "apps_search", "windows_list", "window_focus", "window_close", "web_open",
     "clipboard_read", "clipboard_write", "volume_set", "media_control", "screen_capture",
-    "ui_snapshot", "ui_click", "ui_type", "ui_hotkey",
+    "ui_snapshot", "ui_steps", "ui_click", "ui_type", "ui_hotkey", "screen_show",
     "browser_open", "browser_snapshot", "browser_read", "browser_click", "browser_type",
     "weather_get", "timer_set", "reminder_set", "memory_remember", "memory_recall", "note_add",
     "model_switch", "model_current",

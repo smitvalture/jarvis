@@ -84,7 +84,8 @@ They are registered through Carbon and need no extra permission. They work while
 | Windows: list, focus, minimize, restore, zoom, close | System Events (Accessibility); falls back to the window server's list when Accessibility is off | CI Mac |
 | Typing | System Events keystrokes; refuses password fields; long or non-ASCII text is pasted and the clipboard restored | CI Mac |
 | Shortcuts (`cmd+s`, `ctrl+option+j`…) | System Events | CI Mac |
-| Reading and clicking controls (`ui_snapshot`, `ui_click`) | Accessibility tree of the front window; clicks at the control's centre, so the pointer moves | CI Mac on TextEdit; complex apps (browsers, Electron): **untried**, expect it to be slow there |
+| Reading and clicking controls (`ui_snapshot`, `ui_click`, `ui_steps`) | Accessibility tree of the front window and its menu bar; buttons are pressed without moving the pointer, everything else at its centre | M5 Pro: read an Electron window with 140 controls in under half a second. Clicking there: **untried** |
+| Showing where to click (`screen_show`) | The app draws rings that let every click through | M5 Pro: drawing |
 | Volume and mute | `osascript` volume settings | CI Mac |
 | Startup audit, Spotlight, launchd services, system log | Login items, launch agents and daemons; `mdfind`; `launchctl list`; `log show` | CI Mac |
 | Global hotkeys | Carbon `RegisterEventHotKey` | CI Mac: registration. Pressing them: **untried** |

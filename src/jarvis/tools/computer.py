@@ -4,8 +4,12 @@ The model sees the foreground window as a list of controls with short refs (`ui_
 control by ref (`ui_click`, `ui_type`). This works with any text model — no screenshots or vision needed —
 and is more reliable than clicking pixels. All UIA calls run on one dedicated thread (COM apartment rule).
 
-On macOS the snapshot comes from System Events and a control is clicked at the centre of its frame, so the
-pointer moves; the user must allow Accessibility for the app Jarvis was started from.
+On macOS a button is pressed without the mouse; anything else is clicked at the centre of its frame, so the
+pointer moves. The user must allow Accessibility for the app Jarvis was started from.
+
+`ui_steps` does several of these after one question. The user always comes first: it waits while they use the mouse
+or the keyboard, and stops when another window comes up. `screen_show` presses nothing: it rings a control on the
+screen, for "where do I click?".
 """
 
 from __future__ import annotations
@@ -17,10 +21,10 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from ctypes import wintypes
-from typing import Any
+from typing import Any, Literal
 
 import psutil
-from pydantic import Field, PrivateAttr
+from pydantic import Field, PrivateAttr, model_validator
 
 from .. import host
 from ..policy import AlwaysAsk, Tier
@@ -149,11 +153,29 @@ def _command_apps(apps: list[dict[str, Any]], ref: str | None = None) -> dict[in
     return found | (_snapshot_apps if ref else {})
 
 
-def _ask_before(a: InputArgs, what: str, ref: str | None = None) -> tuple[Tier, str]:
+# What cannot be taken back: Jarvis asks before it in Trusted mode too.
+# ponytail: English names; a button that only shows an icon, or one in another language, is not recognised.
+_FINAL = re.compile(r"\b(send|post|publish|submit|pay|buy|purchase|place order|check ?out|transfer|delete|erase|remove|discard"
+                    r"|don.t save|empty|reset|uninstall|unsubscribe)\b", re.IGNORECASE)
+_PRESSED = frozenset({"button", "menuitem", "link", ""})  # a message in a list may have such a word in its title
+# Programs in which Enter sends what was typed. ponytail: a chat in a browser looks like any other page.
+_CHAT_APPS = frozenset({"messages", "whatsapp", "slack", "discord", "telegram", "signal", "teams", "ms-teams", "microsoft teams",
+                        "msteams", "messenger", "zoom", "zoom.us", "skype", "wechat", "viber"})
+
+
+def _is_final(ref: str) -> bool:
+    return _kinds.get(ref, "") in _PRESSED and bool(_FINAL.search(_names.get(ref, "")[:60]))
+
+
+def _ask_before(a: InputArgs, what: str, ref: str | None = None, *, enter: bool = False, click: bool = False) -> tuple[Tier, str]:
     apps = _in_front(ref)
     a._front = apps[0] if not _is_mine(apps) else None
     a._asked = _command_apps(apps, ref)
     if not a._asked:
+        if click and ref and _is_final(ref):
+            return Tier.T2, AlwaysAsk(f"{what} That may not be possible to undo.")
+        if enter and any(_plain(app["process"]) in _CHAT_APPS for app in apps):
+            return Tier.T2, AlwaysAsk(f"{what} Enter can send a message there.")
         return Tier.T2, what
     return Tier.T2, AlwaysAsk(f"{what} {' and '.join(dict.fromkeys(a._asked.values()))} can start commands or programs from that.")
 
@@ -190,11 +212,31 @@ def _still_as_asked(a: InputArgs | None) -> None:
     if new:
         raise ToolError(f"{' and '.join(new.values())} came to the front, where this could start commands or programs. "
                         "Nothing was pressed. Look at the window again and repeat the step, so that the user is asked.")
+    if a is not None and a._front and apps[0]["pid"] != a._front["pid"]:  # a chat, for example, where Enter sends
+        raise ToolError("Another program came to the front. Nothing was pressed. Look at the window again and repeat the step.")
+
+
+# When Jarvis itself last pressed something. Later input than that is the user's own.
+_own_input = -1e9
+OWN_ECHO_S = 0.3  # the system may report Jarvis's own click a moment late
+
+
+def acted() -> None:
+    global _own_input
+    _own_input = time.monotonic()
+
+
+def own_input_lately() -> bool:
+    return time.monotonic() - _own_input < OWN_ECHO_S
 
 
 def _checked(fn: Any, a: InputArgs | None) -> Any:
     _ready(a)
-    return fn() if a is None else fn(a)
+    try:
+        return fn() if a is None else fn(a)
+    finally:
+        if a is not None:
+            acted()
 
 
 async def _run(fn: Any, a: InputArgs | None = None) -> Any:
@@ -211,6 +253,8 @@ _INTERACTIVE = {
 _MAX_ELEMENTS = 140
 _refs: dict[str, Any] = {}
 _names: dict[str, str] = {}  # ref -> what the control is called, for the question
+_kinds: dict[str, str] = {}  # ref -> button, link, row…
+_place: Any = None  # the window the refs belong to, see host.place
 _snapshot_apps: dict[int, str] = {}  # what runs commands in the window the refs belong to
 
 
@@ -227,18 +271,22 @@ def _snapshot_macos() -> dict[str, Any]:
     elements = []
     for n, item in enumerate(data.get("elements") or [], start=1):
         ref = f"e{n}"
-        _refs[ref] = {"x": item.pop("x"), "y": item.pop("y"), "name": item.get("name") or item.get("type", "")}
-        _names[ref] = str(_refs[ref]["name"])
+        _refs[ref] = {**{key: item.pop(key) for key in ("x", "y", "w", "h", "el", "title")}, "type": item["type"],
+                      "name": item.get("name") or item["type"]}
+        _names[ref], _kinds[ref] = str(_refs[ref]["name"]), item["type"]
         elements.append({"ref": ref, **item})
+    more = {"more_by_scrolling": True} if data.get("more_by_scrolling") else {}
     return {"window": str(data.get("window") or "")[:160], "class": str(data.get("app") or ""),
             "elements": elements, "visible_text": data.get("texts") or [],
-            "truncated": bool(data.get("truncated"))}
+            "truncated": bool(data.get("truncated")), **more}
 
 
 def _snapshot() -> dict[str, Any]:
-    global _snapshot_apps
+    global _snapshot_apps, _place
     _snapshot_apps = _command_apps(_in_front())
+    _place = host.place()
     _names.clear()
+    _kinds.clear()
     if host.IS_MAC:
         return _snapshot_macos()
     if not host.IS_WINDOWS:
@@ -285,7 +333,7 @@ def _snapshot() -> dict[str, Any]:
             if not name and "value" not in item and short not in ("edit", "document", "combo"):
                 continue  # unnamed, valueless controls are noise
             _refs[item["ref"]] = ctl
-            _names[item["ref"]] = name or short
+            _names[item["ref"]], _kinds[item["ref"]] = name or short, short
             elements.append(item)
         except Exception:  # noqa: BLE001 - controls disappear mid-walk; skip them
             continue
@@ -308,7 +356,7 @@ def _resolve(ref: str) -> Any:
     if ctl is None:
         raise ToolError(f"Unknown ref {ref}. Call ui_snapshot first and use a ref from its result.")
     if host.IS_MAC:
-        return ctl  # a screen point; the click itself reports failure
+        return host.mac.ui_locate(ctl)
     try:
         if not ctl.Exists(0.5):
             raise ToolError("That control no longer exists. Take a new ui_snapshot.")
@@ -326,12 +374,14 @@ class ClickArgs(InputArgs):
 
 
 def _classify_click(a: ClickArgs) -> tuple[Tier, str]:
-    return _ask_before(a, f"Clicks “{_names.get(a.ref, a.ref)[:80]}”.", a.ref)
+    return _ask_before(a, f"Clicks “{_names.get(a.ref, a.ref)[:80]}”.", a.ref, click=True)
 
 
 def _click(a: ClickArgs) -> dict:
     ctl = _resolve(a.ref)
     if host.IS_MAC:
+        if not a.right and not a.double and host.mac.press(ctl):
+            return {"clicked": str(ctl["name"])[:80], "method": "press"}
         host.mac.click_at(ctl["x"], ctl["y"], right=a.right, double=a.double)
         return {"clicked": str(ctl["name"])[:80], "method": "mouse"}
     name = (ctl.Name or ctl.ControlTypeName)[:80]
@@ -457,7 +507,7 @@ def _type_summary(a: TypeArgs) -> str:
 
 
 def _classify_type(a: TypeArgs) -> tuple[Tier, str]:
-    return _ask_before(a, "Types text into the active window.", a.ref)
+    return _ask_before(a, "Types text into the active window.", a.ref, enter=a.enter or "\n" in a.text)
 
 
 @tool("ui_type", "Type text into a control from ui_snapshot, or at the current cursor. Never use for passwords.",
@@ -498,13 +548,13 @@ def _classify_hotkey(a: HotkeyArgs) -> tuple[Tier, str]:
         mods, _, value = host.mac.parse_hotkey(a.keys)
         if set(mods) == {"control", "command"} and value == "q":
             return Tier.T1, ""  # lock: harmless
-        return _ask_before(a, "Sends a keyboard shortcut to the active window.")
+        return _ask_before(a, "Sends a keyboard shortcut to the active window.", enter=value == "36")
     codes = _parse_keys(a.keys)
     if 0x5B in codes and ord("L") in codes:
         return Tier.T1, ""  # lock: harmless
     if set(codes) >= {0x11, 0x12, 0x2E}:
         raise ToolError("Ctrl+Alt+Delete cannot be sent by software.")
-    return _ask_before(a, "Sends a keyboard shortcut to the active window.")
+    return _ask_before(a, "Sends a keyboard shortcut to the active window.", enter=0x0D in codes)
 
 
 def _hotkey(a: HotkeyArgs) -> dict:
@@ -525,3 +575,182 @@ def _hotkey(a: HotkeyArgs) -> dict:
       summary=lambda a: f"Press {a.keys}", classify=_classify_hotkey)
 async def ui_hotkey(a: HotkeyArgs) -> dict:
     return await _run(_hotkey, a)
+
+
+# -- several steps after one question ----------------------------------------------------------------
+
+STILL_S = 0.8  # the user has let go of the mouse and the keyboard for this long
+HANDS_S = 20.0
+SETTLE_S = 0.35  # what a click opens needs a moment to appear
+
+
+class Step(Args):
+    do: Literal["click", "double_click", "right_click", "type", "key"]
+    ref: str | None = Field(None, pattern=r"^e\d{1,4}$", description="Control from the latest ui_snapshot; for type: the field")
+    text: str | None = Field(None, min_length=1, max_length=5000, description="For type")
+    keys: str | None = Field(None, min_length=1, max_length=40, description="For key, such as 'enter' or 'tab'")
+    clear: bool = Field(False, description="For type: replace what is in the field")
+    enter: bool = Field(False, description="For type: press Enter afterwards")
+
+    @model_validator(mode="after")
+    def _complete(self) -> Step:
+        needs = {"type": "text", "key": "keys"}.get(self.do, "ref")
+        if getattr(self, needs) is None:
+            raise ValueError(f"{self.do} needs {needs}")
+        return self
+
+
+class StepsArgs(InputArgs):
+    steps: list[Step] = Field(..., min_length=1, max_length=12, description="In this order")
+    _parts: list[tuple[InputArgs, Any]] = PrivateAttr(default_factory=list)  # filled when Jarvis decides
+    _where: Any = PrivateAttr(None)  # the window that was in front then, see host.place
+    _halted: bool = PrivateAttr(False)
+
+
+def _part(step: Step) -> tuple[InputArgs, Any, Any]:
+    """(arguments, what classifies them, what does them) of the tool for this one step."""
+    if step.do == "type":
+        return TypeArgs(text=step.text or "", ref=step.ref, clear=step.clear, enter=step.enter), _classify_type, _type
+    if step.do == "key":
+        return HotkeyArgs(keys=step.keys or ""), _classify_hotkey, _hotkey
+    return (ClickArgs(ref=step.ref or "", double=step.do == "double_click", right=step.do == "right_click"),
+            _classify_click, _click)
+
+
+def _classify_steps(a: StepsArgs) -> tuple[Tier, str]:
+    """As strict as its strictest step."""
+    a._parts, answers = [], []
+    for step in a.steps:
+        args, classify, act = _part(step)
+        answers.append(classify(args))
+        a._parts.append((args, act))
+    a._front = a._parts[0][0]._front
+    a._where = host.place()
+    a._asked = {pid: name for args, _ in a._parts for pid, name in args._asked.items()}
+    tier = max(t for t, _ in answers)
+    strict = dict.fromkeys(str(r) for _, r in answers if isinstance(r, AlwaysAsk))
+    return tier, AlwaysAsk(" ".join(strict)) if strict else f"Does {len(a.steps)} steps in the window in front."
+
+
+def _step_text(step: Step) -> str:
+    name = f"“{_names.get(step.ref, step.ref)[:60]}”" if step.ref else ""
+    if step.do == "type":
+        words = _type_summary(TypeArgs(text=step.text or "", enter=step.enter))
+        return words[0].lower() + words[1:] + (f" into {name}" if name else "")
+    return f"press {step.keys}" if step.do == "key" else f"{step.do.replace('_', '-')} {name}"
+
+
+def _steps_summary(a: StepsArgs) -> str:
+    text = ", then ".join(map(_step_text, a.steps))
+    return text[:1].upper() + text[1:]
+
+
+_running: StepsArgs | None = None
+
+
+def halt() -> None:
+    """The user said or pressed something: no further step. The one that is being done now still ends."""
+    if _running is not None:
+        _running._halted = True
+
+
+def _wait_for_hands(a: StepsArgs) -> None:
+    """The mouse and the keyboard belong to the user first."""
+    end = time.monotonic() + HANDS_S
+    while not a._halted:
+        idle = host.idle_seconds()
+        if idle >= STILL_S or time.monotonic() - idle <= _own_input + OWN_ECHO_S:
+            return
+        if time.monotonic() > end:
+            raise ToolError("The user is using the mouse or the keyboard.")
+        time.sleep(0.1)
+
+
+def _steps(a: StepsArgs) -> dict:
+    done: list[str] = []
+    out: dict[str, Any] = {"done": done}
+    for i, (args, act) in enumerate(a._parts):
+        try:
+            if i:
+                time.sleep(SETTLE_S)
+                _wait_for_hands(a)
+            if a._halted:
+                raise ToolError("The user stopped it.")
+            now = host.place()  # every step: without a ref the keys go to whatever is in front
+            if now is None or now != a._where or (getattr(args, "ref", None) and now != _place):
+                raise ToolError("Another window or a menu came up.")
+            _still_as_asked(args)
+            act(args)
+        except ToolError as exc:
+            if not done:
+                raise
+            out["stopped"] = f"{exc} The last {len(a.steps) - i} of {len(a.steps)} steps were not done."
+            break
+        finally:
+            acted()
+        done.append(_step_text(a.steps[i]))
+    if not a._halted:
+        time.sleep(SETTLE_S)
+        try:
+            out["window_now"] = _snapshot()
+        except ToolError as exc:
+            out["window_now"] = str(exc)
+    return out
+
+
+@tool("ui_steps",
+      "Do several things in the window in front, one after the other: click, type, press keys. Uses refs from the latest "
+      "ui_snapshot. The user is asked once for all of them, and the result shows the window as it is afterwards, with new "
+      "refs. Better than ui_click and ui_type whenever there is more than one step.",
+      StepsArgs, Tier.T2, taints=True, classify=_classify_steps, summary=_steps_summary)
+async def ui_steps(a: StepsArgs) -> dict:
+    global _running
+    _running = a
+    try:
+        return await _run(_steps, a)
+    except asyncio.CancelledError:
+        a._halted = True  # the thread goes on by itself
+        raise
+    finally:
+        _running = None
+
+
+# -- showing instead of doing -------------------------------------------------------------------------
+
+class Mark(Args):
+    ref: str = Field(..., pattern=r"^e\d{1,4}$", description="Control from the latest ui_snapshot")
+    note: str = Field("", max_length=90, description="A few words beside it, such as 'Click here'")
+
+
+class ShowArgs(Args):
+    marks: list[Mark] = Field(..., max_length=6, description="In the order the user needs them. An empty list takes the rings away")
+
+
+def _spots(a: ShowArgs) -> list[dict[str, Any]]:
+    if a.marks and _is_mine(_in_front()):
+        raise ToolError("Jarvis's own window is in front. Bring the other window forward first.")
+    spots = []
+    for mark in a.marks:
+        ctl = _resolve(mark.ref)
+        if host.IS_MAC:
+            x, y, w, h = ctl["x"] - ctl["w"] / 2, ctl["y"] - ctl["h"] / 2, ctl["w"], ctl["h"]
+        else:
+            box = ctl.BoundingRectangle
+            x, y, w, h = box.left, box.top, box.width(), box.height()
+        spots.append({"x": round(x), "y": round(y), "w": round(w), "h": round(h), "note": mark.note})
+    return spots
+
+
+@tool("screen_show",
+      "Show the user where something is: draws a glowing ring around controls on their screen, with a short note. For "
+      "“where do I click”, “show me how” and teaching. Call ui_snapshot first. It presses nothing.",
+      ShowArgs, Tier.T0, summary=lambda a: "Show where to click" if a.marks else "Take the rings away")
+async def screen_show(a: ShowArgs) -> dict:
+    from . import context
+
+    if not (host.IS_MAC or host.IS_WINDOWS):
+        raise host.unsupported("Drawing on the screen")
+    spots = await asyncio.get_running_loop().run_in_executor(_pool, _spots, a)
+    if not context._hub.show_marks(spots):  # type: ignore[attr-defined]
+        raise ToolError("The Jarvis app is not open, so nothing could be drawn.")
+    return {"shown": [_names.get(m.ref, m.ref) for m in a.marks]}
