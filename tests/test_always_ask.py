@@ -13,7 +13,7 @@ from jarvis import host, work
 from jarvis.errors import ToolError
 from jarvis.policy import Tier, decide
 from jarvis.skills import SkillRegistry
-from jarvis.tools import REGISTRY, computer, context
+from jarvis.tools import REGISTRY, computer, context, desktop
 
 
 def asks(tool: str, **args) -> bool:
@@ -41,6 +41,7 @@ def front(monkeypatch):
         monkeypatch.setattr(host.mac, "front_app", lambda: next(iter(shown["apps"][::-1]), None))
         monkeypatch.setattr(host.mac, "panel_apps", lambda: shown["panels"])
         monkeypatch.setattr(host.mac, "apps_at", lambda x, y: shown["point"])
+    monkeypatch.setattr(desktop, "_windows", list)  # a test never brings a real window forward
     monkeypatch.setattr(computer, "_snapshot_apps", {})
     monkeypatch.setattr(computer, "_refs", {"e1": {"x": 1, "y": 1, "name": "Run"}})
     monkeypatch.setattr(computer, "_names", {"e1": "Run"})
@@ -154,8 +155,6 @@ async def test_a_terminal_that_comes_to_the_front_gets_nothing(front, monkeypatc
 
 
 async def test_yes_in_jarvis_window_brings_the_other_window_back(front, monkeypatch):
-    from jarvis.tools import desktop
-
     typed = []
     monkeypatch.setattr(computer, "_type", lambda a: typed.append(a.text) or {})
     monkeypatch.setattr(desktop, "_windows", lambda: [{"id": 7, "title": "Terminal", "process": "Terminal"}])
