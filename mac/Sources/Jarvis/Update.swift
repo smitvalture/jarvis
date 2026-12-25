@@ -33,8 +33,10 @@ enum Update {
         var me: SecCode?, mine: SecStaticCode?, info: CFDictionary?, other: SecStaticCode?, rule: SecRequirement?
         guard SecCodeCopySelf([], &me) == errSecSuccess, let me, SecCodeCopyStaticCode(me, [], &mine) == errSecSuccess, let mine,
               SecCodeCopySigningInformation(mine, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
-              let info = info as? [String: Any], let team = info[kSecCodeInfoTeamIdentifier as String] as? String,
-              let name = info[kSecCodeInfoIdentifier as String] as? String else { return }
+              let info = info as? [String: Any], let name = info[kSecCodeInfoIdentifier as String] as? String else {
+            throw Setup.Problem("macOS could not read the signature of this Jarvis, so nothing was changed.")
+        }
+        guard let team = info[kSecCodeInfoTeamIdentifier as String] as? String else { return }
         let wanted = "identifier \"\(name)\" and anchor apple generic and certificate leaf[subject.OU] = \"\(team)\""
         let all = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSCheckNestedCode | kSecCSStrictValidate)
         guard SecRequirementCreateWithString(wanted as CFString, [], &rule) == errSecSuccess, let rule,
