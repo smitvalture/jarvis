@@ -32,19 +32,21 @@ class Screen:
         self.ct, self.w = ctypes, w
         # Our own handles: ctypes.windll is shared, and the types set here would break the calls pywebview makes.
         self.user, self.gdi = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32")
-        self.shell, self.kernel = ctypes.WinDLL("shell32"), ctypes.WinDLL("kernel32")
+        self.shell, self.kernel, self.dwm = ctypes.WinDLL("shell32"), ctypes.WinDLL("kernel32"), ctypes.WinDLL("dwmapi")
         self.before = 0  # the last window in front that was not ours
         self.user.GetForegroundWindow.restype = w.HWND
         self.user.GetWindowRect.argtypes = [w.HWND, ctypes.POINTER(w.RECT)]
         self.user.GetWindowThreadProcessId.argtypes = [w.HWND, ctypes.POINTER(w.DWORD)]
         self.user.SetWindowPos.argtypes = [w.HWND, w.HWND, *[ctypes.c_int] * 4, w.UINT]
         self.user.MonitorFromRect.argtypes, self.user.MonitorFromRect.restype = [ctypes.POINTER(w.RECT), w.DWORD], w.HANDLE
+        self.user.GetMonitorInfoW.argtypes = [w.HANDLE, ctypes.c_void_p]
         self.user.SetForegroundWindow.argtypes = self.user.IsWindowVisible.argtypes = [w.HWND]
         self.user.GetWindowLongW.argtypes = [w.HWND, ctypes.c_int]
         self.user.SetWindowLongW.argtypes = [w.HWND, ctypes.c_int, w.LONG]
         self.user.SetLayeredWindowAttributes.argtypes = [w.HWND, w.DWORD, w.BYTE, w.DWORD]
         self.gdi.CreateEllipticRgn.restype = w.HRGN
         self.user.SetWindowRgn.argtypes = [w.HWND, w.HRGN, w.BOOL]
+        self.dwm.DwmSetWindowAttribute.argtypes = [w.HWND, w.DWORD, ctypes.c_void_p, w.DWORD]
 
     def rect(self, hwnd: int) -> tuple[int, int, int, int]:
         r = self.w.RECT()
@@ -55,9 +57,14 @@ class Screen:
     def move(self, hwnd: int, x: int, y: int) -> None:
         self.user.SetWindowPos(hwnd, -1, x, y, 0, 0, 0x0001 | 0x0010)  # on top, same size, never activated
 
-    def on_a_monitor(self, x: int, y: int, size: int) -> bool:
+    def fit(self, x: int, y: int, size: int) -> tuple[int, int] | None:
+        """The nearest place where all of it can be seen, beside the taskbar. None: that monitor is gone."""
         middle = self.w.RECT(x + size // 2, y + size // 2, x + size // 2 + 1, y + size // 2 + 1)
-        return bool(self.user.MonitorFromRect(self.ct.byref(middle), 0))
+        info = (self.w.DWORD * 10)(40)  # MONITORINFO: its size, the monitor, the part without the taskbar, flags
+        if not self.user.GetMonitorInfoW(self.user.MonitorFromRect(self.ct.byref(middle), 0), info):
+            return None
+        left, top, right, bottom = (self.ct.c_long(n).value for n in info[5:9])
+        return max(left, min(x, right - size)), max(top, min(y, bottom - size))
 
     def corner(self, size: int) -> tuple[int, int]:
         r = self.w.RECT()
@@ -75,8 +82,12 @@ class Screen:
         # The tray menu has a window too, which nobody sees.
         return front != hwnd and pid.value == self.kernel.GetCurrentProcessId() and bool(self.user.IsWindowVisible(front))
 
-    def prepare(self, hwnd: int) -> None:
+    def prepare(self, hwnd: int, size: int) -> None:
         """Before it is shown for the first time: no taskbar button, no place in Alt+Tab, no focus when clicked, see-through."""
+        # pywebview takes the title bar off after setting the size, which leaves the window smaller and not square.
+        self.user.SetWindowPos(hwnd, None, 0, 0, size, size, 0x0002 | 0x0004 | 0x0010)
+        # It also asks for Windows 11's grey backdrop (Mica), which fills the corners outside the round shape.
+        self.dwm.DwmSetWindowAttribute(hwnd, 38, self.ct.byref(self.ct.c_int(1)), 4)
         style = self.user.GetWindowLongW(hwnd, -20)
         self.user.SetWindowLongW(hwnd, -20, self.ct.c_long((style | 0x80 | 0x80000 | 0x08000000) & ~0x40000).value)
         self.user.SetLayeredWindowAttributes(hwnd, 0, OPACITY, 2)
@@ -117,8 +128,7 @@ class FloatingGlobe:
         if want == self.visible:
             return
         if want:
-            if self.place is None or not self.screen.on_a_monitor(*self.place, size):
-                self.place = self.screen.corner(size)
+            self.place = (self.place and self.screen.fit(*self.place, size)) or self.screen.corner(size)
             self._last = self.place
             self.screen.move(self.hwnd, *self.place)
         else:
@@ -156,7 +166,8 @@ def attach(url: str, main: Any, wanted: Callable[[], bool], place: Any, moved: C
     def before_show() -> None:
         form = window.native
         globe.hwnd = form.Handle.ToInt32()
-        globe.screen.prepare(globe.hwnd)
+        globe.screen.prepare(globe.hwnd, int(SIZE * form._scale))
+        form.update_title_bar_theme = lambda: None  # brings the backdrop back when Windows changes between light and dark
         # Dragging: pywebview's own way of moving a window also makes it the active one.
         form.move = lambda x, y: globe.screen.move(globe.hwnd, int(x * form._scale), int(y * form._scale))
 

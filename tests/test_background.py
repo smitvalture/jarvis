@@ -97,11 +97,11 @@ def test_a_second_copy_summons_the_running_one(monkeypatch):
 class _Desktop:
     """Stands in for the Windows calls of floating.Screen."""
     def __init__(self):
-        self.at, self.front, self.monitors = (floating.PARKED, floating.PARKED), False, range(0, 1920)
+        self.at, self.front, self.monitors = (floating.PARKED, floating.PARKED), False, range(1920)
 
     def rect(self, hwnd): return (*self.at, self.at[0] + 180, self.at[1] + 180)
     def move(self, hwnd, x, y): self.at = (x, y)
-    def on_a_monitor(self, x, y, size): return x in self.monitors
+    def fit(self, x, y, size): return (x, min(y, 860)) if x in self.monitors else None
     def corner(self, size): return (1700, 800)
     def in_the_way(self, hwnd): return self.front
     def give_back_focus(self, hwnd): pass
@@ -128,3 +128,27 @@ def test_the_floating_globe_steps_aside_and_comes_back_where_it_was_left():
     desk.monitors, desk.front = range(1000, 1920), False  # that monitor was unplugged
     globe.step()
     assert desk.at == (1700, 800)
+    globe = floating.FloatingGlobe(desk, lambda: True, (1500, 950), saved.append, lambda: None)
+    globe.step()
+    assert desk.at == (1500, 860) and saved == [(300, 200)]  # saved when the globe was smaller: not over the taskbar
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="real windows")
+def test_the_floating_window_is_square_whole_and_without_a_grey_backdrop():
+    import ctypes
+
+    import win32con
+    import win32gui
+    hwnd = win32gui.CreateWindow("STATIC", "globe test", win32con.WS_POPUP, 0, 0, 254, 220, 0, 0, 0, None)
+    try:
+        screen, kind = floating.Screen(), ctypes.c_int(-1)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 38, ctypes.byref(ctypes.c_int(2)), 4)  # as pywebview leaves it
+        screen.prepare(hwnd, 276)
+        assert screen.rect(hwnd) == (0, 0, 276, 276)
+        if sys.getwindowsversion().build >= 22621:  # older ones have no such backdrop
+            assert ctypes.windll.dwmapi.DwmGetWindowAttribute(hwnd, 38, ctypes.byref(kind), 4) == 0 and kind.value == 1
+        right, bottom = win32gui.GetWindowRect(win32gui.GetDesktopWindow())[2:]
+        x, y = screen.fit(right - 150, bottom - 150, 276)
+        assert x <= right - 276 and y <= bottom - 276 and screen.fit(-20000, -20000, 276) is None
+    finally:
+        win32gui.DestroyWindow(hwnd)
