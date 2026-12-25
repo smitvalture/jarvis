@@ -72,7 +72,7 @@ _p(r"^(?:sleep|go\s+to\s+sleep|sleep\s+(?:the\s+)?(?:pc|computer))$", "power_act
    "Okay, off to sleep.")
 
 # Apps
-# Only a plain name. "open beedee in cursor" or "close the app that eats my memory" is for the model to understand,
+# Only a plain name. "open the shop in cursor" or "close the app that eats my memory" is for the model to understand,
 # and so is "start …": that can be a game, a script or a simulator.
 _NAME = (r"((?!(?:the|my|a|an|this|that|it|all|everything)\b)[\w.+-]+"
          r"(?:\s+(?!(?:in|on|and|then|for|with|to|at|from|project|repo|file|folder|page|site|website|app|please)\b)[\w.+-]+)?)[.!]?")

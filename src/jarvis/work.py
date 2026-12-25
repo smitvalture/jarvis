@@ -135,7 +135,7 @@ def _likeness(said: str, name: str) -> float:
     if a == b:
         return 1.0
     words = {_plain(w) for w in re.split(r"[^A-Za-z0-9]+|(?<=[a-z])(?=[A-Z])", said) if _plain(w)}
-    if words and all(w in b for w in words):  # "beedee admin" for beedee-admin-panel
+    if words and all(w in b for w in words):  # "shop admin" for shop-admin-panel
         return 0.8 + 0.15 * min(1.0, sum(map(len, words)) / len(b))
     return SequenceMatcher(None, a, b).ratio()
 
@@ -163,7 +163,7 @@ _LETTERS = {"a": "ay", "b": "bee", "c": "see", "d": "dee", "e": "ee", "g": "gee"
 
 
 def spelled(said: str) -> str:
-    """Whisper writes "BeeDee" as "BD": short names in capitals, letter by letter the way they sound."""
+    """Whisper writes "Ayvee" as "AV": short names in capitals, letter by letter the way they sound."""
     return re.sub(r"\b[A-Z]{2,4}\b", lambda m: "".join(_LETTERS.get(c.lower(), c.lower()) for c in m[0]), said)
 
 

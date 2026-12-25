@@ -57,7 +57,7 @@ def is_echo(text: str, spoken: str) -> bool:
 def put_right(text: str, projects: list[str] | None = None) -> str:
     for pattern, right in _FIXES:
         text = pattern.sub(right, text)
-    if projects:  # "BD" is how Whisper writes a project called BeeDee
+    if projects:  # "AV" is how Whisper writes a project called Ayvee
         plain = {re.sub(r"[^a-z0-9]", "", p.lower()): p for p in projects}
         text = re.sub(r"\b[A-Z]{2,4}\b", lambda m: plain.get(spelled(m[0]), m[0]), text)
     return text
