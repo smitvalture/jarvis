@@ -36,14 +36,25 @@ def windows() -> Path:
     return path
 
 
+OLDEST = "14.0"  # the first macOS the app runs on, as in mac/Package.swift
+
+
 def native() -> Path | None:
     """The SwiftUI app in mac/, built here. None without Apple's developer tools."""
     if subprocess.run(["/usr/bin/xcrun", "--find", "swift"], check=False, capture_output=True).returncode != 0:
         return None
-    build = ["/usr/bin/xcrun", "swift", "build", "-c", "release", "--package-path", str(ROOT / "mac"), "--product", "Jarvis"]
+    # macOS draws an app the way it looked when its SDK was new: Liquid Glass needs 26 or later. Left alone, `swift build` notes the
+    # oldest macOS the app runs on in place of the SDK, and every window gets the old look.
+    sdk = subprocess.run(["/usr/bin/xcrun", "--sdk", "macosx", "--show-sdk-version"], check=True, capture_output=True, text=True).stdout.strip()
+    note = [part for word in ("-platform_version", "macos", OLDEST, sdk) for part in ("-Xlinker", word)]
+    build = ["/usr/bin/xcrun", "swift", "build", "-c", "release", "--package-path", str(ROOT / "mac"), "--product", "Jarvis", *note]
     subprocess.run(build, check=True)
     folder = subprocess.run([*build, "--show-bin-path"], check=True, capture_output=True, text=True).stdout.strip()
-    return Path(folder) / "Jarvis"
+    program = Path(folder) / "Jarvis"
+    noted = subprocess.run(["/usr/bin/xcrun", "vtool", "-show-build", str(program)], check=True, capture_output=True, text=True).stdout.split()
+    if noted[noted.index("sdk") + 1] != sdk or noted[noted.index("minos") + 1] != OLDEST:
+        raise SystemExit(f"The app was not marked as built with the macOS {sdk} SDK for macOS {OLDEST} and later.")
+    return program
 
 
 def version() -> str:
@@ -106,7 +117,7 @@ def mac(folder: Path, carry: list[str] | None = None) -> Path:
         plistlib.dump({
             "CFBundleName": "Jarvis", "CFBundleDisplayName": "Jarvis", "CFBundleIdentifier": "local.jarvis.mac" if program else "local.jarvis.app",
             "CFBundleExecutable": "Jarvis", "CFBundleIconFile": "Jarvis", "CFBundlePackageType": "APPL",
-            "CFBundleShortVersionString": version(), "CFBundleVersion": version(), "LSMinimumSystemVersion": "14.0" if program else "13.0",
+            "CFBundleShortVersionString": version(), "CFBundleVersion": version(), "LSMinimumSystemVersion": OLDEST if program else "13.0",
             "NSHighResolutionCapable": True, **({} if carry else {"JarvisRoot": str(ROOT)}),
             "NSMicrophoneUsageDescription": "Jarvis listens for its name and for what you ask. The sound stays on this Mac.",
             "NSAppleEventsUsageDescription": "Jarvis opens, closes and controls apps for you.",
