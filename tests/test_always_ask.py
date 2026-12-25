@@ -50,3 +50,20 @@ def test_opening_what_starts_a_program_is_asked(tmp_path):
         (tmp_path / "Game.app").mkdir()
         (tmp_path / "Do.workflow/Contents").mkdir(parents=True)
         assert asks("files_open", path=str(tmp_path / "Game.app")) and asks("files_open", path=str(tmp_path / "Do.workflow"))
+
+
+def test_moving_into_a_project_is_asked(tmp_path, monkeypatch):
+    monkeypatch.setattr(work, "DEFAULT_ROOTS", (str(tmp_path / "code"), str(tmp_path / "later/repos")))
+    for folder in ("code/app", "elsewhere/site/src", "elsewhere/repo/.git", "plain"):
+        (tmp_path / folder).mkdir(parents=True)
+    (tmp_path / "elsewhere/site/package.json").write_text("{}")
+    source = tmp_path / "a.txt"
+    source.write_text("x")
+    for place in ("code", "code/app", "code/new.sh", "elsewhere/site/src", "elsewhere/repo", "plain/package.json",
+                  "plain/.git", "later", "later/repos"):
+        for as_copy in (True, False):
+            assert asks("files_move", source=str(source), destination=str(tmp_path / place), as_copy=as_copy), place
+    assert not asks("files_move", source=str(source), destination=str(tmp_path / "plain"))
+    assert not asks("files_move", source=str(source), destination=str(tmp_path / "plain/b.txt"))
+    monkeypatch.setattr(context, "settings", lambda: {"work": {"roots": [str(tmp_path / "plain")]}})
+    assert asks("files_move", source=str(source), destination=str(tmp_path / "plain/b.txt"))

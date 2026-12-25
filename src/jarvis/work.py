@@ -22,6 +22,7 @@ from typing import Any
 
 from . import host
 from .errors import ToolError
+from .policy import _same, canonical
 
 DEFAULT_ROOTS = ("~/Developer", "~/Projects", "~/projects", "~/code", "~/dev", "~/source/repos")
 _SKIP = {"node_modules", "ios", "android", "build", "dist", "pods", "vendor", "deriveddata", "venv", "coverage"}
@@ -72,6 +73,20 @@ def _manager(folder: Path, top: Path) -> str:
         if here == top or here.parent == here:
             return "npm"
         here = here.parent
+
+
+def project_folder(path: Path, roots: list[str] | None = None) -> Path | None:
+    """The folder that makes `path` part of a project, whether it exists yet or not: what lies there can be a script,
+    or something a script of the project runs. None when it is an ordinary place."""
+    if path.name.casefold() in ("package.json", ".git"):
+        return path.parent
+    tops = [canonical(r) for r in roots or DEFAULT_ROOTS]
+    if any(_same(path, p) for top in tops for p in (top, *top.parents)):
+        return path  # a new folder there is searched for projects from now on
+    for folder in path.parents:
+        if (folder / "package.json").exists() or (folder / ".git").exists() or any(_same(folder, top) for top in tops):
+            return folder
+    return None
 
 
 def find_projects(roots: list[str] | None = None) -> list[Project]:

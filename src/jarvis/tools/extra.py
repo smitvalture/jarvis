@@ -9,8 +9,9 @@ from pathlib import Path
 
 from pydantic import Field
 
-from .. import host
-from ..policy import Tier, canonical, is_own_path, is_sensitive_path, is_system_path
+from .. import host, work
+from ..policy import AlwaysAsk, Tier, canonical, is_own_path, is_sensitive_path, is_system_path
+from . import context
 from .registry import Args, ToolError, tool
 
 
@@ -64,7 +65,11 @@ def _classify_move(a: MoveArgs) -> tuple[Tier, str]:
     if target.exists():
         raise ToolError(f"{target} already exists. Choose another name or delete it first.")
     verb = "Copies" if a.as_copy else "Moves"
-    return Tier.T2, f"{verb} {src} to {target}."
+    reason = f"{verb} {src} to {target}."
+    project = work.project_folder(target, [str(r) for r in (context.settings().get("work") or {}).get("roots") or []])
+    if project:
+        return Tier.T2, AlwaysAsk(f"{reason} What lies in {project} can be run as part of a project.")
+    return Tier.T2, reason
 
 
 def _move(a: MoveArgs) -> dict:
