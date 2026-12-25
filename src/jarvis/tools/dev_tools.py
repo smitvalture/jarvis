@@ -8,7 +8,7 @@ from pathlib import Path
 from pydantic import Field
 
 from ..policy import Tier
-from .codereview_tools import _DIFF, _git
+from .codereview_tools import _DIFF, _STATUS, _git
 from .registry import Args, ToolError, tool
 
 
@@ -30,7 +30,7 @@ class GitStatusArgs(Args):
 @tool("git_status", "Show git status of a repository.",
       GitStatusArgs, Tier.T0, summary=lambda a: f"Git status: {a.path[:40]}")
 async def git_status(a: GitStatusArgs) -> dict:
-    return {"output": (await _git(["status", "--porcelain", "-b"], _validate_repo_path(a.path)))[:3000], "returncode": 0}
+    return {"output": (await _git([*_STATUS, "--porcelain", "-b"], _validate_repo_path(a.path)))[:3000], "returncode": 0}
 
 
 class GitLogArgs(Args):

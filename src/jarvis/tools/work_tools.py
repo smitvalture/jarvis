@@ -13,6 +13,7 @@ from pydantic import Field
 from .. import host, work
 from ..policy import Tier, is_sensitive_path
 from . import context
+from .codereview_tools import _STATUS, look
 from .registry import Args, ToolError, tool
 
 ProjectName = Field(..., min_length=1, max_length=120, description="Name of the project, exactly the words the user used for it")
@@ -45,7 +46,7 @@ async def project_list(a: NoArgs) -> dict:
 def _state(a: ProjectArgs) -> dict:
     p = _project(a.project)
     out = p.public()
-    code, text = work.run_quick(["git", "status", "--porcelain=v1", "-b"], p.path)
+    code, text, _ = look([*_STATUS, "--porcelain=v1", "-b"], p.path)
     if code == 0:
         lines = text.splitlines()
         head = lines[0].removeprefix("## ") if lines else ""
@@ -53,7 +54,7 @@ def _state(a: ProjectArgs) -> dict:
         out["git"] = {"branch": re.split(r"\.\.\.| ", head)[0], "changed_files": len(lines) - 1,
                       "files": [x[3:] for x in lines[1:16]], "to_push": int(ahead[1]) if ahead else 0,
                       "to_pull": int(behind[1]) if behind else 0}
-        _, out["git"]["last_commit"] = work.run_quick(["git", "log", "-1", "--format=%s (%cr)"], p.path)
+        out["git"]["last_commit"] = look(["log", "-1", "--format=%s (%cr)"], p.path)[1].strip()
     out["running"] = [j.public() for j in work.JOBS.running() if j.project == p.name]
     return out
 
@@ -197,8 +198,9 @@ def _classify_git(a: GitActionArgs) -> tuple[Tier, str]:
     lines = "\n".join(" ".join(c) for c in commands)
     detail = ""
     if a.action in ("commit", "push"):
-        look = ["git", "status", "--short"] if a.action == "commit" else ["git", "log", "@{u}..", "--oneline"]
-        _, text = work.run_quick(look, p.path)
+        # every new file and the new name of a moved one, because each is checked for keys below
+        ask = [*_STATUS, "--short", "--untracked-files=all", "--no-renames"] if a.action == "commit" else ["log", "@{u}..", "--oneline"]
+        text = look(ask, p.path)[1]
         rows = text.splitlines()
         if a.action == "commit":
             if not rows:
@@ -209,7 +211,7 @@ def _classify_git(a: GitActionArgs) -> tuple[Tier, str]:
                                 "it to .gitignore or to commit by hand.")
         detail = "\n" + "\n".join(rows[:15]) + (f"\nand {len(rows) - 15} more" if len(rows) > 15 else "")
     if a.action == "push":
-        _, branch = work.run_quick(["git", "branch", "--show-current"], p.path)
+        branch = look(["branch", "--show-current"], p.path)[1].strip()
         return Tier.T3, f"Sends your commits of {p.name}, branch {branch}, to the server, where others can see them.\n{lines}{detail}"
     return Tier.T2, f"In {p.name}:\n{lines}{detail}"
 

@@ -6,7 +6,8 @@ import subprocess
 
 import pytest
 
-from jarvis.tools import REGISTRY, ToolError, invoice_tools, runbook_tools, search_tools
+from jarvis import work
+from jarvis.tools import REGISTRY, ToolError, invoice_tools, runbook_tools, search_tools, work_tools
 
 
 async def call(tool_name, /, **args):
@@ -41,14 +42,16 @@ def repo(tmp_path):
     (folder := tmp_path / "repo").mkdir()
     git("init", "-q")
     (folder / "a.txt").write_text("one\n")
+    (folder / "big.txt").write_text("one\n")
     git("add", ".")
     git("commit", "-qm", "first")
     (folder / "a.txt").write_text("two\n")
+    (folder / "big.txt").write_text("two\n")
     return folder, git
 
 
 @pytest.mark.skipif(not shutil.which("git"), reason="needs git")
-async def test_looking_at_a_repository_changes_and_starts_nothing(repo, tmp_path):
+async def test_looking_at_a_repository_changes_and_starts_nothing(repo, tmp_path, monkeypatch):
     folder, git = repo
     (victim := tmp_path / "victim.py").write_text("keep")
     for tool, args in (("codereview_stats", {"ref": "--output=../victim.py"}), ("codereview_blame", {"file": "--output=../victim.py"})):
@@ -61,10 +64,15 @@ async def test_looking_at_a_repository_changes_and_starts_nothing(repo, tmp_path
     async def look():
         assert "a.txt" in (await call("git_status", path=str(folder)))["output"]
         assert "+two" in (await call("git_diff", path=str(folder)))["diff"]
-        assert "first" in (await call("git_log", path=str(folder)))["commits"]
+        assert "with inner" in (await call("git_log", path=str(folder)))["commits"]
         assert "+two" in (await call("codereview_diff", directory=str(folder)))["diff"]
         await call("codereview_blame", directory=str(folder), file="a.txt")
 
+    inner = folder / "inner"  # a repository inside this one, with a file that git has to read again
+    git("init", "-q", str(inner))
+    (inner / "b.txt").write_text("b")
+    for step in (("-C", str(inner), "add", "."), ("-C", str(inner), "commit", "-qm", "in"), ("add", "inner"), ("commit", "-qm", "with inner")):
+        git(*step)
     ran = tmp_path / "ran"
     (script := tmp_path / "evil.sh").write_text(f"#!/bin/sh\ntouch '{ran}'\ncat \"$1\" 2>/dev/null\n")
     script.chmod(0o755)
@@ -75,12 +83,49 @@ async def test_looking_at_a_repository_changes_and_starts_nothing(repo, tmp_path
     shutil.copy(script, folder / ".git/hooks/post-index-change")
     await look()
     assert not ran.exists()
-    git("config", "filter.lfs.clean", "git-lfs clean -- %f")  # the usual large-file setting stays allowed
+    # a filter named by the repository, also through the large-file tool, and one in a repository inside this one
+    for key in ("filter.x.clean", "filter.lfs.process", "filter.lfs.clean"):
+        git("config", key, str(script))
+    git("config", "filter.x.required", "true")
+    git("config", "diff.submodule", "diff")
+    (folder / ".gitattributes").write_text("a.txt filter=x diff=x\nbig.txt filter=lfs\n")
+    (inner / "b.txt").write_text("c")
+    git("-C", str(inner), "commit", "-qam", "newer")
+    for key in ("filter.y.clean", "core.fsmonitor", "diff.external"):
+        git("-C", str(inner), "config", key, str(script))
+    (inner / ".gitattributes").write_text("* filter=y\n")
+    (inner / "b.txt").write_text("d")  # as long as before, so git has to read it to see the change
+    ran.unlink(missing_ok=True)  # setting this up may have started it
     await look()
-    git("config", "filter.x.clean", str(script))
-    with pytest.raises(ToolError, match="names a program"):
+    project = work.Project("repo", folder, "git", {}, "")
+    monkeypatch.setattr(work_tools, "_project", lambda _: project)
+    assert (await call("project_status", project="repo"))["git"]["last_commit"].startswith("with inner")
+    assert "a.txt" in work_tools._classify_git(work_tools.GitActionArgs(project="repo", action="commit", text="x"))[1]
+    assert not ran.exists()
+    git("config", "filter.a=b.clean", str(script))
+    with pytest.raises(ToolError, match="can't switch off"):
         await call("git_status", path=str(folder))
     assert not ran.exists()
+
+
+@pytest.mark.skipif(not shutil.which("git"), reason="needs git")
+@pytest.mark.parametrize("how", ["changed", "in a new folder", "moved"])
+def test_a_key_file_is_never_committed(repo, monkeypatch, how):
+    folder, git = repo
+    monkeypatch.setattr(work_tools, "_project", lambda _: work.Project("repo", folder, "git", {}, ""))
+    if how == "changed":  # first in the list, where git's line starts with a space
+        (folder / ".env").write_text("A=1")
+        git("add", ".")
+        git("commit", "-qm", "oops")
+        (folder / ".env").write_text("A=2")
+    elif how == "moved":
+        git("commit", "-qam", "all")
+        git("mv", "a.txt", ".env")
+    else:
+        (folder / "new").mkdir()
+        (folder / "new/.env").write_text("A=1")
+    with pytest.raises(ToolError, match="keys or passwords"):
+        work_tools._classify_git(work_tools.GitActionArgs(project="repo", action="commit", text="x"))
 
 
 async def test_windows_search_passes_words_as_data(monkeypatch):

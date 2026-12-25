@@ -4,53 +4,55 @@ from __future__ import annotations
 
 import asyncio
 import os
-import re
+import subprocess
+from collections.abc import Sequence
+from pathlib import Path
 
 from pydantic import Field
 
-from .. import host
+from .. import host, work
 from ..policy import Tier
 from .registry import Args, ToolError, tool
 
-_NO_WINDOW = host.NO_WINDOW
-
-
-# Looking at a repository must not run what its own settings name: hooks, a file watcher, a signature or diff program.
+# Looking at a repository must not run what its own settings name: hooks, a file watcher, a signature or diff program,
+# a filter, something that fetches missing files, or anything set up in a repository inside it (a submodule).
 _LOOK = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "log.showSignature=false")
-_LOOK_ENV = {"GIT_OPTIONAL_LOCKS": "0", "GIT_NO_LAZY_FETCH": "1"}
-_DIFF = ("diff", "--no-ext-diff", "--no-textconv")
+_LOOK_ENV = {"GIT_OPTIONAL_LOCKS": "0", "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "none"}
+_STATUS = ("status", "--ignore-submodules=dirty")
+_DIFF = ("diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", "--submodule=short")
 
 
-async def _git(args: list[str], cwd: str) -> str:
-    settings = await _call(["config", "-z", "--show-scope", "--get-regexp", r"^filter\..*\.(clean|smudge|process)$"], cwd)
-    entries = settings[1].split("\0")
-    for scope, entry in zip(entries[::2], entries[1::2], strict=False):
-        if scope in ("local", "worktree") and not re.fullmatch(r"git-lfs [\w %-]+", entry.partition("\n")[2]):
-            raise ToolError("This repository names a program that git would run on its files, so Jarvis does not look into it.")
-    code, out, err = await _call(args, cwd)
+def look(args: Sequence[str], cwd: str | Path) -> tuple[int, str, str]:
+    """Read-only git: exit code, output, errors. Every filter is off, so a large file (LFS) that git has to read again
+    can be listed as changed although it isn't."""
+    git = work.program("git")
+    if git is None:
+        raise ToolError("Git is not installed.")
+
+    def run(*argv: str) -> tuple[int, str, str]:
+        done = subprocess.run([git, *_LOOK, *argv], cwd=cwd, env={**work.child_env(), **_LOOK_ENV}, timeout=30,
+                              stdin=subprocess.DEVNULL, capture_output=True, check=False, creationflags=host.NO_WINDOW)
+        return done.returncode, done.stdout.decode("utf-8", errors="replace"), done.stderr.decode("utf-8", errors="replace")
+
+    try:
+        keys = run("config", "-z", "--name-only", "--get-regexp", r"^filter\.")[1].split("\0")
+        off = []
+        for name in sorted({k.rpartition(".")[0] for k in keys if k}):
+            if "=" in name:  # -c would cut the name there and leave the filter on
+                raise ToolError("This repository has a filter with a name that Jarvis can't switch off, so it does not look into it.")
+            off += [x for end in ("clean=", "smudge=", "process=", "required=false") for x in ("-c", f"{name}.{end}")]
+        return run(*off, *args)
+    except subprocess.TimeoutExpired as exc:
+        raise ToolError(f"git {args[0]} took too long.") from exc
+    except OSError as exc:
+        raise ToolError(f"Git could not be started: {exc.strerror}.") from exc
+
+
+async def _git(args: Sequence[str], cwd: str) -> str:
+    code, out, err = await asyncio.to_thread(look, args, cwd)
     if code != 0:
         raise ToolError(f"git {args[0]} failed: {err[:400]}")
     return out
-
-
-async def _call(args: list[str], cwd: str) -> tuple[int, str, str]:
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            "git", *_LOOK, *args,
-            cwd=cwd,
-            env={**os.environ, **_LOOK_ENV},
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            creationflags=_NO_WINDOW,
-        )
-    except FileNotFoundError as exc:
-        raise ToolError("Git is not installed.") from exc
-    try:
-        out, err = await asyncio.wait_for(proc.communicate(), timeout=30)
-    except TimeoutError as exc:
-        proc.kill()
-        raise ToolError(f"git {args[0]} took too long.") from exc
-    return proc.returncode or 0, out.decode("utf-8", errors="replace"), err.decode("utf-8", errors="replace")
 
 
 def _resolve_cwd(directory: str) -> str:
