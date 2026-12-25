@@ -44,7 +44,7 @@ This session fixed the HUD display bug, built a Security monitoring view, transl
 
 ### Pending (for next session)
 
-1. **Wire Security view to real data** -- Currently uses mock data. Need to:
+1. **Security view** -- Removed on 2026-12-25 because its data was made up. If it comes back, with real data only. Need to:
    - Add a telemetry endpoint in gateway.py for real security events
    - Add security event protocol messages in protocol.ts/protocol.py
    - Pull real network connections, firewall status, and threat data
@@ -151,3 +151,28 @@ cd vendor/mirofish && npm run dev
 - **C: drive nearly full** -- keep caches/data/toolchains on E:; machine has 16 GB RAM, 4 GB VRAM
 - **Security view uses mock data** -- decision to ship with realistic mock data first, wire to real backend later
 - **Skills translator outputs dual format** -- both Claude Code and Jarvis native from same source
+
+## Open work (25 December 2026)
+
+Done: hearing (`ears.py`, voice detector in `wake.py`, echo and "stop" in `hearing.py`), the natural voice (`phonon.py`, spoken by
+the core, picked in Settings), the new look on both systems (Liquid Glass on the Mac, blue globe, gold accents, colour choice in
+Settings) and the logo (`assets/logo.svg`; `logo.png` and `logo.ico` are made from it).
+Also done: an answer is spoken sentence by sentence while the model still writes (`speech.Talk`). Everything said for one
+request belongs to one turn; `speech.stop()` ends the turn, and other lines wait for each other (`_queue_end`). On a Mac the
+sound is played inside the core (`NSSound`), because `afplay` leaves almost a second of silence between two sentences.
+The tone is set by "When you talk" in `LEAN_PROMPT` and the fixed lines in `fast_path.py`. In "lean" mode the list of tools
+only grows within a conversation: every change of it costs a wait of about 4 seconds (`relevance.select`).
+
+A conversation goes on without the name (`Hub.converse`, `WakeListener.listen(follow=True)`, setting `voice.converse`): the
+microphone opens again after every answer until "stop" (`Hub.rest`). While Jarvis works or talks only "stop" and the name count.
+The floating globe: `mac/Sources/Jarvis/FloatingGlobe.swift`, and on Windows `floating.py` with the page `/?float=1`. The Windows
+window is parked beside the screens instead of hidden, because showing it again would take the keyboard focus.
+
+Known limit: over loudspeakers no local model hears a "stop" spoken exactly while Jarvis's own voice sounds; it is caught in
+the pauses (`hearing.stops_over`). The way out would be to subtract the sound being played from the microphone (echo cancelling).
+Updating the Windows laptop: `install/Update Jarvis (Windows).bat` next to a `Jarvis-update.zip` made of the repo and `ui/dist`.
+
+Not tried: a real microphone conversation from start to end, and all of the speaking on a real Windows PC.
+Not tried at all: the floating globe on a real Windows PC (focus, taskbar, see-through, scaling, two monitors).
+Not tried by hand yet: a real microphone in a real room, the new Windows window on a real Windows PC.
+The pictures in `screenshots/` other than the console still show the look before this.

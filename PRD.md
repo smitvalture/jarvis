@@ -317,14 +317,10 @@ Original design language: a dark instrument room lit by one electric-azure light
 | Element | Motion | Real signal behind it |
 |---|---|---|
 | Core particle sphere (2,200 points) | Rotation speed, cloud radius and turbulence per agent state; shockwave per finished tool call | Agent state machine, tool events |
-| Core rings | Counter-rotating arcs and dotted ring; load arcs; four tagged markers | CPU, memory, GPU, network |
-| Backdrop | Receding floor grid, drifting dust, slow scanline | Ambient only (no data implied) |
+| Core rings | Counter-rotating arcs and dotted ring; load arcs; four tagged markers | CPU, memory, GPU, network; arcs and markers only while a request is about them |
+| Backdrop | Receding floor grid, drifting dust | Ambient only (no data implied) |
 | Process radar | Rotating sweep; blips flash as the sweep passes | Top applications: distance = memory, size = CPU |
 | Net link | Mirrored bar waveform | Download / upload over 60 s |
-| Load chart | Scrolling lines | CPU, memory, GPU over 60 s |
-| Event stream | Rows rise in, older rows fade | Core messages: state, routing, tools, approvals |
-| Model bench | Latency bars | Results of the live model tests (§12) |
-| Link card | Number tweens, light sweep | Active model, link latency, requests, actions, tokens |
 | Boot | Staggered blur-in, heading decode | First connection |
 
 The token table below lists v1 values; current values live in `ui/src/styles.css` `:root` (`--void #020611`, `--ion #38B6FF`, `--ion-bright #A8E2FF`, `--text-faint #7095BA`).

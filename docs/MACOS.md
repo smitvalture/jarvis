@@ -53,7 +53,7 @@ refuses commands that try to (`security find-generic-password`, `dump-keychain`)
 | Ctrl+Option+J | Summon JARVIS and focus the command bar |
 | Ctrl+Option+Delete | Kill switch: cancel every run, deny pending approvals |
 
-They are registered through Carbon and need no extra permission. They work while the HUD window is open.
+They are registered through Carbon and need no extra permission. They work while Jarvis runs.
 
 ## What works, and how we know
 
@@ -64,7 +64,8 @@ They are registered through Carbon and need no extra permission. They work while
 | Area | macOS implementation | Status |
 |---|---|---|
 | Core: providers, routing, policy, approvals, audit, memory, scheduler, research, agents | Same code as Windows | CI Mac |
-| HUD window | pywebview on WKWebView, frameless | CI Mac: the window opens. Look, drag, resize, buttons: **untried** |
+| Mac app | SwiftUI, in `mac/`; built by `install/make-start.py` (needs Xcode or its command line tools) | Used by hand on an M5 Pro with macOS 27 |
+| Web window | pywebview on WKWebView, frameless; what `uv run jarvis` opens and the fallback without Swift | CI Mac: the window opens. Look, drag, resize, buttons: **untried** |
 | Keys | macOS Keychain via `keyring` | CI Mac |
 | Shell | `zsh` instead of PowerShell, with its own destructive-command rules (rm, brew, defaults, launchctl, osascript, diskutil…) | CI Mac |
 | Files, documents, search | Same code; Spotlight (`mdfind`) for system-wide search; deletes go to the Trash | CI Mac |
@@ -80,8 +81,8 @@ They are registered through Carbon and need no extra permission. They work while
 | Screenshots, OCR, vision | `mss` / Pillow | CI Mac: capture. With Screen Recording permission on a real desktop: **untried** |
 | Media keys | Play/pause, next, previous through Quartz events (there is no separate stop key) | **Untried** |
 | Lock, sleep, restart, shut down, sign out | Lock is immediate; the others show the macOS confirmation dialog with its 60-second countdown | **Untried** |
-| Spoken replies, chime | `say` voices and `afplay`; cloud voices unchanged | Voices are listed on the CI Mac; nobody has listened: **untried** |
-| Wake word, speech-to-text, voice training | Same models (ONNX, faster-whisper) | **Untried** |
+| Spoken replies, chime | A natural voice on this computer (`phonon.py`), else the `say` voices; `afplay` | M5 Pro, macOS 27 |
+| Wake word, speech-to-text, voice training | Same models (ONNX, faster-whisper), plus a second listener (`ears.py`) | M5 Pro with recorded and spoken files; a live microphone: **untried** |
 | Wi-Fi on/off | `networksetup` | **Untried** |
 | Bluetooth on/off, brightness | Need the small Homebrew helpers `blueutil` / `brightness`; the tool says so when missing | **Untried** |
 | System Settings pages | `x-apple.systempreferences:` links | **Untried** |

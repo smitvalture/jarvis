@@ -278,18 +278,16 @@ Simple voice commands like "mute", "open Chrome", "weather", "timer for 5 minute
 
 ### Heads-Up Display
 
-The HUD is built with React 19, TypeScript, and Zustand, rendered in a pywebview/WebView2 frameless window.
+The HUD is built with React 19, TypeScript, and Zustand, rendered in a pywebview/WebView2 frameless window. On a Mac, `mac/` holds a native SwiftUI app with the same look.
 
-- **System Vitals**: real-time CPU, RAM, GPU, VRAM, disk, network, and battery with 60-sample history graphs
-- **Core Visual**: animated particle radar that reflects agent state (idle, listening, thinking, acting, awaiting approval, error)
-- **Process Radar**: live scanning of running processes
-- **Event Stream**: real-time feed of system events and tool actions
-- **Transcript**: full conversation with streaming output and model tags
-- **Activity Panel**: every tool call with tier badge, arguments, duration, and outcome
+- **Core Visual**: glowing particle globe that reflects agent state (idle, listening, thinking, acting, awaiting approval, error)
+- **Related cards**: load, processes, network, weather, to-dos, agenda, inbox or news, only when the request was about them
+- **Transcript**: the last request and its answer; the full conversation is behind the history button
+- **Steps**: what Jarvis is doing right now stands under the globe; every finished step is in Audit
 - **Approval Cards**: exact action details with Allow/Deny controls, keyboard operable
 - **3 Themes**: Ion (cyan), Holographic OS, Sovereign Executive
 - **Onboarding Wizard**: guided first-run setup for new installs
-- **Navigation**: Console, Desk, Weather, Runs, Audit, Repair, Security, and Settings views
+- **Navigation**: Console, Desk, Weather, Runs, Audit, Repair, and Settings views
 
 ### Android Companion App
 
@@ -495,7 +493,7 @@ against a real account.
 | Use | Options |
 |---|---|
 | Speech to text | faster-whisper (on this computer), NVIDIA Parakeet, VoiceStudio (local, 646 languages), Fish Audio, MiroFish, Wispr Flow dictation |
-| Text to speech | System voices, Edge TTS, VoiceStudio, Fish Audio, MiroFish |
+| Text to speech | A natural voice on this computer, system voices, Edge TTS, VoiceStudio, Fish Audio, MiroFish |
 
 ### Smart home, and everything else
 
