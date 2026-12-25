@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type {
   AvatarState, ClientMessage, Connections, DeskSnapshot, WeatherReport,
-  AgentState, ApprovalRequest, AuditItem, CalibrationItem, Fault, Integrations, Panel, ProviderStatus, Recovery, RunPage, ServerMessage, Settings, Telemetry, Tier, ToolStatus, UpdateState, VoiceTraining,
+  AgentState, ApprovalRequest, AuditItem, CalibrationItem, Fault, Integrations, LocalModels, Panel, ProviderStatus, Recovery, RunPage, ServerMessage, Settings, Telemetry, Tier, ToolStatus, UpdateState, VoiceTraining,
 } from './protocol';
 
 export type View = 'console' | 'desk' | 'weather' | 'audit' | 'repair' | 'settings' | 'runs';
@@ -55,6 +55,7 @@ export interface HudState {
   selfheal: { faults: Fault[]; repairs: Recovery[] };
   training: VoiceTraining | null;
   update: UpdateState | null;
+  models: LocalModels | null; // the ones on this computer
   speaking: number | null; // how loud Jarvis's own voice is right now; null = silent
   // A spoken request in progress: Jarvis heard its name and is listening until the user finishes.
   voice: { active: boolean; text: string; level: number; startedAt: number; windowS: number };
@@ -244,6 +245,10 @@ export function reduce(s: HudState, m: ServerMessage): Partial<HudState> {
       const { type: _type, ...update } = m;
       return { update };
     }
+    case 'models': { // the whole list, or only the progress of a download
+      const { type: _type, ...news } = m;
+      return news.models ? { models: news as LocalModels } : s.models ? { models: { ...s.models, ...news } } : {};
+    }
     case 'selfheal':
       return { selfheal: { faults: m.faults, repairs: m.repairs } };
     case 'wake.calibration':
@@ -294,6 +299,7 @@ export const initialState = {
   selfheal: { faults: [] as Fault[], repairs: [] as Recovery[] },
   training: null,
   update: null as UpdateState | null,
+  models: null as LocalModels | null,
   speaking: null as number | null,
   voice: { active: false, text: '', level: 0, startedAt: 0, windowS: 10 },
 };

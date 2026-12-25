@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react';
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, FlaskConical, KeyRound, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { AutonomySection, EmailSection, McpSection } from './Capabilities';
 import { KeysSection } from './Keys';
+import { LocalModels } from './LocalModels';
 import { TrainingSection } from './Training';
 import type { PrivacyMode, ProviderStatus, Settings as SettingsT, ThemeId, ToolInfo } from './protocol';
 import { send } from './socket';
@@ -596,6 +597,10 @@ export function SettingsView() {
           ))}
         </div>
         <ClaudeState />
+      </section>
+      <section className="card" aria-labelledby="s-local">
+        <h2 id="s-local">AI on this computer</h2>
+        <LocalModels />
       </section>
       <section className="card" aria-labelledby="s-route">
         <h2 id="s-route">Routing</h2>

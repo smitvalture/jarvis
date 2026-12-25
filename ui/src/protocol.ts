@@ -315,6 +315,7 @@ export type ServerMessage =
   | { type: 'ui.focus'; reason?: 'hotkey' | 'wake'; text?: string } // text: command spoken after the wake word
   | ({ type: 'integrations' } & Integrations)
   | { type: 'selfheal'; faults: Fault[]; repairs: Recovery[] }
+  | ({ type: 'models' } & Partial<LocalModels>) // only the progress while a model is downloaded
   | ({ type: 'update' } & UpdateState)
   | { type: 'wake.calibration'; state: 'listening' | 'done' | 'unavailable'; items: CalibrationItem[] }
   | ({ type: 'voice.training' } & VoiceTraining)
@@ -352,6 +353,7 @@ export type ClientMessage =
   | { type: 'connections.get' }
   | { type: 'phone.action'; action: 'enable' | 'disable' | 'pair' | 'cancel_pairing' | 'revoke' | 'revoke_all' | 'push_token'; id?: string }
   | { type: 'health.action'; action: 'sync' | 'import'; path?: string }
+  | { type: 'models.action'; action: 'list' | 'pull' | 'cancel' | 'delete' | 'reset'; name?: string }
   | { type: 'update.action'; action: 'check' | 'install' | 'page' }
   | { type: 'desk.action'; action: 'todo_done' | 'todo_add' | 'inbox_read' | 'inbox_archive' | 'inbox_sync'
       | 'feeds_refresh' | 'feeds_add_local' | 'memo_start' | 'memo_stop' | 'memo_delete'; id?: string; text?: string }
@@ -372,6 +374,13 @@ export type ClientMessage =
   | { type: 'selfheal.action'; action: 'list' | 'propose' | 'apply' | 'rollback' | 'dismiss'; fault_id?: string }
   | { type: 'client.error'; message: string; stack?: string };
 
+/** A model that runs on this computer. Sizes and memory in GB (10^9). */
+export interface LocalModel { name: string; title: string; maker: string; size: number; about: string; fit: 'good' | 'tight' | 'no'; best: boolean; installed: boolean }
+export interface ModelPull { name: string; title: string; percent: number; size: number }
+export interface LocalModels {
+  ollama: 'ok' | 'stopped' | 'missing'; computer: { memory: number; graphics: number | null; shared: boolean; free: number | null };
+  models: LocalModel[]; used: string | null; pull: ModelPull | null; error: string;
+}
 export interface SpeechEngine { id: string; label: string; note: string; model: string; voice: string; ready: boolean; selectable: boolean }
 export interface Fault {
   id: string; source: 'core' | 'display'; kind: string; message: string; traceback: string; file: string; line: number;

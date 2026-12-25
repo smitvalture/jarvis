@@ -104,6 +104,8 @@ import Observation
     var calibration = JSON.null
     var training = JSON.null
     var update = JSON.null
+    /// The models on this Mac: `models`, `computer`, the one in `used`, and `pull` while one is downloaded.
+    var models = JSON.null
 
     @ObservationIgnored var transport: (String) -> Void = { _ in }
     @ObservationIgnored var effect: (Effect) -> Void = { _ in }
@@ -243,6 +245,7 @@ import Observation
         case "connections": connections = m
         case "selfheal": selfheal = m
         case "avatar": avatar = m
+        case "models": models = .object(models.object.merging(m.object) { $1 })  // while downloading only the progress comes
         case "update":
             update = m
             if m.state.string == "ready", let path = m.path.string { effect(.install(path: path)) }

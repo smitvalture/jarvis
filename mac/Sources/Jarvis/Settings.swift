@@ -214,7 +214,7 @@ enum Ai: String {
 
     var help: String {
         switch self {
-        case .local: "Free and private: nothing you ask leaves this Mac. Uses about 4 GB of memory while it works."
+        case .local: "Free and private: nothing you ask leaves this Mac. It uses memory while it works, how much depends on the model."
         case .claude: "Smarter, and lighter for this Mac. Needs Claude Code, signed in with your own plan. Requests go to Anthropic and count towards your limits. If Claude can't answer, the AI on this Mac does."
         case .other: "Set up in detail below and under Privacy."
         }
@@ -247,6 +247,7 @@ private struct ModelSettings: View {
 
     var body: some View {
         AiChoice()
+        LocalModelSection()
         let routing = store.settings.routing
         let testing = store.providers.contains { $0.state.string == "testing" }
         Section {

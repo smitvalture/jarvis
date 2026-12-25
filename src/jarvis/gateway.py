@@ -25,7 +25,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
 from . import (
-    __version__, ack, ears, game_rest, hearing, host, kokoro, mcp_oauth, phonon, playing, protocol, secrets, selfheal, speech, telemetry, tray,
+    __version__, ack, ears, game_rest, hearing, host, kokoro, local_models, mcp_oauth, phonon, playing, protocol, secrets, selfheal, speech, telemetry, tray,
     updates, voice_training, work, workflows,
 )
 from . import wake as wake_mod
@@ -438,6 +438,8 @@ class Hub:
         self._release: dict[str, Any] | None = None  # the newer version that was found
         self._updating = False
         self._update_told: dict[str, Any] | None = None  # for a window that connects later
+        self._pull: asyncio.Task[None] | None = None  # one model at a time
+        self._pulling: dict[str, Any] | None = None  # {"name", "title", "percent", "size"} while it is downloaded
         self.floats: Callable[[], bool] = bool  # set by the entry point: the floating globe shows what goes on
         self.window_control = window_control
         self.can_background = False  # set by the entry point once the notification-area icon is up
@@ -1438,6 +1440,84 @@ class Hub:
         finally:
             self._updating = False
 
+    async def _models(self, error: str = "") -> None:
+        """What the model list in Settings and in the setup shows."""
+        have = await local_models.installed()
+        pc = await asyncio.to_thread(local_models.computer)
+        settings = await asyncio.to_thread(self.store.get_settings)
+        used = settings["models"].get("ollama") or next(
+            (s.model for s in self.router.statuses() if s.id == "ollama" and s.model), None)
+        await self.broadcast(msg(
+            "models", ollama="ok" if have is not None else "stopped" if local_models.has_ollama() else "missing",
+            computer=pc, models=local_models.listing(have or {}, pc, used), used=used if used in (have or {}) else None,
+            pull=self._pulling, error=error))
+
+    async def _models_action(self, m: protocol.ModelsAction) -> None:
+        try:
+            if m.action == "cancel":
+                if self._pull:
+                    self._pull.cancel()  # Ollama stops when nobody listens any more
+                self._pulling = None
+            if m.action in ("pull", "reset"):
+                name = local_models.clean(m.name) if m.action == "pull" else local_models.recommended(
+                    await asyncio.to_thread(local_models.computer))
+                if not name:
+                    raise local_models.ModelError("This computer has too little memory for a model of its own. "
+                                                  "Claude or another AI in the cloud suits it better.")
+                have = await local_models.installed()
+                if have is None:
+                    raise local_models.ModelError("Ollama is not running. It is the free program that runs the models.")
+                if name in have:
+                    await self._use_model(name)
+                elif self._pull and not self._pull.done():
+                    raise local_models.ModelError("One model is being downloaded already.")
+                else:
+                    self._pulling = {"name": name, "title": local_models.title(name), "percent": 0, "size": 0}
+                    self._pull = asyncio.create_task(self._pull_model(name))
+                    self._tasks.append(self._pull)  # it ends with Jarvis
+            elif m.action == "delete":
+                name = local_models.clean(m.name)
+                await local_models.delete(name)
+                if (await asyncio.to_thread(self.store.get_settings))["models"].get("ollama") == name:
+                    await self._use_model(None)
+                else:
+                    await self.refresh_providers()
+        except local_models.ModelError as exc:
+            await self._models(str(exc))
+        except Exception:
+            log.exception("%s for a model failed", m.action)
+            await self._models("That didn't work. The log says more.")
+        else:
+            await self._models()
+
+    async def _use_model(self, name: str | None) -> None:
+        settings = await asyncio.to_thread(self.store.update_settings, {"models": {"ollama": name}})
+        await self.broadcast(msg("settings", settings=settings))
+        await self.refresh_providers()
+
+    async def _pull_model(self, name: str) -> None:
+        error, told = "", 0.0
+        try:
+            async for percent, size in local_models.pull(name):
+                self._pulling = {"name": name, "title": local_models.title(name), "percent": percent, "size": size}
+                if time.monotonic() - told > 0.5:
+                    told = time.monotonic()
+                    await self.broadcast(msg("models", pull=self._pulling))
+            if await local_models.uses_tools(name):
+                await self._use_model(name)
+                await self.broadcast(msg("notice", level="info", message=f"{local_models.title(name)} is ready and answers from now on."))
+            else:
+                error = f"{name} is here, but it cannot use tools, so Jarvis could only chat with it. Choose another one."
+        except local_models.ModelError as exc:
+            error = str(exc)
+        except Exception:  # whatever Ollama answers, the window must not stay at "downloading"
+            log.exception("downloading a model failed")
+            error = f"{name} could not be downloaded."
+        self._pulling = None
+        await self._models(error)
+        if error:
+            await self.broadcast(msg("notice", level="warn", message=error))
+
     async def _updates_wanted(self) -> bool:
         return bool((await asyncio.to_thread(self.store.get_settings))["background"].get("auto_update", True))
 
@@ -1666,6 +1746,8 @@ class Hub:
                 elif m.action == "dismiss":
                     self.healer.dismiss(m.fault_id)
                 await ws.send_text(json.dumps(msg("selfheal", **self.faults.snapshot())))
+            case protocol.ModelsAction():
+                self._tasks.append(asyncio.create_task(self._models_action(m)))  # starting Ollama takes a while
             case protocol.UpdateAction():
                 if m.action == "page":
                     await asyncio.to_thread(webbrowser.open, updates.PAGE)

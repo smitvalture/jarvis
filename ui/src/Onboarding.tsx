@@ -4,6 +4,7 @@ import type { ThemeId } from './protocol';
 import { send } from './socket';
 import { useHud } from './store';
 import { Scramble } from './Hud';
+import { LocalModels } from './LocalModels';
 import { ClaudeState } from './Settings';
 import { AIS, aiOf, aiPatch } from './text';
 
@@ -100,6 +101,19 @@ function AiStep({ onNext }: { onNext: () => void }) {
   );
 }
 
+function ModelStep({ onNext }: { onNext: () => void }) {
+  const ready = useHud((s) => !!(s.models?.used || s.models?.pull));
+  return (
+    <div className="ob-step ob-step--slide">
+      <h2 className="ob-step-title">Choose a model</h2>
+      <p className="ob-step-desc">This is the AI that answers you, on this computer. You can change or delete it later in Settings, under Models.</p>
+      <LocalModels setup />
+      <button className="ob-cta" onClick={onNext} disabled={!ready}>Continue <ChevronRight size={18} /></button>
+      {!ready && <button className="ob-skip" onClick={onNext}>Skip for now</button>}
+    </div>
+  );
+}
+
 function ProviderStep({ onNext }: { onNext: () => void }) {
   const providers = useHud((s) => s.providers);
   const anyReady = providers.some((p) => p.state === 'ok');
@@ -116,13 +130,12 @@ function ProviderStep({ onNext }: { onNext: () => void }) {
   };
 
   const cloudProviders = providers.filter((p) => !p.local && p.needs_key);
-  const localProviders = providers.filter((p) => p.local);
 
   return (
     <div className="ob-step ob-step--slide">
       <h2 className="ob-step-title">Connect a provider</h2>
       <p className="ob-step-desc">
-        At least one language model is needed. Paste a cloud API key below, or start a local server like LM Studio.
+        Claude needs nothing more than its own sign-in. Other AI services need a key, which you can paste here.
       </p>
 
       <ClaudeState />
@@ -156,24 +169,6 @@ function ProviderStep({ onNext }: { onNext: () => void }) {
           ))}
         </div>
       </div>
-
-      {localProviders.length > 0 && (
-        <div className="ob-provider-section">
-          <h3 className="ob-section-label">Local (on this computer)</h3>
-          <div className="ob-provider-list">
-            {localProviders.map((p) => (
-              <div key={p.id} className={`ob-provider${p.state === 'ok' ? ' is-ready' : ''}`}>
-                <span className="ob-provider__name">{p.label}</span>
-                {p.state === 'ok' ? (
-                  <span className="ob-provider__status ob-provider__status--ok"><Check size={14} /> Connected</span>
-                ) : (
-                  <span className="ob-provider__status">Not running</span>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
 
       <button className="ob-cta" onClick={onNext} disabled={!anyReady}>
         {anyReady ? <>Continue <ChevronRight size={18} /></> : 'Waiting for a provider...'}
@@ -246,6 +241,7 @@ function ReadyStep({ onFinish }: { onFinish: () => void }) {
 
 export function Onboarding() {
   const [step, setStep] = useState<Step>('welcome');
+  const local = useHud((s) => s.settings?.privacy_mode === 'local');
   const idx = STEPS.indexOf(step);
 
   const next = () => {
@@ -267,7 +263,7 @@ export function Onboarding() {
         {step === 'welcome' && <WelcomeStep onNext={next} />}
         {step === 'name' && <NameStep onNext={next} />}
         {step === 'ai' && <AiStep onNext={next} />}
-        {step === 'provider' && <ProviderStep onNext={next} />}
+        {step === 'provider' && (local ? <ModelStep onNext={next} /> : <ProviderStep onNext={next} />)}
         {step === 'theme' && <ThemeStep onNext={next} />}
         {step === 'ready' && <ReadyStep onFinish={finish} />}
       </div>

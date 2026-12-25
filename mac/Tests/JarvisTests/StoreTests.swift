@@ -280,3 +280,14 @@ private func online(_ extra: [String: JSON] = [:]) -> (Store, () -> [JSON], () -
     #expect(off.privacy_mode == "local" && off.routing.order.strings == ["ollama", "openai"] && Ai(off) == .local)
     #expect(Ai(["privacy_mode": "hybrid", "routing": off.routing]) == .other)
 }
+
+@Test func theModelListStaysWhileOnlyProgressArrives() {
+    let (s, sent, _) = online()
+    s.apply(["type": "models", "ollama": "ok", "models": [["name": "a:1"]], "used": "a:1", "pull": nil, "error": ""])
+    s.apply(["type": "models", "pull": ["name": "b:2", "percent": 12, "size": 3.4]])
+    #expect(s.models.models.array.count == 1 && s.models.used == "a:1" && s.models.pull.percent.int == 12)
+    s.apply(["type": "models", "ollama": "ok", "models": [], "used": nil, "pull": nil, "error": ""])
+    #expect(s.models.pull.isNull && s.models.used.isNull)
+    s.model("delete", "a:1")
+    #expect(sent().last == ["type": "models.action", "action": "delete", "name": "a:1"])
+}

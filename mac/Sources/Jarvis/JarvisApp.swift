@@ -264,7 +264,7 @@ struct LinkBanner: View {
     @Environment(\.core) private var core
     var body: some View {
         switch store.link {
-        case .online: EmptyView()
+        case .online: PullBanner()
         case .settingUp(let step): banner { ProgressView().controlSize(.small); Text(step).lineLimit(1) }
         case .starting: banner { ProgressView().controlSize(.small); Text("Starting Jarvis…") }
         case .reconnecting: banner { ProgressView().controlSize(.small); Text("Lost the connection to the core. Reconnecting…") }
@@ -296,10 +296,11 @@ struct WelcomeSheet: View {
     @Environment(Store.self) private var store
     @State private var name = ""
     @State private var ai = Ai.local
+    @State private var model = ""
 
     var body: some View {
         VStack(spacing: 18) {
-            Globe().frame(width: 200, height: 200)
+            Globe().frame(width: 150, height: 150)
             Text("Welcome to Jarvis").font(.display(26))
             Text("Ask for something in your own words. Jarvis asks you before it does anything you could regret.")
                 .multilineTextAlignment(.center).foregroundStyle(.secondary)
@@ -307,16 +308,18 @@ struct WelcomeSheet: View {
                 TextField("Name", text: $name, prompt: Text("Jarvis"))
                 Picker("Answers come from", selection: $ai) { Text("AI on this Mac").tag(Ai.local); Text("My Claude subscription").tag(Ai.claude) }
                 Text(ai.help).font(.callout).foregroundStyle(.secondary)
+                if ai == .local { LocalModelPicker(choice: $model) }
             }
             .formStyle(.grouped).scrollDisabled(true).scrollContentBackground(.hidden)
             Button("Get Started") {
                 let clean = String(name.trimmingCharacters(in: .whitespaces).prefix(40))
                 store.patch(ai.patch(order: store.settings.routing.order.strings))
+                if ai == .local, !model.isEmpty { store.model("pull", model) }  // one that is here already is only chosen
                 store.patch(["assistant_name": .string(clean.isEmpty ? "Jarvis" : clean), "onboarding_complete": true])
             }
             .buttonStyle(.ion(.primary)).keyboardShortcut(.defaultAction)
         }
-        .padding(28).frame(width: 460).background { Backdrop() }.foregroundStyle(Ion.text)
+        .padding(28).frame(width: 480).background { Backdrop() }.foregroundStyle(Ion.text)
         .onAppear { name = store.name; ai = Ai(store.settings) == .claude ? .claude : .local }
         .interactiveDismissDisabled()
     }

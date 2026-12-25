@@ -57,6 +57,16 @@ describe('key handling helpers', () => {
   });
 });
 
+describe('models on this computer', () => {
+  it('keeps the list while only the progress of a download arrives', () => {
+    const list = { type: 'models', ollama: 'ok', computer: { memory: 16, graphics: 6, shared: false, free: 100 }, models: [], used: null, pull: null, error: '' } as ServerMessage;
+    const pull = { name: 'qwen3.5:4b', title: 'Qwen 3.5 4B', percent: 12, size: 3.4 };
+    expect(run([{ type: 'models', pull }]).models).toBeNull();
+    expect(run([list, { type: 'models', pull }]).models).toMatchObject({ ollama: 'ok', used: null, pull });
+    expect(run([list, { type: 'models', pull }, list]).models?.pull).toBeNull();
+  });
+});
+
 describe('store reducer', () => {
   it('streams an assistant turn', () => {
     const s = run([

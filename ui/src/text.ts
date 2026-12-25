@@ -39,7 +39,7 @@ export function parsePairs(text: string): Record<string, string> | null {
 /** Who answers: the model on this computer, the owner's own Claude plan, or something they set up in detail ('other'). */
 export type Ai = 'local' | 'claude' | 'other';
 export const AIS: { id: 'local' | 'claude'; name: string; help: string }[] = [
-  { id: 'local', name: 'AI on this computer', help: 'Free and private: nothing you ask leaves this computer. Uses about 4 GB of memory while it works.' },
+  { id: 'local', name: 'AI on this computer', help: 'Free and private: nothing you ask leaves this computer. It uses memory while it works, how much depends on the model.' },
   { id: 'claude', name: 'My Claude subscription', help: 'Smarter, and lighter for this computer. Needs Claude Code, signed in with your own plan. Requests go to Anthropic and count towards your limits. If Claude can\'t answer, the AI on this computer does.' },
 ];
 export const aiOf = (s: { privacy_mode: string; routing: { mode: string; order: string[] } }): Ai =>
