@@ -20,6 +20,7 @@ from pydantic import Field
 
 from ..policy import Tier
 from .registry import Args, ToolError, tool
+from .skill_tools import replaces_skill
 
 log = logging.getLogger(__name__)
 
@@ -355,8 +356,13 @@ class CommunityInstallArgs(Args):
     skill_id: str = Field(..., min_length=1, max_length=60, description="Skill ID from community_skills results")
 
 
+def _classify_install(a: CommunityInstallArgs) -> tuple[Tier, str]:
+    entry = next((s for s in COMMUNITY if s["id"] == a.skill_id and s["kind"] != "mcp"), None)
+    return Tier.T2, (replaces_skill(entry["name"]) if entry else None) or ""
+
+
 @tool("community_install", "Install a community skill (MCP server or agent skill) from the catalogue.",
-      CommunityInstallArgs, Tier.T2, sensitive=True,
+      CommunityInstallArgs, Tier.T2, sensitive=True, classify=_classify_install,
       summary=lambda a: f"Install community: {a.skill_id}")
 async def community_install(a: CommunityInstallArgs) -> dict:
     entry = next((s for s in COMMUNITY if s["id"] == a.skill_id), None)
@@ -403,8 +409,17 @@ class SkillFromGitHubArgs(Args):
     name: str = Field("", max_length=50, description="Override skill name (defaults to repo name)")
 
 
+_GITHUB = re.compile(r"https?://github\.com/([^/]+/[^/]+?)(?:\.git)?(?:/tree/[^/]+(?:/(.+))?)?$")
+
+
+def _classify_github(a: SkillFromGitHubArgs) -> tuple[Tier, str]:
+    repo = _GITHUB.match(a.url.strip().rstrip("/"))
+    name = a.name or (repo.group(1).split("/")[-1] if repo else "")
+    return Tier.T2, (replaces_skill(name) if name else None) or ""
+
+
 @tool("skill_install_github", "Install an agent skill from a GitHub repository URL.",
-      SkillFromGitHubArgs, Tier.T2, sensitive=True,
+      SkillFromGitHubArgs, Tier.T2, sensitive=True, classify=_classify_github,
       summary=lambda a: f"Install skill from GitHub: {a.url[:60]}")
 async def skill_install_github(a: SkillFromGitHubArgs) -> dict:
     """Clone a GitHub repo and look for SKILL.md to install as a local Jarvis skill."""
@@ -412,7 +427,7 @@ async def skill_install_github(a: SkillFromGitHubArgs) -> dict:
 
     url = a.url.strip().rstrip("/")
     # Normalise: if it's a tree URL (github.com/user/repo/tree/main/path), extract the repo
-    repo_match = re.match(r"https?://github\.com/([^/]+/[^/]+?)(?:\.git)?(?:/tree/[^/]+(?:/(.+))?)?$", url)
+    repo_match = _GITHUB.match(url)
     if not repo_match:
         raise ToolError("URL must be a GitHub repository (https://github.com/owner/repo).")
 
@@ -454,9 +469,9 @@ async def skill_install_github(a: SkillFromGitHubArgs) -> dict:
             raise ToolError(f"No SKILL.md found in {url}. The repo may not be a compatible agent skill.")
 
         # Install into data/skills/
-        safe_name = re.sub(r"[^a-z0-9_-]", "_", skill_name.lower())[:32]
-        dest = hub.skills.dir / safe_name
+        dest = hub.skills.folder(skill_name)
         if dest.exists():
+            hub.skills.keep_copy(skill_name)
             shutil.rmtree(dest)
 
         dest.mkdir(parents=True, exist_ok=True)

@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import logging
 import re
+import shutil
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -92,10 +94,19 @@ class SkillRegistry:
             parts.append(skill.get("instructions", ""))
         return "\n".join(parts)
 
+    def folder(self, name: str) -> Path:
+        return self.dir / re.sub(r"[^a-z0-9_-]", "_", name.lower())[:32]
+
+    def keep_copy(self, name: str) -> None:
+        """Before a skill is replaced: what is there now goes to data/skills-old/, with the date in its name."""
+        old = self.folder(name)
+        if old.exists():
+            shutil.copytree(old, self.dir.parent / "skills-old" / f"{old.name}-{datetime.now():%Y%m%d-%H%M%S-%f}")
+
     def create(self, name: str, description: str, triggers: list[str], instructions: str) -> Path:
         """Create a new skill from a macro or user request."""
-        safe = re.sub(r"[^a-z0-9_-]", "_", name.lower())[:32]
-        skill_dir = self.dir / safe
+        self.keep_copy(name)
+        skill_dir = self.folder(name)
         skill_dir.mkdir(parents=True, exist_ok=True)
         md = skill_dir / "SKILL.md"
         content = f"# {name}\nDescription: {description}\nTrigger: {', '.join(triggers)}\nAuto: false\n\n{instructions}"

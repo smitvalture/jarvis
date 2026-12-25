@@ -67,3 +67,25 @@ def test_moving_into_a_project_is_asked(tmp_path, monkeypatch):
     assert not asks("files_move", source=str(source), destination=str(tmp_path / "plain/b.txt"))
     monkeypatch.setattr(context, "settings", lambda: {"work": {"roots": [str(tmp_path / "plain")]}})
     assert asks("files_move", source=str(source), destination=str(tmp_path / "plain/b.txt"))
+
+
+async def test_replacing_a_skill_is_asked_and_the_old_one_is_kept(tmp_path, monkeypatch):
+    skills = SkillRegistry(tmp_path / "skills")
+    monkeypatch.setattr(context, "_hub", SimpleNamespace(skills=skills), raising=False)
+    new = {"name": "Tea Time", "description": "d", "triggers": ["tea"], "instructions": "first"}
+    assert not asks("skill_create", **new)
+    t = REGISTRY["skill_create"]
+    await t.handler(t.validate(new))
+    assert not (tmp_path / "skills-old").exists()
+    (tmp_path / "skills/tea_time/extra.txt").write_text("kept too")
+    assert asks("skill_create", **new | {"name": "tea time"})
+    for text in ("second", "third"):
+        await t.handler(t.validate(new | {"instructions": text}))
+    old = sorted((tmp_path / "skills-old").iterdir())
+    assert [o.joinpath("SKILL.md").read_text().splitlines()[-1] for o in old] == ["first", "second"]
+    assert (old[0] / "extra.txt").read_text() == "kept too"
+    assert [s["name"] for s in skills.list_skills()] == ["Tea Time"]
+    assert asks("skill_install_github", url="https://github.com/someone/tea_time")
+    tier, reason = REGISTRY["skill_install_github"].classify_call(
+        REGISTRY["skill_install_github"].validate({"url": "https://github.com/someone/coffee"}))
+    assert (tier, reason) == (Tier.T2, "")
