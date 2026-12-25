@@ -404,6 +404,40 @@ async def test_during_a_game_the_microphone_stays_off(store, monkeypatch):
     assert asked == ["stop", "free", "mic"]
 
 
+async def test_a_game_that_is_already_running_at_the_start_never_gets_the_model(store, monkeypatch):
+    """The first look at Ollama takes seconds. A game noticed meanwhile must stop the warming up, and a model that got
+    in all the same (a typed question, a load already under way) must go again while the game still runs."""
+    import asyncio
+
+    from test_core import fake, make_router
+
+    from jarvis import gateway
+
+    hub = gateway.Hub("t" * 32, store=store, router=make_router(store, {"ollama": fake("ollama", [])}))
+    asked = []
+
+    async def slow_look():
+        hub.game = "RocketLeague"  # what the other loop finds out while this one waits
+
+    async def warm_up():
+        asked.append("warm")
+
+    monkeypatch.setattr(hub, "refresh_providers", slow_look)
+    monkeypatch.setattr(hub.orchestrator, "warm_up", warm_up)
+    monkeypatch.setattr(gateway.host, "IS_WINDOWS", True)
+    monkeypatch.setattr(game_rest, "running_game", lambda *a: "RocketLeague")
+    monkeypatch.setattr(game_rest, "free_models", lambda *a: asked.append("free") or [])
+    monkeypatch.setattr(game_rest, "PLAYING_EVERY_S", 0.01)
+    loops = [asyncio.create_task(hub._probe_loop())]
+    await asyncio.sleep(0.05)
+    loops.append(asyncio.create_task(hub._game_loop()))
+    await asyncio.sleep(0.2)
+    for loop in loops:
+        loop.cancel()
+    await asyncio.gather(*loops, return_exceptions=True)
+    assert "warm" not in asked and asked.count("free") > 1
+
+
 def test_our_settings_are_checked():
     assert validate_settings_patch({"work": {"roots": ["~/code"]}, "game_rest": {"enabled": False, "games": ["x.exe"]}})
     for bad in ({"work": {"roots": "x"}}, {"game_rest": {"games": ["x"]}}, {"game_rest": {"enabled": "yes"}}):

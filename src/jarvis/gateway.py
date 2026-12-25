@@ -740,6 +740,8 @@ class Hub:
             game = await asyncio.to_thread(game_rest.running_game, rest.get("games")) if rest.get("enabled", True) else None
             if game != self.game:
                 await self.set_game(game, settings)
+            elif game and not self.orchestrator.busy:  # a typed question, or a load that was under way, brought it back
+                await asyncio.to_thread(game_rest.free_models)
             await asyncio.sleep(game_rest.PLAYING_EVERY_S if self.game else game_rest.IDLE_EVERY_S)
 
     async def set_game(self, game: str | None, settings: dict[str, Any]) -> None:
@@ -778,7 +780,7 @@ class Hub:
         while True:
             if not self.game:
                 await self.refresh_providers()
-                if not warm:
+                if not warm and not self.game:  # looked at again: a game may have been noticed during that wait
                     warm = True
                     asyncio.ensure_future(self.orchestrator.warm_up())  # noqa: RUF006 - it reports for itself
             await asyncio.sleep(30.0)
