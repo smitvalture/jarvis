@@ -295,6 +295,9 @@ class Router:
                 order.sort(key=lambda pid: (-(self._status[pid].pick_scores.get(use_case, -1e9)
                                               if pid in self._status else -1e9), position[pid]))
         by_id = {s.id: s for s in all_specs(settings)}
+        if routing["mode"] == "auto" and routing["order"][:1] == ["claude"]:
+            # "My Claude subscription" in Settings: only a model on this computer may stand in, no other cloud service
+            order = [p for p in order if p == "claude" or by_id[p].local]
         routes: list[Route] = []
         pins = routing.get("pins") or {}
         pin = pins.get(use_case) or pins.get("*")
