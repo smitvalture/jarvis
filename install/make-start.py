@@ -10,6 +10,7 @@ import plistlib
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,8 +40,15 @@ def native() -> Path | None:
     return Path(folder) / "Jarvis"
 
 
-def mac(folder: Path) -> Path:
+def version() -> str:
+    return tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]["version"]
+
+
+def mac(folder: Path, carry: list[str] | None = None) -> Path:
     """Jarvis.app: the SwiftUI app, or without Apple's developer tools a small launcher for the web window.
+
+    It uses this project folder. With `carry`, a list of files of the project, it takes those along and needs nothing else:
+    that is the app to download (see make-release.py and mac/Sources/Jarvis/Setup.swift).
 
     macOS asks for the microphone and the rest in the name of Jarvis.
     """
@@ -54,6 +62,15 @@ def mac(folder: Path) -> Path:
     if program:
         shutil.copy2(program, start)
         shutil.copytree(ROOT / "mac/Fonts", contents / "Resources/Fonts")
+        for name in carry or []:
+            (target := contents / "Resources/core" / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / name, target)
+        if carry:  # uv installs Python and the packages on the first start
+            (contents / "Helpers").mkdir()
+            shutil.copy2(ROOT / ".tools/uv", contents / "Helpers/uv")
+            subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", str(contents / "Helpers/uv")], check=True)
+    elif carry:
+        raise SystemExit("The app to download can only be built with Apple's developer tools.")
     else:
         print("Swift was not found (xcode-select --install brings it), so this app opens the web window.")
         start.write_text(f'#!/bin/zsh\ncd "{ROOT}" || exit 1\nexec "{ROOT}/.venv/bin/python" -m jarvis\n', "utf-8")
@@ -75,8 +92,8 @@ def mac(folder: Path) -> Path:
         plistlib.dump({
             "CFBundleName": "Jarvis", "CFBundleDisplayName": "Jarvis", "CFBundleIdentifier": "local.jarvis.mac" if program else "local.jarvis.app",
             "CFBundleExecutable": "Jarvis", "CFBundleIconFile": "Jarvis", "CFBundlePackageType": "APPL",
-            "CFBundleShortVersionString": "1.0", "CFBundleVersion": "1", "LSMinimumSystemVersion": "14.0" if program else "13.0",
-            "NSHighResolutionCapable": True, "JarvisRoot": str(ROOT),
+            "CFBundleShortVersionString": version(), "CFBundleVersion": version(), "LSMinimumSystemVersion": "14.0" if program else "13.0",
+            "NSHighResolutionCapable": True, **({} if carry else {"JarvisRoot": str(ROOT)}),
             "NSMicrophoneUsageDescription": "Jarvis listens for its name and for what you ask. The sound stays on this Mac.",
             "NSAppleEventsUsageDescription": "Jarvis opens, closes and controls apps for you.",
             "NSDesktopFolderUsageDescription": "Jarvis finds and sorts files when you ask for it.",
@@ -87,4 +104,5 @@ def mac(folder: Path) -> Path:
     return app
 
 
-print("made", windows() if sys.platform == "win32" else mac(Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT.parent))
+if __name__ == "__main__":
+    print("made", windows() if sys.platform == "win32" else mac(Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT.parent))
