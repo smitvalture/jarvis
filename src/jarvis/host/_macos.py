@@ -231,14 +231,16 @@ def power(action: str) -> dict[str, Any]:
 
 # -- windows ----------------------------------------------------------------------------------------
 
-def visible_windows() -> list[dict[str, Any]]:
-    """On-screen application windows, front to back. Needs no permission; titles need Screen Recording."""
+def visible_windows(*, panels: bool = False) -> list[dict[str, Any]]:
+    """On-screen application windows, front to back, or the panels that float above them. Needs no permission;
+    titles need Screen Recording."""
     import Quartz
 
     options = Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements
     rows: list[dict[str, Any]] = []
     for info in Quartz.CGWindowListCopyWindowInfo(options, Quartz.kCGNullWindowID) or []:
-        if int(info.get("kCGWindowLayer", 1)) != 0:
+        layer = int(info.get("kCGWindowLayer", 1))
+        if layer <= 0 if panels else layer != 0:
             continue
         bounds = info.get("kCGWindowBounds") or {}
         width, height = int(bounds.get("Width", 0)), int(bounds.get("Height", 0))
@@ -251,6 +253,29 @@ def visible_windows() -> list[dict[str, Any]]:
             "rect": (int(bounds.get("X", 0)), int(bounds.get("Y", 0)), width, height),
         })
     return rows
+
+
+def front_app() -> dict[str, Any] | None:
+    """The app macOS sends keys to. Not always the one with the top window: after a click on the desktop it is Finder."""
+    import ctypes
+
+    import psutil
+
+    carbon = ctypes.CDLL("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
+    serial, pid = (ctypes.c_uint32 * 2)(), ctypes.c_int()
+    if carbon.GetFrontProcess(serial) or carbon.GetProcessPID(serial, ctypes.byref(pid)):
+        return None
+    try:
+        name = psutil.Process(pid.value).name()
+    except psutil.Error:
+        return None
+    return {"title": name, "process": name, "pid": pid.value}
+
+
+def panel_apps() -> list[dict[str, Any]]:
+    """Apps with a panel above all windows. It can take the keys (Spotlight, a drop-down terminal) without its app
+    being in front."""
+    return visible_windows(panels=True)
 
 
 def foreground_app() -> dict[str, Any] | None:

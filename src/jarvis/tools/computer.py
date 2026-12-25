@@ -13,15 +13,17 @@ from __future__ import annotations
 import asyncio
 import ctypes
 import os
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from ctypes import wintypes
 from typing import Any
 
-from pydantic import Field
+import psutil
+from pydantic import Field, PrivateAttr
 
 from .. import host
-from ..policy import Tier
+from ..policy import AlwaysAsk, Tier
 from .registry import Args, ToolError, tool
 from .system import NoArgs
 
@@ -43,17 +45,119 @@ def _init_thread() -> None:
 _pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="jarvis-uia", initializer=_init_thread)
 
 
-def _not_my_own_window() -> None:
+class InputArgs(Args):
+    """A click or key press. The same object goes to the classifier, which asks, and to the handler, which acts, so it
+    carries what the user was asked about."""
+
+    _front: dict[str, Any] | None = PrivateAttr(None)  # the window that was in front when Jarvis decided
+    _asked: dict[int, str] = PrivateAttr(default_factory=dict)  # what runs commands there: pid -> name
+
+
+# Programs in which a key press or a click starts commands, scripts or other programs.
+# ponytail: a list of names; a terminal that is not on it is still found by the shell that runs in it (_runs_commands).
+_COMMAND_APPS = frozenset({
+    "terminal", "iterm", "iterm2", "warp", "stable", "ghostty", "kitty", "alacritty", "wezterm", "wezterm-gui", "hyper",
+    "tabby", "termius", "rio", "wave", "windowsterminal", "cmd", "powershell", "pwsh", "powershell_ise", "conhost",
+    "openconsole", "mintty", "wsl", "wslhost", "bash", "putty", "mobaxterm",
+    "finder", "explorer", "searchhost", "searchapp", "searchui", "startmenuexperiencehost", "shellexperiencehost",
+    "taskmgr", "powertoys.powerlauncher", "spotlight", "raycast", "alfred", "script editor", "automator", "shortcuts",
+})
+_SHELLS = frozenset({
+    "sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "csh", "nu", "cmd", "powershell", "pwsh", "wsl", "login",
+    "openconsole", "conhost",
+})
+
+
+def _plain(process: str) -> str:
+    return re.sub(r"\.(exe|app)$", "", process.strip().casefold())
+
+
+def _runs_commands(app: dict[str, Any]) -> bool:
+    """A terminal, a file manager, a search box that starts programs, or anything with a shell running in it, such as a
+    code editor whose terminal is open."""
+    if _plain(app["process"]) in _COMMAND_APPS:
+        return True
+    try:
+        return any(_plain(child.name()) in _SHELLS for child in psutil.Process(app["pid"]).children(recursive=True))
+    except psutil.Error:
+        return False
+
+
+def _in_front() -> list[dict[str, Any]]:
+    """The apps that can get the next key press: the one with the top window and, on a Mac, the one macOS sends keys to."""
+    apps = [host.foreground_app()]
+    if host.IS_MAC:
+        try:
+            apps.append(host.mac.front_app())
+        except Exception:  # noqa: BLE001 - an old system call; the top window is still known
+            pass
+    return list({app["pid"]: app for app in reversed(apps) if app}.values())[::-1]
+
+
+def _is_mine(apps: list[dict[str, Any]]) -> bool:
+    return any(app["pid"] in (os.getpid(), os.getppid()) for app in apps)  # the parent is the Mac app
+
+
+def _command_apps(apps: list[dict[str, Any]], ref: str | None = None) -> dict[int, str]:
+    """pid -> name of what would run the next key press or click as a command. Empty: nothing would."""
+    if _is_mine(apps):
+        return {}  # nothing is pressed there at all, see _ready
+    found = {app["pid"]: app["process"] for app in apps if _runs_commands(app)}
+    if host.IS_MAC:
+        found |= {p["pid"]: p["process"] for p in host.mac.panel_apps() if _plain(p["process"]) in _COMMAND_APPS}
+    if not apps:
+        found[0] = "A window Jarvis cannot identify"
+    return found | (_snapshot_apps if ref else {})
+
+
+def _ask_before(a: InputArgs, what: str, ref: str | None = None) -> tuple[Tier, str]:
+    apps = _in_front()
+    a._front = apps[0] if apps and not _is_mine(apps) else None
+    a._asked = _command_apps(apps, ref)
+    if not a._asked:
+        return Tier.T2, what
+    return Tier.T2, AlwaysAsk(f"{what} {' and '.join(dict.fromkeys(a._asked.values()))} can start commands or programs from that.")
+
+
+def _bring_back(front: dict[str, Any]) -> None:
+    """A click on Allow puts Jarvis's window in front. The user allowed something in the window before it."""
+    from . import desktop
+
+    try:
+        rows = [w for w in desktop._windows() if w["process"] == front["process"] or w.get("pid") == front["pid"]]
+        rows.sort(key=lambda w: w["title"] != front["title"])
+        if rows:
+            desktop._focus(desktop.WindowArgs(id=rows[0]["id"]))
+            time.sleep(0.4)
+    except ToolError:
+        pass  # _ready says what to do
+
+
+def _ready(a: InputArgs | None) -> None:
     """Jarvis must never answer its own questions: what waits for a click in its window waits for the user."""
-    front = host.foreground_app()
-    if front and front["pid"] in (os.getpid(), os.getppid()):  # the parent is the Mac app
+    if a is not None and a._front and _is_mine(_in_front()):
+        _bring_back(a._front)
+    if _is_mine(_in_front()):
         raise ToolError("Jarvis's own window is in front, and Jarvis does not click or type there. "
                         "Bring the other window forward first.")
+    if a is not None:
+        _still_as_asked(a)
 
 
-async def _run(fn: Any, *args: Any) -> Any:
-    await asyncio.to_thread(_not_my_own_window)
-    return await asyncio.get_running_loop().run_in_executor(_pool, fn, *args)
+def _still_as_asked(a: InputArgs) -> None:
+    new = {pid: name for pid, name in _command_apps(_in_front(), getattr(a, "ref", None)).items() if pid not in a._asked}
+    if new:
+        raise ToolError(f"{' and '.join(new.values())} came to the front, where this could start commands or programs. "
+                        "Nothing was pressed. Look at the window again and repeat the step, so that the user is asked.")
+
+
+def _checked(fn: Any, a: InputArgs | None) -> Any:
+    _ready(a)
+    return fn() if a is None else fn(a)
+
+
+async def _run(fn: Any, a: InputArgs | None = None) -> Any:
+    return await asyncio.get_running_loop().run_in_executor(_pool, _checked, fn, a)
 
 
 # Controls worth showing to the model, with the short type name used in the snapshot.
@@ -65,6 +169,8 @@ _INTERACTIVE = {
 }
 _MAX_ELEMENTS = 140
 _refs: dict[str, Any] = {}
+_names: dict[str, str] = {}  # ref -> what the control is called, for the question
+_snapshot_apps: dict[int, str] = {}  # what runs commands in the window the refs belong to
 
 
 def _is_password(ctl: Any) -> bool:
@@ -81,6 +187,7 @@ def _snapshot_macos() -> dict[str, Any]:
     for n, item in enumerate(data.get("elements") or [], start=1):
         ref = f"e{n}"
         _refs[ref] = {"x": item.pop("x"), "y": item.pop("y"), "name": item.get("name") or item.get("type", "")}
+        _names[ref] = str(_refs[ref]["name"])
         elements.append({"ref": ref, **item})
     return {"window": str(data.get("window") or "")[:160], "class": str(data.get("app") or ""),
             "elements": elements, "visible_text": data.get("texts") or [],
@@ -88,6 +195,9 @@ def _snapshot_macos() -> dict[str, Any]:
 
 
 def _snapshot() -> dict[str, Any]:
+    global _snapshot_apps
+    _snapshot_apps = _command_apps(_in_front())
+    _names.clear()
     if host.IS_MAC:
         return _snapshot_macos()
     if not host.IS_WINDOWS:
@@ -134,6 +244,7 @@ def _snapshot() -> dict[str, Any]:
             if not name and "value" not in item and short not in ("edit", "document", "combo"):
                 continue  # unnamed, valueless controls are noise
             _refs[item["ref"]] = ctl
+            _names[item["ref"]] = name or short
             elements.append(item)
         except Exception:  # noqa: BLE001 - controls disappear mid-walk; skip them
             continue
@@ -167,10 +278,14 @@ def _resolve(ref: str) -> Any:
     return ctl
 
 
-class ClickArgs(Args):
+class ClickArgs(InputArgs):
     ref: str = Field(..., pattern=r"^e\d{1,4}$", description="Ref from the latest ui_snapshot")
     double: bool = False
     right: bool = False
+
+
+def _classify_click(a: ClickArgs) -> tuple[Tier, str]:
+    return _ask_before(a, f"Clicks “{_names.get(a.ref, a.ref)[:80]}”.", a.ref)
 
 
 def _click(a: ClickArgs) -> dict:
@@ -197,7 +312,7 @@ def _click(a: ClickArgs) -> dict:
     return {"clicked": name, "method": "mouse"}
 
 
-@tool("ui_click", "Click a control from the latest ui_snapshot.", ClickArgs, Tier.T2,
+@tool("ui_click", "Click a control from the latest ui_snapshot.", ClickArgs, Tier.T2, classify=_classify_click,
       summary=lambda a: f"{'Right-click' if a.right else 'Double-click' if a.double else 'Click'} control {a.ref}")
 async def ui_click(a: ClickArgs) -> dict:
     return await _run(_click, a)
@@ -245,7 +360,7 @@ def _type_unicode(text: str) -> None:
         time.sleep(0.004)
 
 
-class TypeArgs(Args):
+class TypeArgs(InputArgs):
     text: str = Field(..., min_length=1, max_length=5000)
     ref: str | None = Field(None, pattern=r"^e\d{1,4}$", description="Field to type into; omit to type at the cursor")
     clear: bool = Field(False, description="Replace the field's current contents")
@@ -258,6 +373,7 @@ def _type_macos(a: TypeArgs) -> dict:
         ctl = _resolve(a.ref)
         host.mac.click_at(ctl["x"], ctl["y"])  # focus the field; the password check runs on what got focus
         time.sleep(0.2)
+        _still_as_asked(a)
         into = str(ctl["name"])[:80]
     app = host.mac.type_text(a.text, clear=a.clear, enter=a.enter)
     return {"typed_chars": len(a.text), "into": into or app or "focus"}
@@ -278,6 +394,7 @@ def _type(a: TypeArgs) -> dict:
         except Exception:  # noqa: BLE001 - some controls only take focus through a click
             target.Click(simulateMove=False)
         time.sleep(0.1)
+        _still_as_asked(a)
     if a.clear:
         for vk in (0x11, 0x41):  # Ctrl+A
             _send(vk=vk)
@@ -293,12 +410,17 @@ def _type(a: TypeArgs) -> dict:
 
 
 def _type_summary(a: TypeArgs) -> str:
-    preview = " ".join(a.text.split())
-    return f"Type “{preview[:60]}{'…' if len(preview) > 60 else ''}”" + (f" into {a.ref}" if a.ref else "")
+    text = " ⏎ ".join(a.text.splitlines())
+    more = f"… and {len(text) - 300} more characters" if len(text) > 300 else ""  # nothing is hidden without saying so
+    return f"Type “{text[:300]}”{more}{' and press Enter' if a.enter else ''}" + (f" into {a.ref}" if a.ref else "")
+
+
+def _classify_type(a: TypeArgs) -> tuple[Tier, str]:
+    return _ask_before(a, "Types text into the active window.", a.ref)
 
 
 @tool("ui_type", "Type text into a control from ui_snapshot, or at the current cursor. Never use for passwords.",
-      TypeArgs, Tier.T2, summary=_type_summary)
+      TypeArgs, Tier.T2, summary=_type_summary, classify=_classify_type)
 async def ui_type(a: TypeArgs) -> dict:
     return await _run(_type, a)
 
@@ -312,7 +434,7 @@ _KEYS = {
 }
 
 
-class HotkeyArgs(Args):
+class HotkeyArgs(InputArgs):
     keys: str = Field(..., min_length=1, max_length=40, description=(
         "Combination such as 'cmd+s', 'cmd+shift+4', 'ctrl+option+j', 'enter'" if host.IS_MAC
         else "Combination such as 'ctrl+s', 'alt+f4', 'win+d', 'enter'"))
@@ -335,13 +457,13 @@ def _classify_hotkey(a: HotkeyArgs) -> tuple[Tier, str]:
         mods, _, value = host.mac.parse_hotkey(a.keys)
         if set(mods) == {"control", "command"} and value == "q":
             return Tier.T1, ""  # lock: harmless
-        return Tier.T2, "Sends a keyboard shortcut to the active window."
+        return _ask_before(a, "Sends a keyboard shortcut to the active window.")
     codes = _parse_keys(a.keys)
     if 0x5B in codes and ord("L") in codes:
         return Tier.T1, ""  # lock: harmless
     if set(codes) >= {0x11, 0x12, 0x2E}:
         raise ToolError("Ctrl+Alt+Delete cannot be sent by software.")
-    return Tier.T2, "Sends a keyboard shortcut to the active window."
+    return _ask_before(a, "Sends a keyboard shortcut to the active window.")
 
 
 def _hotkey(a: HotkeyArgs) -> dict:

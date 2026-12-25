@@ -29,9 +29,119 @@ def asks(tool: str, **args) -> bool:
     return False
 
 
+@pytest.fixture
+def front(monkeypatch):
+    """Says which program is in front, without looking at the real screen."""
+    shown = {"apps": [], "panels": []}
+    monkeypatch.setattr(host, "foreground_app", lambda: next(iter(shown["apps"]), None))
+    if host.IS_MAC:
+        monkeypatch.setattr(host.mac, "front_app", lambda: next(iter(shown["apps"][::-1]), None))
+        monkeypatch.setattr(host.mac, "panel_apps", lambda: shown["panels"])
+    monkeypatch.setattr(computer, "_snapshot_apps", {})
+    monkeypatch.setattr(computer, "_refs", {"e1": {"x": 1, "y": 1, "name": "Run"}})
+    monkeypatch.setattr(computer, "_names", {"e1": "Run"})
+
+    def put(*names: str, panels: tuple[str, ...] = ()) -> None:
+        shown["apps"] = [{"title": n, "process": n, "pid": 900_000_000 + n.__hash__() % 10_000} for n in names]
+        shown["panels"] = [{"title": "", "process": n, "pid": 910_000_000} for n in panels]
+    return put
+
+
 KEYS = "cmd+v" if host.IS_MAC else "ctrl+v"
 ACTIONS = [("ui_type", {"text": "ls", "enter": True}), ("ui_type", {"text": "ls", "ref": "e1"}),
            ("ui_hotkey", {"keys": "enter"}), ("ui_hotkey", {"keys": KEYS}), ("ui_click", {"ref": "e1"})]
+
+
+@pytest.mark.parametrize("app", ["Terminal", "iTerm2", "Ghostty", "WindowsTerminal.exe", "powershell.exe", "cmd.exe",
+                                 "Finder", "explorer.exe", "SearchHost.exe"])
+@pytest.mark.parametrize("tool, args", ACTIONS)
+def test_nothing_is_pressed_unasked_where_commands_run(front, app, tool, args):
+    front(app)
+    assert asks(tool, **args)
+
+
+@pytest.mark.parametrize("tool, args", ACTIONS)
+def test_other_windows_stay_free_in_trusted_mode(front, tool, args):
+    front("TextEdit")
+    assert not asks(tool, **args)
+
+
+def test_an_unknown_window_counts_as_one_that_runs_commands(front):
+    front()
+    assert asks("ui_type", text="ls")
+
+
+def test_a_program_with_a_shell_in_it_is_a_terminal_whatever_its_name(front, monkeypatch):
+    front("Some Editor")
+    child = SimpleNamespace(name=lambda: "zsh")
+    monkeypatch.setattr(computer.psutil, "Process", lambda pid: SimpleNamespace(children=lambda recursive: [child]))
+    assert asks("ui_type", text="ls")
+
+
+@pytest.mark.skipif(not host.IS_MAC, reason="panels and a front app without a window are a matter of macOS")
+def test_a_drop_down_terminal_and_the_desktop_are_noticed(front):
+    front("TextEdit", panels=("Ghostty",))
+    assert asks("ui_type", text="ls")
+    front("Safari", "Finder")  # the desktop was clicked: Safari's window is on top, the keys go to Finder
+    assert asks("ui_hotkey", keys="cmd+o")
+
+
+def test_a_control_seen_in_a_terminal_is_asked_about_from_anywhere(front, monkeypatch):
+    front("Notepad.exe")
+    monkeypatch.setattr(computer, "_snapshot_apps", {5: "Terminal"})
+    assert asks("ui_click", ref="e1") and not asks("ui_type", text="hello")
+
+
+@pytest.mark.parametrize("tool, args", ACTIONS)
+async def test_a_terminal_that_comes_to_the_front_gets_nothing(front, monkeypatch, tool, args):
+    pressed = []
+    for name in ("_type", "_click", "_hotkey"):
+        monkeypatch.setattr(computer, name, lambda a: pressed.append(a) or {})
+    t = REGISTRY[tool]
+    front("TextEdit")
+    checked = t.validate(args)
+    t.classify_call(checked)
+    await t.handler(checked)
+    assert len(pressed) == 1
+    front("Terminal")
+    with pytest.raises(ToolError, match="Nothing was pressed"):
+        await t.handler(checked)
+    assert len(pressed) == 1
+    t.classify_call(checked)  # now the question was about Terminal
+    await t.handler(checked)
+    assert len(pressed) == 2
+
+
+async def test_yes_in_jarvis_window_brings_the_other_window_back(front, monkeypatch):
+    from jarvis.tools import desktop
+
+    typed = []
+    monkeypatch.setattr(computer, "_type", lambda a: typed.append(a.text) or {})
+    monkeypatch.setattr(desktop, "_windows", lambda: [{"id": 7, "title": "Terminal", "process": "Terminal"}])
+    monkeypatch.setattr(desktop, "_focus", lambda a: front("Terminal") if a.id == 7 else None)
+    t = REGISTRY["ui_type"]
+    front("Terminal")
+    checked = t.validate({"text": "ls"})
+    t.classify_call(checked)
+    monkeypatch.setattr(host, "foreground_app", _then(host.foreground_app, {"title": "", "process": "Jarvis", "pid": os.getpid()}))
+    await t.handler(checked)
+    assert typed == ["ls"]
+
+
+def _then(real, first, times=1):
+    left = [times]
+
+    def look():
+        left[0] -= 1
+        return first if left[0] >= 0 else real()
+    return look
+
+
+def test_the_question_shows_the_whole_command():
+    summary = REGISTRY["ui_type"].summary
+    long = "echo " + "x" * 80 + "; echo end"
+    assert "echo end" in summary(computer.TypeArgs(text=long)) and "Enter" in summary(computer.TypeArgs(text="ls", enter=True))
+    assert "more characters" in summary(computer.TypeArgs(text="x" * 400))
 
 
 def test_opening_what_starts_a_program_is_asked(tmp_path):
@@ -89,3 +199,8 @@ async def test_replacing_a_skill_is_asked_and_the_old_one_is_kept(tmp_path, monk
     tier, reason = REGISTRY["skill_install_github"].classify_call(
         REGISTRY["skill_install_github"].validate({"url": "https://github.com/someone/coffee"}))
     assert (tier, reason) == (Tier.T2, "")
+
+
+def test_background_runs_and_plain_paths_are_unchanged():
+    assert decide("ui_type", Tier.T2, "x", tainted=False, session_grants=set(), autonomy="trusted").action == "allow"
+    assert work.project_folder(Path("/nowhere/at/all.txt"), ["/somewhere"]) is None
