@@ -1402,8 +1402,8 @@ class Hub:
                 await asyncio.to_thread(updates.start_setup, taken)
                 if self.quit_for_update:
                     await asyncio.to_thread(self.quit_for_update)
-        except (updates.UpdateError, OSError) as exc:
-            if isinstance(exc, OSError):
+        except Exception as exc:  # whatever GitHub answers, the window must not stay at "checking"
+            if not isinstance(exc, updates.UpdateError):
                 log.warning("the update failed", exc_info=True)
             if isinstance(exc, updates.SignInNeeded):
                 await tell("signin", error=str(exc))
