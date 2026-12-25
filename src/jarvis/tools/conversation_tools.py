@@ -17,7 +17,8 @@ class SearchConversationsArgs(Args):
 
 
 @tool("conversation_search", "Search past conversations for a topic, decision, or phrase.",
-      SearchConversationsArgs, Tier.T0, summary=lambda a: f"Search conversations: {a.query[:60]}")
+      SearchConversationsArgs, Tier.T0, taints=True,  # pages and mails that were read then come back with it
+      summary=lambda a: f"Search conversations: {a.query[:60]}")
 async def conversation_search(a: SearchConversationsArgs) -> dict:
     from . import context
     hub = context._hub  # type: ignore[attr-defined]

@@ -385,16 +385,18 @@ class Orchestrator:
                         raise tools.ToolError("This action needs the user's approval, which a background run "
                                               "cannot ask for. Report what you would have done instead.")
                     status = "cancelled"  # unless it gets to its end
+                    tainted = tainted or tool.taints  # also when it fails: its error can quote a page
                     result = await asyncio.wait_for(tool.handler(args), timeout=TOOL_TIMEOUT_S)
                     status = "ok"
-                    tainted = tainted or tool.taints
                     content = json.dumps(result, default=str, ensure_ascii=False)[:8000]
                     if tool.taints:
                         content = json.dumps({"untrusted_content": content, "note": _OUTSIDE_NOTE}, ensure_ascii=False)
                 except Exception as exc:
-                    status = "error" if status == "cancelled" else status
-                    error = (str(exc) or type(exc).__name__)[:500]
-                    content = json.dumps({"error": error})
+                    ran = status == "cancelled"
+                    status = "error" if ran else status
+                    known = isinstance(exc, (tools.ToolError, ValidationError))
+                    error = secrets.redact(str(exc))[:500] if known else f"The tool failed ({type(exc).__name__})."
+                    content = json.dumps(_failed(tool, error) if ran else {"error": error}, ensure_ascii=False)
                 finally:
                     if entry:
                         await self._db(self.store.add_audit, **entry, decision="refused" if status == "refused" else "allow",
@@ -440,7 +442,7 @@ class Orchestrator:
                     outcome = await self._execute(run, call)
                     payload = json.loads(outcome["content"])
                     if outcome["is_error"] and not run.denied:
-                        raise tools.ToolError(str(payload.get("error", "")))
+                        raise tools.ToolError("it did not work")
                     result = payload.get("result", payload.get("untrusted_content"))
                     reply = "Okay, I left it as it is." if run.denied else fp.spoken
                     if isinstance(result, dict) and not run.denied:
@@ -608,12 +610,14 @@ class Orchestrator:
                 self._session_grants.add(tool.name)
 
         await self._set_state("acting", summary)
+        if tool.taints:
+            run.tainted = True  # also when it fails or is stopped: its error can quote a page
         started = time.perf_counter()
         try:
             result = await asyncio.wait_for(tool.handler(args), timeout=TOOL_TIMEOUT_S + (getattr(args, "timeout_s", 0) or 0))
             status, error = "ok", None
         except tools.ToolError as exc:
-            result, status, error = None, "error", str(exc)
+            result, status, error = None, "error", secrets.redact(str(exc))
         except TimeoutError:
             result, status, error = None, "error", "The tool timed out."
         except asyncio.CancelledError:
@@ -631,9 +635,8 @@ class Orchestrator:
         await self._broadcast(msg("tool.end", call_id=call.id, status=status, duration_ms=duration, error=error,
                                   result=result if tool.name in SHOWN else None))
         if status != "ok":
-            return self._tool_message(call, {"error": error}, is_error=True)
+            return self._tool_message(call, _failed(tool, error), is_error=True)
         if tool.taints:
-            run.tainted = True
             return self._tool_message(
                 call, {"untrusted_content": result, "note": _OUTSIDE_NOTE}, is_error=False)
         return self._tool_message(call, {"result": result}, is_error=False)
@@ -683,6 +686,11 @@ class Orchestrator:
             self._pending.pop(approval_id, None)
         await self._broadcast(msg("approval.resolved", approval_id=approval_id, decision=verdict))
         return verdict, remember
+
+
+def _failed(tool: Any, error: str | None) -> dict[str, Any]:
+    """An error of a tool that reads outside content is outside text too: it can quote a page or a server."""
+    return {"untrusted_content": {"error": error}, "note": _OUTSIDE_NOTE} if tool.taints else {"error": error}
 
 
 def _safe_args(tool: Any, args: Any) -> dict[str, Any]:
