@@ -650,10 +650,11 @@ wheels = [
 
 [[package]]
 name = "jarvis"
-version = "1.8.2"
+version = "1.8.3"
 source = { editable = "." }
 dependencies = [
     { name = "anthropic" },
+    { name = "cryptography" },
     { name = "easyocr" },
     { name = "edge-tts" },
     { name = "espeakng-loader" },
@@ -694,6 +695,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "anthropic", specifier = ">=2.0" },
+    { name = "cryptography", specifier = ">=43" },
     { name = "easyocr", specifier = ">=1.7" },
     { name = "edge-tts", specifier = ">=6.1" },
     { name = "espeakng-loader", specifier = ">=0.2.4" },
