@@ -52,7 +52,8 @@ def _force_foreground_windows() -> bool:
     def visit(hwnd: int, _: object) -> bool:
         if win32gui.IsWindow(hwnd) and win32gui.IsWindowVisible(hwnd):
             _, pid = win32process.GetWindowThreadProcessId(hwnd)
-            if pid == my_pid and win32gui.GetWindowText(hwnd):
+            floating = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE) & win32con.WS_EX_TOOLWINDOW
+            if pid == my_pid and win32gui.GetWindowText(hwnd) and not floating:
                 target.append(hwnd)
                 return False
         return True
@@ -79,11 +80,12 @@ def _force_foreground_windows() -> bool:
 
 
 def run_window(url: str, window_ref: dict[str, Any], title: str = "Jarvis", hidden: bool = False,
-               on_closing: Callable[[], bool] | None = None) -> None:
+               on_closing: Callable[[], bool] | None = None, add: Callable[[Any], None] | None = None) -> None:
     """Blocks on the main thread until the window is closed.
 
     `on_closing` is asked before any close (the HUD's button, Alt+F4, the taskbar); returning False keeps the
     window, which is how closing becomes "hide and keep running". `hidden` starts without showing the window.
+    `add` gets the window before anything is shown and may create others beside it.
     """
     # The web view opens a native Save As dialog for report downloads.
     webview.settings["ALLOW_DOWNLOADS"] = True
@@ -94,6 +96,8 @@ def run_window(url: str, window_ref: dict[str, Any], title: str = "Jarvis", hidd
     window_ref["win"] = window
     if on_closing is not None:
         window.events.closing += on_closing
+    if add is not None:
+        add(window)
     # Web view user data would default to a folder in the user profile; keep it with the project data.
     options: dict[str, Any] = {"private_mode": False, "storage_path": str(DATA_DIR / "webview")}
     if sys.platform == "win32":

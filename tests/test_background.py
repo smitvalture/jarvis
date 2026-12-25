@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from jarvis import tray
+from jarvis import floating, tray
 from jarvis.gateway import Hub, validate_settings_patch
 from jarvis.store import Store
 
@@ -22,10 +22,10 @@ def test_background_settings_are_booleans_only():
 def test_closing_keeps_running_by_default_and_never_starts_at_sign_in_unasked():
     store = Store(":memory:")
     try:
-        assert store.get_settings()["background"] == {"keep_running": True, "start_at_login": False,
+        assert store.get_settings()["background"] == {"keep_running": True, "start_at_login": False, "floating_globe": True,
                                                        "wake_when_closed": True}
         assert store.update_settings({"background": {"keep_running": False}})["background"] == {
-            "keep_running": False, "start_at_login": False, "wake_when_closed": True}
+            "keep_running": False, "start_at_login": False, "floating_globe": True, "wake_when_closed": True}
     finally:
         store.close()
 
@@ -92,3 +92,39 @@ def test_a_second_copy_summons_the_running_one(monkeypatch):
     finally:
         icon.stop()
     assert not icon.active and not tray.summon_running_copy()
+
+
+class _Desktop:
+    """Stands in for the Windows calls of floating.Screen."""
+    def __init__(self):
+        self.at, self.front, self.monitors = (floating.PARKED, floating.PARKED), False, range(0, 1920)
+
+    def rect(self, hwnd): return (*self.at, self.at[0] + 180, self.at[1] + 180)
+    def move(self, hwnd, x, y): self.at = (x, y)
+    def on_a_monitor(self, x, y, size): return x in self.monitors
+    def corner(self, size): return (1700, 800)
+    def in_the_way(self, hwnd): return self.front
+    def give_back_focus(self, hwnd): pass
+
+
+def test_the_floating_globe_steps_aside_and_comes_back_where_it_was_left():
+    desk, saved, seen = _Desktop(), [], []
+    globe = floating.FloatingGlobe(desk, lambda: True, None, saved.append, lambda: seen.append(globe.visible))
+    globe.step()
+    assert globe.visible and desk.at == (1700, 800) and not saved  # a corner is not a choice of the user
+    desk.at = (300, 200)
+    globe.step()
+    assert not saved  # still in the hand
+    globe.step()
+    assert saved == [(300, 200)]
+    desk.front = True
+    globe.step()
+    assert desk.at[0] == floating.PARKED and not globe.visible
+    desk.front = False
+    globe.step()
+    assert desk.at == (300, 200) and saved == [(300, 200)] and seen == [True, False, True]
+    desk.front = True
+    globe.step()
+    desk.monitors, desk.front = range(1000, 1920), False  # that monitor was unplugged
+    globe.step()
+    assert desk.at == (1700, 800)

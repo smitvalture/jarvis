@@ -14,7 +14,7 @@ from typing import Any
 
 import uvicorn
 
-from . import __version__, sentinel, tray, work
+from . import __version__, floating, sentinel, tray, work
 from .config import DB_PATH, HOST, LOG_PATH, PORT, ensure_dirs
 from .gateway import Hub, create_app
 from .hotkeys import HotkeyThread
@@ -50,6 +50,8 @@ def _setup_logging(verbose: bool) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(prog="jarvis", description="Jarvis desktop assistant")
     parser.add_argument("--no-window", action="store_true", help="run the core only and print the HUD URL")
+    parser.add_argument("--exit-with-parent", action="store_true",
+                        help="with --no-window: stop when the program that started this one is gone (the Mac app)")
     parser.add_argument("--background", action="store_true",
                         help="start without showing the window (used when starting at sign-in)")
     parser.add_argument("--sentinel", action="store_true",
@@ -62,6 +64,7 @@ def main() -> None:
                         help="check what works on this computer and print a report, then exit")
     parser.add_argument("--json", action="store_true", help="with --doctor: print the report as JSON")
     args = parser.parse_args()
+    parent = os.getppid()
     if args.doctor:
         from . import doctor
 
@@ -167,11 +170,24 @@ def main() -> None:
         hub.call_soon(lambda: hub.broadcast(msg("ui.focus", reason="hotkey")))
 
     def kill() -> None:
-        hub.call_soon(lambda: hub.orchestrator.cancel("Stopped by kill switch."))
+        hub.call_soon(hub.rest)
+
+    def add_floating(main_window: Any) -> None:
+        def wanted() -> bool:
+            s = hub.store.get_settings()
+            return bool(s["background"].get("floating_globe", True) and s.get("onboarding_complete") and not hub.game)
+
+        globe = floating.attach(
+            url.replace("/#", "/?float=1#"), main_window, wanted, hub.store.get_settings()["background"].get("floating_at"),
+            moved=lambda at: hub.store.update_settings({"background": {"floating_at": list(at)}}),
+            changed=lambda: hub.call_soon(hub.broadcast_integrations))
+        if globe:
+            hub.floats = lambda: globe.visible
 
     hub.summon = bring_forward
     hotkeys = HotkeyThread(summon, kill)
-    hotkeys.start()
+    if not args.exit_with_parent:  # the Mac app has its own
+        hotkeys.start()
     if not args.no_window and tray.AVAILABLE:
         stored = hub.store.get_settings()
         name = (stored.get("assistant_name") or "J.A.R.V.I.S").replace(".", "")
@@ -195,7 +211,7 @@ def main() -> None:
     try:
         if args.no_window:
             print(f"HUD: {url}", flush=True)
-            while server_thread.is_alive():
+            while server_thread.is_alive() and not (args.exit_with_parent and os.getppid() != parent):
                 time.sleep(0.5)
         else:
             from .shell import run_window
@@ -204,7 +220,7 @@ def main() -> None:
             title = (settings.get("assistant_name") or "J.A.R.V.I.S").replace(".", "")
             # Never hidden with no way to reach it, and never hidden when the user has just called it by name.
             hidden = args.background and not args.woke and background["icon"] is not None
-            run_window(url, window_ref, title=title, hidden=hidden, on_closing=closing)
+            run_window(url, window_ref, title=title, hidden=hidden, on_closing=closing, add=add_floating)
     except KeyboardInterrupt:
         pass
     finally:
@@ -244,6 +260,8 @@ def _hand_over_wake(hub: Hub, log: logging.Logger) -> None:
         await hub.broadcast(msg("ui.focus", reason="wake", text=""))
         if text:
             hub._speak_reply = True
+            hub._handed_over = time.monotonic()
+            hub.call_soon(hub.converse)
             await hub.broadcast(msg("voice.session", state="final", text=text[:2000]))
 
     hub.call_soon(deliver)
