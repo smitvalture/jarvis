@@ -13,6 +13,8 @@ from enum import IntEnum
 from pathlib import Path
 from typing import Literal
 
+from .config import DATA_DIR
+
 
 class Tier(IntEnum):
     T0 = 0  # observe
@@ -90,8 +92,13 @@ def canonical(path: str) -> Path:
     return Path(expanded).resolve(strict=False)
 
 
+_UPDATES = [p.lower() for p in canonical(str(DATA_DIR / "update")).parts]  # what lies there is started by itself (updates.py)
+
+
 def is_sensitive_path(path: Path) -> bool:
     parts = [p.lower() for p in path.parts]
+    if parts[:len(_UPDATES)] == _UPDATES:
+        return True
     if any(p in _SENSITIVE_DIR_PARTS for p in parts[:-1]) or (parts and parts[-1] in {".ssh", ".gnupg", ".aws"}):
         return True
     return bool(_SENSITIVE_NAME_RE.match(path.name))

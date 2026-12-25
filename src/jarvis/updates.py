@@ -65,13 +65,16 @@ def waiting(note: str = NOTE) -> dict[str, Any] | None:
     """The update that is installed at the next start: version, notes, size and file."""
     try:
         found = json.loads((FOLDER / note).read_text("utf-8"))
-        return found if number(found["version"]) > number(__version__) and (FOLDER / found["file"]).exists() else None
+        # The name is ours, not the note's: whoever could write the note must not choose what is started.
+        expected = f"Jarvis-{found['version']}{ENDING}" if sys.platform == "win32" else "new/Jarvis.app"
+        newer = number(found["version"]) > number(__version__)
+        return found if newer and found["file"] == expected and (FOLDER / expected).exists() else None
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
 
 def keep(release: dict[str, Any], ready: Path) -> None:
-    note = {k: release[k] for k in ("version", "notes", "size")} | {"file": ready.relative_to(FOLDER).as_posix()}
+    note = {k: release[k] for k in ("version", "notes", "size", "digest")} | {"file": ready.relative_to(FOLDER).as_posix()}
     (FOLDER / NOTE).write_text(json.dumps(note), "utf-8")
 
 
@@ -80,7 +83,11 @@ def take() -> Path | None:
     if not (found := waiting()):
         return None
     (FOLDER / NOTE).replace(FOLDER / TRIED)
-    return FOLDER / found["file"]
+    file = FOLDER / found["file"]
+    if file.is_file() and hashlib.sha256(file.read_bytes()).hexdigest() != str(found.get("digest")).partition(":")[2].lower():
+        log.warning("the waiting update is not the file that was downloaded")
+        return None
+    return file
 
 
 def failed() -> str | None:

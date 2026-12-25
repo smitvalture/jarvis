@@ -15,6 +15,7 @@ enum Update {
         try files.copyItem(at: fresh, to: next)
         var trashed: NSURL?
         do {
+            try sameOwner(next)
             try files.trashItem(at: app, resultingItemURL: &trashed)
             try files.moveItem(at: next, to: app)
         } catch {
@@ -27,6 +28,22 @@ enum Update {
         LSRegisterURL(app as CFURL, true)
     }
 
+    /// Signed by whoever signed this app, and complete. A build without a certificate has nobody to compare with.
+    static func sameOwner(_ app: URL) throws {
+        var me: SecCode?, mine: SecStaticCode?, info: CFDictionary?, other: SecStaticCode?, rule: SecRequirement?
+        guard SecCodeCopySelf([], &me) == errSecSuccess, let me, SecCodeCopyStaticCode(me, [], &mine) == errSecSuccess, let mine,
+              SecCodeCopySigningInformation(mine, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+              let info = info as? [String: Any], let team = info[kSecCodeInfoTeamIdentifier as String] as? String,
+              let name = info[kSecCodeInfoIdentifier as String] as? String else { return }
+        let wanted = "identifier \"\(name)\" and anchor apple generic and certificate leaf[subject.OU] = \"\(team)\""
+        let all = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSCheckNestedCode | kSecCSStrictValidate)
+        guard SecRequirementCreateWithString(wanted as CFString, [], &rule) == errSecSuccess, let rule,
+              SecStaticCodeCreateWithPath(app as CFURL, [], &other) == errSecSuccess, let other,
+              SecStaticCodeCheckValidity(other, all, rule) == errSecSuccess else {
+            throw Setup.Problem("The new version is not signed by the owner of this one, so nothing was changed.")
+        }
+    }
+
     /// The newer app that the daily look has downloaded and checked (`keep` in src/jarvis/updates.py), once: one that
     /// cannot be installed must not keep Jarvis from starting.
     static func takeWaiting(in folder: URL, newerThan version: String) -> URL? {
@@ -37,8 +54,9 @@ enum Update {
         try? FileManager.default.removeItem(at: tried)
         guard (try? FileManager.default.moveItem(at: note, to: tried)) != nil,
               let found = try? JSONDecoder().decode(Note.self, from: data),
-              version.compare(found.version, options: .numeric) == .orderedAscending else { return nil }
-        let app = folder.appending(path: found.file)
+              version.compare(found.version, options: .numeric) == .orderedAscending,
+              found.file == "new/Jarvis.app" else { return nil }
+        let app = folder.appending(path: "new/Jarvis.app")  // not what the note says: it must not choose what is started
         return Home.exists(app) ? app : nil
     }
 

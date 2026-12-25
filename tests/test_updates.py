@@ -4,6 +4,7 @@ import hashlib
 import json
 import sys
 import tomllib
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -15,6 +16,7 @@ from jarvis.config import ROOT
 @pytest.fixture(autouse=True)
 def folder(monkeypatch, tmp_path):
     monkeypatch.setattr(updates, "FOLDER", tmp_path / "update")
+    monkeypatch.setattr(updates, "sys", SimpleNamespace(platform="win32"))  # the plain case: one file, no disk image
 
 
 BODY = b"the new Jarvis" * 1000
@@ -82,6 +84,24 @@ def test_an_update_waits_and_is_taken_once():
     assert not updates.FOLDER.exists() and updates.waiting() is None
 
 
+def test_a_planted_or_changed_update_is_not_started(monkeypatch, tmp_path):
+    from jarvis import policy
+
+    release = updates.check(github())
+    file = updates.download(release, client=github())
+    file.write_bytes(b"something else")
+    updates.keep(release, file)
+    assert updates.waiting() and updates.take() is None
+    (updates.FOLDER / "evil").touch()
+    for name in ("evil", "../evil", str(tmp_path / "evil")):
+        (updates.FOLDER / updates.NOTE).write_text(json.dumps({"version": "99.0.0", "file": name}))
+        assert updates.waiting() is None and updates.take() is None
+    monkeypatch.setattr(policy, "_UPDATES", [p.lower() for p in policy.canonical(str(tmp_path / "update")).parts])
+    for path in ("update", "update/waiting.json", "UPDATE/new/x"):  # Jarvis's own file tools stay out of there
+        assert policy.is_sensitive_path(policy.canonical(str(tmp_path / path)))
+    assert not policy.is_sensitive_path(policy.canonical(str(tmp_path / "updates.txt")))
+
+
 def test_a_project_folder_is_left_alone(monkeypatch, tmp_path):
     monkeypatch.setattr(updates, "ROOT", tmp_path)
     assert updates.automatic()
@@ -104,12 +124,14 @@ def hub(store, monkeypatch):
 
     def download(release, progress):
         hub.fetched.append(release["version"])
+        file = updates.FOLDER / f"Jarvis-99.0.0{updates.ENDING}"
         updates.FOLDER.mkdir(exist_ok=True)
-        (updates.FOLDER / "file").touch()
-        return updates.FOLDER / "file"
+        file.write_bytes(BODY)
+        return file
 
     hub.broadcast = broadcast
-    monkeypatch.setattr(updates, "check", lambda: {"version": "99.0.0", "notes": "News", "size": 5, "url": "u", "digest": "d"})
+    monkeypatch.setattr(updates, "check", lambda: {"version": "99.0.0", "notes": "News", "size": 5, "url": "u",
+                                                   "digest": "sha256:" + hashlib.sha256(BODY).hexdigest()})
     monkeypatch.setattr(updates, "download", download)
     monkeypatch.setattr(updates, "unpack", lambda f, v: f)
     monkeypatch.setattr(updates, "start_setup", hub.started.append)
@@ -125,7 +147,7 @@ async def test_the_core_tells_the_window(hub, monkeypatch):
     await hub._update(False)
     assert "url" not in hub.told[-1] and states(hub) == ["checking", "available"] and not hub.fetched
     await hub._update(True)
-    assert hub.told[-1]["path"] == str(updates.FOLDER / "file") and states(hub) == ["downloading", "ready"]
+    assert hub.told[-1]["path"] == str(updates.FOLDER / f"Jarvis-99.0.0{updates.ENDING}") and states(hub) == ["downloading", "ready"]
     assert bool(hub.started) == (sys.platform == "win32") and hub._update_told is None
 
     def refuse():
