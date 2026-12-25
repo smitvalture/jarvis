@@ -186,8 +186,13 @@ The Mac app, also the download, is signed with the certificate named in `git con
 `security find-identity -v -p codesigning`). With it macOS keeps the permissions from one version to the next; the owner's name can be
 read in it. It is valid until 2027-11-29. A build without it is signed ad hoc, and then permissions are lost with the update.
 It is not notarized; that needs a paid Apple Developer account and would end the "Open Anyway" step.
-An update is as trustworthy as the GitHub account: the fingerprint comes from the same place as the file, and nobody checks who
-signed the new app. To close that, sign the releases with a key that is kept away from GitHub
+What waits in `data/update` is started by itself, so it is guarded: Jarvis's own file tools cannot touch that folder, only the one
+file name we chose is accepted, and on Windows the file is compared with its fingerprint again right before it starts. The Mac app
+installs a new version only when it is signed by the same Apple team as itself (`Update.sameOwner`), so a renewed certificate is fine;
+with another team, or none, the new version has to be installed by hand from the disk image.
+
+On Windows an update is still only as trustworthy as the GitHub account, because the fingerprint comes from the same place as the
+file. To close that, sign the releases with a key that is kept away from GitHub
 (Ed25519; the public half goes into `updates.py`, checked before `unpack`). Whoever makes releases has to look after that key.
 
 Windows over SSH: a program started from an SSH session cannot follow uv's folder links (os error 448), so the updater fails there.
