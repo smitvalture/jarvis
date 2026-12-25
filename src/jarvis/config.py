@@ -39,7 +39,7 @@ HISTORY_WINDOW = 40  # messages replayed to the model per run
 class ProviderSpec:
     id: str
     label: str
-    kind: Literal["openai", "anthropic"]
+    kind: Literal["openai", "anthropic", "claude"]
     base_url: str | None
     local: bool
     needs_key: bool
@@ -50,6 +50,8 @@ class ProviderSpec:
 PROVIDERS: tuple[ProviderSpec, ...] = (
     ProviderSpec("lmstudio", "LM Studio", "openai", "http://127.0.0.1:1234/v1", True, False),
     ProviderSpec("ollama", "Ollama", "openai", "http://127.0.0.1:11434/v1", True, False),
+    # Used only after the owner has chosen it (it is in routing.order then): it counts against their plan.
+    ProviderSpec("claude", "Claude subscription", "claude", None, False, False),
     ProviderSpec(
         "nvidia", "NVIDIA NIM", "openai", "https://integrate.api.nvidia.com/v1", False, True,
         key_help="build.nvidia.com → API key (nvapi-…)",

@@ -14,6 +14,7 @@ from ..config import ProviderSpec, all_specs
 from . import selector
 from .anthropic_native import AnthropicProvider
 from .base import Completion, Message, Provider, ProviderError, StreamEvent, TextDelta, ToolSchema
+from .claude_code import ClaudeCodeProvider
 from .ollama_native import OllamaProvider
 from .openai_compat import OpenAICompatProvider
 
@@ -70,6 +71,8 @@ BenchStore = Callable[[dict[str, Any] | None], dict[str, Any]]  # call with a pa
 def _default_factory(spec: ProviderSpec, key: str | None) -> Provider:
     if spec.id == "ollama":
         return OllamaProvider(spec, key)
+    if spec.kind == "claude":
+        return ClaudeCodeProvider(spec)
     return AnthropicProvider(spec, key) if spec.kind == "anthropic" else OpenAICompatProvider(spec, key)
 
 
@@ -145,6 +148,9 @@ class Router:
         if settings["privacy_mode"] == "local" and not spec.local:
             st.state, st.detail = "blocked", "Blocked by Local-only privacy mode."
             return st
+        if spec.kind == "claude" and spec.id not in settings["routing"]["order"]:
+            st.state, st.detail = "blocked", "Not chosen in Settings."
+            return st
         if spec.needs_key and not has_key:
             st.state, st.detail = "no_key", "No API key."
             return st
@@ -171,6 +177,10 @@ class Router:
         if pinned:
             st.model = st.fast_model = pinned  # an explicit choice in Settings always wins
             self._plain_picks(st)
+        elif spec.kind == "claude":  # never tested with sample questions: they would count against the plan
+            st.model, st.fast_model, *_ = st.models
+            self._plain_picks(st)
+            st.picks["quick"] = st.fast_model
         elif spec.local:
             loaded = await client.loaded_models() if isinstance(client, OpenAICompatProvider) else []
             loaded = [m for m in loaded if m in st.models] or loaded
@@ -328,9 +338,10 @@ class Router:
             raise ProviderError("No model provider is available." + hint, retryable=False, kind="unreachable")
 
         errors: list[str] = []
+        plan_failed = False  # a limit or a missing sign-in counts for all of Claude's models: go straight on
         for route in routes:
             spec = self.spec(route.provider)
-            if spec is None:
+            if spec is None or (plan_failed and spec.kind == "claude"):
                 continue
             client = self._client(spec)
             produced = False
@@ -362,6 +373,7 @@ class Router:
                     raise
                 log.warning("%s/%s failed (%s); trying next", route.provider, route.model, exc.kind)
                 errors.append(str(exc))
+                plan_failed = plan_failed or spec.kind == "claude"
                 st = self._status.get(route.provider)
                 if st and exc.kind in ("unreachable", "auth"):
                     st.state, st.detail = ("error" if exc.kind == "auth" else "unreachable"), str(exc)
