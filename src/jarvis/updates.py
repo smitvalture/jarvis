@@ -6,10 +6,14 @@ What the daily look finds waits in data/update and is installed the next time Ja
 
 The project is private: GitHub answers only with a sign-in. That is the key called "github" in the settings, or else
 the sign-in of GitHub's own `gh` program when it is there. It goes to api.github.com and nowhere else.
+
+GitHub only delivers. What counts is the owner's signature over the file's name and fingerprint (install/signing.py): the
+name holds the version, so an older file cannot be passed off as a new one either.
 """
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import logging
@@ -34,6 +38,8 @@ REPO = "smitvalture/jarvis"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
 PAGE = f"https://github.com/{REPO}/releases/latest"
 ENDING = "-Setup.exe" if sys.platform == "win32" else "-Mac.dmg"
+SIGNATURES = "-Signatures.json"  # {file name: signature}, made by install/make-release.py
+PUBLIC_KEY = "PO/zPR4gWvLUUf3xIdg1oDE0mbawjEOuql1QoDvimGw="
 BUNDLE_ID = "local.jarvis.mac"
 MAX_BYTES = 1_000_000_000
 FOLDER = DATA_DIR / "update"  # one download at a time
@@ -56,6 +62,28 @@ def number(version: str) -> tuple[int, ...]:
     return tuple(int(p) for p in parts) if all(p.isascii() and p.isdigit() for p in parts) else ()
 
 
+def message(name: str, fingerprint: str) -> bytes:
+    """What the owner signs for one file of a release."""
+    return f"Jarvis update\n{name}\n{fingerprint.lower()}\n".encode()
+
+
+def signed(version: str, fingerprint: str, signature: Any) -> bool:
+    """Whether the owner of Jarvis released exactly this file as this version for this system."""
+    try:
+        from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+        key = Ed25519PublicKey.from_public_bytes(base64.b64decode(PUBLIC_KEY))
+        try:
+            key.verify(base64.b64decode(signature, validate=True), message(f"Jarvis-{version}{ENDING}", fingerprint))
+            return True
+        except (InvalidSignature, ValueError, TypeError):
+            return False
+    except ImportError:  # this is also asked while Jarvis starts, which must not fail over it
+        log.exception("signatures cannot be checked")
+        return False
+
+
 def automatic() -> bool:
     """A project folder with git is never changed without a click, unless the setup file has been used there."""
     return not (ROOT / ".git").exists() or (ROOT / "Uninstall Jarvis.exe").is_file()
@@ -69,12 +97,12 @@ def waiting(note: str = NOTE) -> dict[str, Any] | None:
         expected = f"Jarvis-{found['version']}{ENDING}" if sys.platform == "win32" else "new/Jarvis.app"
         newer = number(found["version"]) > number(__version__)
         return found if newer and found["file"] == expected and (FOLDER / expected).exists() else None
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):  # also asked while Jarvis starts
         return None
 
 
 def keep(release: dict[str, Any], ready: Path) -> None:
-    note = {k: release[k] for k in ("version", "notes", "size", "digest")} | {"file": ready.relative_to(FOLDER).as_posix()}
+    note = {k: release[k] for k in ("version", "notes", "size", "signature")} | {"file": ready.relative_to(FOLDER).as_posix()}
     (FOLDER / NOTE).write_text(json.dumps(note), "utf-8")
 
 
@@ -84,8 +112,9 @@ def take() -> Path | None:
         return None
     (FOLDER / NOTE).replace(FOLDER / TRIED)
     file = FOLDER / found["file"]
-    if file.is_file() and hashlib.sha256(file.read_bytes()).hexdigest() != str(found.get("digest")).partition(":")[2].lower():
-        log.warning("the waiting update is not the file that was downloaded")
+    # On a Mac it is an unpacked app; the Mac app itself checks who signed that one (Update.sameOwner).
+    if file.is_file() and not signed(found["version"], hashlib.sha256(file.read_bytes()).hexdigest(), found.get("signature")):
+        log.warning("the waiting update is not signed by the owner of Jarvis")
         return None
     return file
 
@@ -126,21 +155,33 @@ def check(client: httpx.Client | None = None) -> dict[str, Any] | None:
     try:
         with client or _client() as http:
             answer = http.get(API, headers={"Accept": "application/vnd.github+json"})
+            if answer.status_code in (401, 403, 404):  # GitHub says "not found" about private projects
+                raise SignInNeeded("GitHub shows this private project only after a sign-in.")
+            if answer.status_code != 200:
+                raise UpdateError(f"GitHub answered with an error ({answer.status_code}). Try again later.")
+            release = answer.json()
+            version = str(release.get("tag_name") or "").removeprefix("v")
+            if number(version) <= number(__version__):
+                return None
+            files = {str(a.get("name")): a for a in release.get("assets") or []}
+            if not (asset := files.get(f"Jarvis-{version}{ENDING}")):
+                raise UpdateError(f"Jarvis {version} is out, but it has no file for this system.")
+            digest, signature = str(asset.get("digest") or ""), None
+            listed = files.get(f"Jarvis-{version}{SIGNATURES}")
+            if listed and int(listed.get("size") or 0) < 10_000:
+                got = http.get(listed["url"], headers={"Accept": "application/octet-stream"})
+                if got.status_code != 200:
+                    raise UpdateError(f"The signature of Jarvis {version} could not be fetched ({got.status_code}). Try again later.")
+                try:
+                    signature = got.json()[asset["name"]]
+                except (ValueError, KeyError, TypeError, RecursionError):
+                    pass  # the same as none
     except httpx.HTTPError as exc:
         raise UpdateError("GitHub could not be reached. Check the internet connection.") from exc
-    if answer.status_code in (401, 403, 404):  # GitHub says "not found" about private projects
-        raise SignInNeeded("GitHub shows this private project only after a sign-in.")
-    if answer.status_code != 200:
-        raise UpdateError(f"GitHub answered with an error ({answer.status_code}). Try again later.")
-    release = answer.json()
-    version = str(release.get("tag_name") or "").removeprefix("v")
-    if number(version) <= number(__version__):
-        return None
-    asset = next((a for a in release.get("assets") or [] if str(a.get("name")).endswith(ENDING)), None)
-    if not asset:
-        raise UpdateError(f"Jarvis {version} is out, but it has no file for this system.")
+    if not signed(version, digest.removeprefix("sha256:"), signature):
+        raise UpdateError(f"Jarvis {version} is on GitHub, but it is not signed by the owner of Jarvis, so it was left alone.")
     return {"version": version, "notes": str(release.get("body") or "")[:6000], "url": asset["url"],
-            "size": int(asset.get("size") or 0), "digest": str(asset.get("digest") or "")}
+            "size": int(asset.get("size") or 0), "digest": digest, "signature": signature}
 
 
 def download(release: dict[str, Any], progress: Callable[[int], None] = lambda percent: None,

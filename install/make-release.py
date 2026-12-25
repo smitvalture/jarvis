@@ -2,15 +2,19 @@
 
     .venv/bin/python install/make-release.py
 
+It signs the updates with the key in the Keychain (install/signing.py); without it installed copies refuse them.
 Only files that are in git, plus the built display, go in: no settings, no conversations, no keys.
 The Windows zip is there for the update button of 1.8.0 and 1.8.1, which looks for it. Later versions take the setup file.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import runpy
 import shutil
 import subprocess
+import sys
 import tempfile
 import zipfile
 from pathlib import Path
@@ -100,7 +104,20 @@ def mac(names: list[str], out: Path, make_app) -> Path:
     return out
 
 
+def signatures(made: list[Path], out: Path) -> Path:
+    import signing
+
+    from jarvis import updates
+
+    if not (key := signing.load()) or signing.public(key) != updates.PUBLIC_KEY:
+        raise SystemExit("The key in the Keychain is not the one that updates.py knows (install/signing.py).")
+    prints = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in made}
+    out.write_text(json.dumps({n: signing.sign(key, updates.message(n, p)) for n, p in prints.items()}, indent=1) + "\n", "utf-8")
+    return out
+
+
 if __name__ == "__main__":
+    sys.path.insert(0, str(ROOT / "src"))
     start = runpy.run_path(str(ROOT / "install/make-start.py"))
     if changed := subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True, check=True).stdout:
         print("Not committed yet, but taken along where git knows the file:\n" + changed)
@@ -108,6 +125,6 @@ if __name__ == "__main__":
     subprocess.run(["npm", "--prefix", "ui", "run", "build"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     (ROOT / "dist").mkdir(exist_ok=True)
     name = f"Jarvis-{start['version']()}"
-    for made in (windows(files(), ROOT / f"dist/{name}-Windows.zip"),
-                 setup(files(), ROOT / f"dist/{name}-Setup.exe", start["version"]()), mac(files(), ROOT / f"dist/{name}-Mac.dmg", start["mac"])):
+    updated = [setup(files(), ROOT / f"dist/{name}-Setup.exe", start["version"]()), mac(files(), ROOT / f"dist/{name}-Mac.dmg", start["mac"])]
+    for made in (windows(files(), ROOT / f"dist/{name}-Windows.zip"), *updated, signatures(updated, ROOT / f"dist/{name}-Signatures.json")):
         print("made", made, f"{made.stat().st_size / 1e6:.1f} MB")

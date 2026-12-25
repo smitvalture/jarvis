@@ -13,6 +13,7 @@ dependencies = [
     "psutil>=6.1",
     "nvidia-ml-py>=12.560",
     "keyring>=25.5",
+    "cryptography>=43",
     "pywebview>=5.3",
     "pywin32>=308; sys_platform == 'win32'",
     "pycaw>=20240210; sys_platform == 'win32'",
