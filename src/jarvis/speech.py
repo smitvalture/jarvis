@@ -17,16 +17,19 @@ from __future__ import annotations
 import io
 import logging
 import os
+import queue
 import re
 import threading
+import time
 import wave
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import httpx2 as httpx
 
-from . import kokoro, secrets
+from . import kokoro, phonon, secrets
 from .config import all_specs
 
 log = logging.getLogger(__name__)
@@ -47,7 +50,7 @@ class Engine:
 
 
 STT_ENGINES: tuple[Engine, ...] = (
-    Engine("local", "On this computer (Whisper base)", "local", note="Private. Small model; can mishear accents."),
+    Engine("local", "On this computer", "local", note="Private. Two models listen together."),
     Engine("groq", "Groq · Whisper large v3 turbo", "openai", "whisper-large-v3-turbo",
            note="FREE: 2,000 req/day. Fast and accurate."),
     Engine("openai", "OpenAI · GPT-4o mini transcribe", "openai", "gpt-4o-mini-transcribe"),
@@ -73,6 +76,8 @@ STT_ENGINES: tuple[Engine, ...] = (
 NVIDIA_SPEECH_HOST = "grpc.nvcf.nvidia.com:443"
 NVIDIA_STT_FUNCTIONS = {"parakeet-tdt-0.6b-v2": "d3fe9151-442b-4204-a70d-5fcc597fd610"}
 TTS_ENGINES: tuple[Engine, ...] = (
+    Engine("phonon", "Phonon (natural British voice, on this computer)", "phonon", "", "hugh",
+           note="Private and free. Voices: hugh, edwin, toby."),
     Engine("kokoro", "Kokoro (natural voice, on this computer)", "kokoro", "", "bm_george",
            note="Private and free. Voices: bm_george, bm_daniel, bf_emma, af_heart."),
     Engine("system", "Windows voice (on this computer)", "local", note="Private and instant."),
@@ -95,7 +100,8 @@ TTS_ENGINES: tuple[Engine, ...] = (
 )
 
 STT_FALLBACK_ORDER = ["groq", "nvidia", "voicestudio", "deepgram", "openai", "fish_audio", "assemblyai", "google_cloud", "azure", "elevenlabs", "local"]
-TTS_FALLBACK_ORDER = ["kokoro", "edge_tts", "piper", "voicestudio", "groq", "openai", "fish_audio", "deepgram", "elevenlabs", "system"]
+# Only voices on this computer: when one fails, the words must not go to a company nobody chose.
+TTS_FALLBACK_ORDER = ["phonon", "kokoro", "piper", "voicestudio", "system"]
 
 
 def _engine(engines: tuple[Engine, ...], engine_id: str, settings: dict[str, Any]) -> tuple[Engine, str] | None:
@@ -116,7 +122,7 @@ def catalogue(settings: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
 
     def rows(engines: tuple[Engine, ...]) -> list[dict[str, Any]]:
         out = [{"id": e.id, "label": e.label, "note": e.note, "model": e.model, "voice": e.voice,
-                "ready": e.kind in ("local", "voicestudio") or (e.kind == "kokoro" and kokoro.ready()) or (e.kind != "unavailable" and cloud_ok and secrets.has_key(e.id)),
+                "ready": e.kind in ("local", "voicestudio") or (e.kind == "kokoro" and kokoro.ready()) or (e.kind == "phonon" and phonon.ready()) or (e.kind != "unavailable" and cloud_ok and secrets.has_key(e.id)),
                 "selectable": e.kind != "unavailable"} for e in engines]
         known = {e.id for e in engines}
         for spec in all_specs(settings):
@@ -401,6 +407,8 @@ def _synthesize_one(text: str, engine_id: str, settings: dict[str, Any], model: 
         raise RuntimeError(f"{engine_id} is not available")
     engine, base = found
 
+    if engine.kind == "phonon":
+        return phonon.synthesize(text, voice or engine.voice)
     if engine.kind == "kokoro":
         return kokoro.synthesize(text, voice or engine.voice)
     if engine.kind == "edge_tts":
@@ -468,14 +476,14 @@ def synthesize(text: str, engine_id: str, settings: dict[str, Any], model: str =
         found = _engine(TTS_ENGINES, eid, settings)
         if found is None or found[0].kind in ("unavailable",):
             continue
-        if found[0].kind not in ("local", "kokoro", "piper", "voicestudio") and settings.get("privacy_mode") == "local":
+        if found[0].kind not in ("local", "phonon", "kokoro", "piper", "voicestudio") and settings.get("privacy_mode") == "local":
             continue
         try:
             result = _synthesize_one(text, eid, settings, model if eid == engine_id else "",
                                      voice if eid == engine_id else "", client)
             if result:
                 if eid != engine_id:
-                    log.info("TTS fallback: %s → %s succeeded", engine_id, eid)
+                    log.warning("the voice %s did not work, %s spoke instead: %s", engine_id, eid, "; ".join(errors)[:300])
                 return result
         except Exception as exc:
             errors.append(f"{eid}: {exc}")
@@ -483,73 +491,260 @@ def synthesize(text: str, engine_id: str, settings: dict[str, Any], model: str =
     raise RuntimeError(f"all TTS engines failed: {'; '.join(errors)}")
 
 
-# One gate for every voice output (engine WAVs here, the Windows voice in ack.py), so two
-# voices can never talk over each other; _cancel interrupts the clip now playing (barge-in).
+# One gate for every voice output, so two voices can never talk over each other. Every stop() starts a new turn, and a
+# clip only plays in the turn it was made for: an answer that was still being turned into sound stays silent too.
 _output_lock = threading.Lock()
+_turn_lock = threading.Lock()
 _cancel = threading.Event()
+_turn = 0
 
 
-def stop() -> None:
-    """Ask the clip now playing to end. Returns at once; safe from any thread."""
-    _cancel.set()
+def stop() -> int:
+    """End the clip now playing and any still on its way. Returns the new turn at once; safe from any thread."""
+    global _turn
+    with _turn_lock:
+        _turn += 1
+        _cancel.set()
+        turn = _turn
+    if on_level:
+        on_level(None)  # also between two sentences, when no clip is there to say so at its end
+    return turn
+
+
+def turn() -> int:
+    return _turn
+
+
+_said: tuple[str, float] = ("", 0.0)  # the last thing spoken and when it ended (0 = it is being said now)
+
+
+on_level: Callable[[float | None], None] | None = None  # how loud Jarvis is right now, for the globe; None when it falls silent
+METER_S = 0.06
+
+
+def loudness(wav: bytes) -> list[float]:
+    """How loud each moment of a clip is, 0 to 1."""
+    import numpy as np
+
+    with wave.open(io.BytesIO(wav)) as f:
+        pcm = np.frombuffer(f.readframes(f.getnframes()), dtype="<i2").astype(np.float32) / 32768
+        step = max(1, int(f.getframerate() * f.getnchannels() * METER_S))
+    return [min(1.0, float(np.sqrt(np.mean(pcm[i:i + step] ** 2))) * 5) for i in range(0, len(pcm), step)]
+
+
+def _meter(wav: bytes, silent: threading.Event) -> None:
+    try:
+        levels = loudness(wav)
+    except Exception:  # noqa: BLE001 - some cloud voices send another format: no movement, but the voice is heard
+        return
+    began = time.monotonic() + 0.05  # the player needs a moment to start
+    while on_level and not silent.wait(METER_S):
+        at = int((time.monotonic() - began) / METER_S)
+        if at >= len(levels):
+            break
+        if at >= 0:
+            on_level(levels[at])
+
+
+def spoken_lately() -> str:
+    """What is being said, or was until a moment ago: the microphone hears it too."""
+    text, ended = _said
+    return text if text and (ended == 0.0 or time.monotonic() - ended < 1.5) else ""
+
+
+def talking() -> bool:
+    """Something is being said, or is about to be."""
+    return not _queue_end.is_set() or bool(_said[0] and _said[1] == 0.0)
 
 
 def _wav_seconds(wav: bytes) -> float:
     try:
-        with wave.open(io.BytesIO(wav)) as f:
-            return min(600.0, f.getnframes() / float(f.getframerate() or SAMPLE_RATE))
+        with wave.open(io.BytesIO(wav)) as f:  # counted, because a streamed file may claim any length in its header
+            sound = len(f.readframes(f.getnframes()))
+            return min(600.0, sound / float(f.getframerate() * f.getnchannels() * f.getsampwidth()))
     except Exception:  # noqa: BLE001 - not a WAV; PlaySound will not play it, so do not wait on it
         return 0.0
 
 
-def play(wav: bytes) -> None:
-    """Play a WAV through the default output; a later stop() or play() interrupts it."""
-    from . import host
-
+def play(wav: bytes, text: str = "", turn: int | None = None, more: bool = False) -> None:
+    """Play a WAV through the default output. `text` is what it says; a `turn` that is over means it comes too late;
+    `more` means that another clip of the same answer follows."""
+    global _said
     if not wav:
         return
-
-    stop()  # end the clip before this one, so the gate frees within milliseconds
+    if turn is None:
+        turn = stop()  # end the clip before this one, so the gate frees within milliseconds
     with _output_lock:
-        _cancel.clear()
-        if not host.IS_WINDOWS:
-            host.play_wav(wav)
-            return
-        import os
-        import tempfile
-        import winsound
-
-        # Synchronous PlaySound cannot be interrupted from another thread (the purge call just
-        # blocks behind it), and SND_MEMORY|SND_ASYNC is refused outright - so play a temp file
-        # asynchronously and wait on the cancel gate instead.
-        fd, path = tempfile.mkstemp(prefix="jarvis-voice-", suffix=".wav")
+        with _turn_lock:
+            if turn != _turn:
+                return
+            _cancel.clear()
+        mine = _said = (text, 0.0)
+        silent = threading.Event()
+        meter = threading.Thread(target=_meter, args=(wav, silent), name="jarvis-meter", daemon=True)
+        meter.start()
         try:
-            with os.fdopen(fd, "wb") as f:
-                f.write(wav)
-            winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_NODEFAULT | winsound.SND_ASYNC)
-            if _cancel.wait(_wav_seconds(wav) + 0.25):
-                winsound.PlaySound(None, winsound.SND_ASYNC)  # barge-in: silence it now
+            _sound(wav)
         finally:
-            try:
-                os.unlink(path)
-            except OSError:
-                pass
+            silent.set()
+            meter.join(1)
+            if _said is mine:
+                _said = (text, time.monotonic())
+            if on_level and (not more or turn != _turn):
+                on_level(None)
 
 
-def say(text: str, settings: dict[str, Any], fallback: Any) -> None:
-    """Speak with the chosen engine without blocking; any failure falls back to the system voice."""
-    voice_cfg = settings.get("voice") or {}
-    engine_id = str(voice_cfg.get("tts_engine") or "system")
-    if engine_id == "system" or not text.strip():
-        fallback()
+def _sound(wav: bytes) -> None:
+    from . import host
+
+    if not host.IS_WINDOWS:
+        host.play_wav(wav, _cancel)
         return
+    import os
+    import tempfile
+    import winsound
 
-    def run() -> None:
+    # Synchronous PlaySound cannot be interrupted from another thread (the purge call just
+    # blocks behind it), and SND_MEMORY|SND_ASYNC is refused outright - so play a temp file
+    # asynchronously and wait on the cancel gate instead.
+    fd, path = tempfile.mkstemp(prefix="jarvis-voice-", suffix=".wav")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(wav)
+        winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_NODEFAULT | winsound.SND_ASYNC)
+        if _cancel.wait(_wav_seconds(wav) + 0.25):
+            winsound.PlaySound(None, winsound.SND_ASYNC)  # barge-in: silence it now
+    finally:
         try:
-            play(synthesize(text[:900], engine_id, settings, str(voice_cfg.get("tts_cloud_model") or ""),
-                            str(voice_cfg.get("tts_cloud_voice") or "")))
-        except Exception as exc:  # noqa: BLE001 - never leave the user without an answer
-            log.warning("cloud voice failed, using the Windows voice: %s", secrets.redact(str(exc))[:200])
-            fallback()
+            os.unlink(path)
+        except OSError:
+            pass
 
-    threading.Thread(target=run, name="jarvis-cloud-voice", daemon=True).start()
+
+MAX_SPOKEN = 900  # letters, about a minute; the rest of a long answer is there to be read
+_END = re.compile(r"[.!?…]+[\"')\]*_]*\s+|\s*\n\s*")
+_NOT_AN_END = re.compile(r"(?:^|\s)(?:\d+|[A-Za-z]|e\.g|i\.e|Mr|Mrs|Ms|Dr|St|vs|approx|No)\.$")
+
+
+def finished(text: str) -> tuple[list[str], str]:
+    """The sentences that are complete in a text that is still being written, and what is left of it. Code is not read out."""
+    text = re.sub(r"```.*?```", "\n", text, flags=re.DOTALL)
+    text, fence, code = text.partition("```")
+    out, start = [], 0
+    for m in _END.finditer(text):
+        piece = text[start:m.end()].strip()
+        if len(piece) < 12 or _NOT_AN_END.search(piece):  # "Sure." alone sounds clipped: it goes with the next sentence
+            continue
+        out.append(piece)
+        start = m.end()
+    return out, text[start:] + fence + code
+
+
+Fallback = Callable[[str, int], None]  # says a text with the system voice, in the given turn, and returns when it has
+_queue_end = threading.Event()  # set when the last answer or announcement that was begun has been said
+_queue_end.set()
+
+
+class Talk:
+    """An answer that is spoken while it is still being written: one piece is heard while the next is made. It waits for
+    what is being said before it, so a reminder does not cut off an answer. After a stop() its turn is over for good."""
+
+    def __init__(self, settings: dict[str, Any], fallback: Fallback, turn: int | None = None) -> None:
+        global _queue_end
+        self._settings, self._voice, self._fallback = settings, settings.get("voice") or {}, fallback
+        self._engine = str(self._voice.get("tts_engine") or "system")
+        self._turn = _turn if turn is None else turn
+        self._text, self._length = "", 0
+        self._pieces: queue.SimpleQueue[str | None] = queue.SimpleQueue()
+        self._clips: queue.Queue[tuple[bytes, str] | None] = queue.Queue(maxsize=2)
+        self._running = False
+        self._before, self._done = _queue_end, threading.Event()
+        _queue_end = self._done
+
+    def feed(self, text: str) -> None:
+        self._text += text
+        if self._engine != "system":  # the system voice takes its time to start, so it says everything in one go
+            ready, self._text = finished(self._text)
+            for piece in ready:
+                self._put(piece)
+
+    def forget(self) -> None:
+        """Leave out what is not a whole sentence yet: the text before a tool call, or of a stream that broke off."""
+        self._text = ""
+
+    def end(self) -> None:
+        ready, rest = finished(self._text)
+        self._text = ""
+        for piece in [*ready, rest.partition("```")[0].strip()]:
+            self._put(piece)
+        if self._running:
+            self._pieces.put(None)
+        else:
+            self._done.set()
+
+    def _put(self, piece: str) -> None:
+        piece = kokoro.tidy(re.sub(r"^[-•*]\s+", "", piece))  # without the mark of a list
+        if not re.search(r"\w", piece) or self._length >= MAX_SPOKEN:
+            return
+        self._length += len(piece)
+        self._pieces.put(piece + ("." if piece[-1].isalnum() else ""))  # a line without a full stop still ends there
+        if not self._running:
+            self._running = True
+            threading.Thread(target=self._make, name="jarvis-voice-make", daemon=True).start()
+            threading.Thread(target=self._play, name="jarvis-voice-play", daemon=True).start()
+
+    def _make(self) -> None:
+        """Turn the pieces into sound. What has piled up is made in one go, because that sounds more natural."""
+        broken = self._engine == "system"
+        piece = self._pieces.get()
+        while piece is not None and self._turn == _turn:
+            following: str | None = ""
+            while following == "":
+                try:
+                    following = self._pieces.get_nowait()
+                except queue.Empty:
+                    break
+                if following and len(piece) + len(following) < 160:
+                    piece, following = f"{piece} {following}", ""
+            wav = b""  # no sound: the system voice says it
+            try:
+                if not broken:
+                    wav = synthesize(piece, self._engine, self._settings, str(self._voice.get("tts_cloud_model") or ""),
+                                     str(self._voice.get("tts_cloud_voice") or ""))
+            except Exception as exc:  # noqa: BLE001 - never leave the user without an answer
+                log.warning("the chosen voice failed, using the system voice: %s", secrets.redact(str(exc))[:200])
+                broken = True
+            self._clips.put((wav, piece))
+            piece = following if following != "" else self._pieces.get()
+        self._clips.put(None)
+
+    def _play(self) -> None:
+        while self._turn == _turn and not self._before.wait(0.05):
+            pass
+        before = left = ""
+        while clip := self._clips.get():
+            wav, text = clip
+            if self._turn != _turn:
+                continue  # stopped: only empty the queue, so the maker is not left waiting
+            if wav and not left:
+                try:
+                    play(wav, f"{before} {text}".strip(), self._turn, more=True)
+                    before = text
+                    continue
+                except Exception as exc:  # noqa: BLE001 - no output device, or a sound the player does not know
+                    log.warning("playing the voice failed, using the system voice: %s", secrets.redact(str(exc))[:200])
+            left = f"{left} {text}".strip()  # from here on the system voice says all of it, in one go
+        try:
+            if left and self._turn == _turn:
+                self._fallback(left, self._turn)
+            elif before and on_level and self._turn == _turn:
+                on_level(None)
+        finally:
+            self._done.set()  # whatever waits for silence must not wait for ever
+
+
+def say(text: str, settings: dict[str, Any], fallback: Fallback) -> None:
+    """Speak with the chosen engine without blocking; any failure falls back to the system voice."""
+    talk = Talk(settings, fallback)
+    talk.feed(text)
+    talk.end()

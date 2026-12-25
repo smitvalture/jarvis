@@ -31,6 +31,8 @@ dependencies = [
     "nvidia-riva-client>=2.19",
     "phonemizer-fork>=3.3.2",
     "espeakng-loader>=0.2.4",
+    "ptts==0.9.0",
+    "transcribe-cpp==0.6.0",
 ]
 
 [project.scripts]

@@ -100,12 +100,14 @@ DEFAULT_SETTINGS: dict[str, Any] = {
               "stt_model": "base.en", "corrections": {}, "trained_at": None,
               "tts_voice": "",  # "" = the first installed male English voice
               "wake_listen": True,  # after the name, keep listening for the whole request
-              "listen_window_s": 10, "listen_pause_s": 2.5,
+              "converse": True,  # after every answer, listen again without the name, until "stop"
+              "listen_window_s": 10, "listen_pause_s": 1.2,
               # Speech engines (see speech.py). "local"/"system" stay on this computer.
-              "stt_engine": "local", "stt_cloud_model": "", "tts_engine": "kokoro", "tts_cloud_model": "",
+              "stt_engine": "local", "stt_cloud_model": "", "tts_engine": "phonon", "tts_cloud_model": "",
               "tts_cloud_voice": ""},  # how long to listen; act sooner after this much quiet
     # Windows: closing the window keeps Jarvis running (wake word, hotkeys) behind a notification-area icon.
     "background": {"keep_running": True, "start_at_login": False,
+                   "floating_globe": True,  # a small globe on top of everything while the window is not in front
                    # After a real quit, a small listener (own tray icon) keeps hearing the wake word. Needs voice.wake_word.
                    "wake_when_closed": False},  # ours: off, it would keep the microphone on, also in games
     "max_steps": 25,
