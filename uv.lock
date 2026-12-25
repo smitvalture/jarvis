@@ -671,6 +671,7 @@ dependencies = [
     { name = "phonemizer-fork" },
     { name = "playwright" },
     { name = "psutil" },
+    { name = "ptts" },
     { name = "pycaw", marker = "sys_platform == 'win32'" },
     { name = "pydantic" },
     { name = "python-telegram-bot" },
@@ -678,6 +679,7 @@ dependencies = [
     { name = "pywin32", marker = "sys_platform == 'win32'" },
     { name = "send2trash" },
     { name = "sounddevice" },
+    { name = "transcribe-cpp" },
     { name = "uiautomation", marker = "sys_platform == 'win32'" },
     { name = "uvicorn", extra = ["standard"] },
 ]
@@ -709,6 +711,7 @@ requires-dist = [
     { name = "phonemizer-fork", specifier = ">=3.3.2" },
     { name = "playwright", specifier = ">=1.49" },
     { name = "psutil", specifier = ">=6.1" },
+    { name = "ptts", specifier = "==0.9.0" },
     { name = "pycaw", marker = "sys_platform == 'win32'", specifier = ">=20240210" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "python-telegram-bot", specifier = ">=22.0" },
@@ -716,6 +719,7 @@ requires-dist = [
     { name = "pywin32", marker = "sys_platform == 'win32'", specifier = ">=308" },
     { name = "send2trash", specifier = ">=1.8" },
     { name = "sounddevice", specifier = ">=0.5" },
+    { name = "transcribe-cpp", specifier = "==0.6.0" },
     { name = "uiautomation", marker = "sys_platform == 'win32'", specifier = ">=2.0.20" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
 ]
@@ -1165,6 +1169,20 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/80/c4/f5af4c1ca8c1eeb2e92ccca14ce8effdeec651d5ab6053c589b074eda6e1/psutil-7.2.2-cp36-abi3-macosx_11_0_arm64.whl", hash = "sha256:1a7b04c10f32cc88ab39cbf606e117fd74721c831c98a27dc04578deb0c16979", size = 129859, upload-time = "2026-01-28T18:15:23.795Z" },
     { url = "https://files.pythonhosted.org/packages/b4/90/e2159492b5426be0c1fef7acba807a03511f97c5f86b3caeda6ad92351a7/psutil-7.2.2-cp37-abi3-win_amd64.whl", hash = "sha256:eb7e81434c8d223ec4a219b5fc1c47d0417b12be7ea866e24fb5ad6e84b3d988", size = 137737, upload-time = "2026-01-28T18:15:33.849Z" },
     { url = "https://files.pythonhosted.org/packages/8c/c7/7bb2e321574b10df20cbde462a94e2b71d05f9bbda251ef27d104668306a/psutil-7.2.2-cp37-abi3-win_arm64.whl", hash = "sha256:8c233660f575a5a89e6d4cb65d9f938126312bca76d8fe087b947b3a1aaac9ee", size = 134617, upload-time = "2026-01-28T18:15:36.514Z" },
+]
+
+[[package]]
+name = "ptts"
+version = "0.9.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/aa/0b/28e6840d67533bd840cc0b58231df237f481c5bae7fdc712bd862dc37d65/ptts-0.9.0.tar.gz", hash = "sha256:ae9df80210fb5e5d9bd7705b3ae19970bffb85c78907325657578ed0635a5e31", size = 484694, upload-time = "2026-12-15T07:47:26.634Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/4e/87/bd532005832a840d128da8e37b9a9bc8aa4601f1e7fac4884254fb370b42/ptts-0.9.0-cp39-abi3-macosx_11_0_arm64.whl", hash = "sha256:44a688dfe9ad897edc86a5fba84c531483a524e36993f352b3221bd256e4f894", size = 8254716, upload-time = "2026-12-15T07:47:13.933Z" },
+    { url = "https://files.pythonhosted.org/packages/98/d7/6e8c31f2d5b64e8ef6160bb36fb5c6c73241d50c48da21e8deaf7fb085ce/ptts-0.9.0-cp39-abi3-win_amd64.whl", hash = "sha256:ed1d9cbe53d11114cab79127bb1ee6d6ad58723d63bbaae5cc97e18b7162afd2", size = 8574003, upload-time = "2026-12-15T07:47:22.812Z" },
+    { url = "https://files.pythonhosted.org/packages/cb/8d/cf222d1ee3ebef8a834001d73349cc6bdfeba86b2b41312b9396e4ea8f98/ptts-0.9.0-cp39-abi3-win_arm64.whl", hash = "sha256:68d003c55b65095394a4262df916958a326d84fb5c1100ca41ea436a22e7c737", size = 8027307, upload-time = "2026-12-15T07:47:25.108Z" },
 ]
 
 [[package]]
@@ -1829,6 +1847,28 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/0d/ea/b2a5bd54b28a324dae8211928b2d730b6547500342c7e6c6dea08bd0a485/tqdm-4.70.1.tar.gz", hash = "sha256:cefd0eca11b2a37a3aee776544d4f4ae913f02688135b5556b8788dfa474afc4", size = 171846, upload-time = "2026-09-11T07:25:16.601Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a7/03/921a3d3c75785aca9ebfbfcabfbc3a1be12e2ab5265deb026d55a5a3f83e/tqdm-4.70.1-py3-none-any.whl", hash = "sha256:c293e525e6fef9c20e8728fd4612df02a0aa31bb5fe91ecd93e123b1b7bffa73", size = 80199, upload-time = "2026-09-11T07:25:14.599Z" },
+]
+
+[[package]]
+name = "transcribe-cpp"
+version = "0.6.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "transcribe-cpp-native" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/5e/06/fd241c1b8786cba5a6be39217ed9ecd14e95cccf0824059daf077cbbf89e/transcribe_cpp-0.6.0.tar.gz", hash = "sha256:d1e9662dac8ca476acc26bb1383d682b2ecbf55607e9ef6e9295bcc520707d04", size = 130929, upload-time = "2026-12-07T14:42:06.361Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a0/92/2350316ca99dde116d9e596161ad06df46899e982db027a5da379b22cb34/transcribe_cpp-0.6.0-py3-none-any.whl", hash = "sha256:332a5bd73a62b6d63d6b2f06e4b52d9b3c2322de3674ba34609e75947cfae6b1", size = 53215, upload-time = "2026-12-07T14:41:53.012Z" },
+]
+
+[[package]]
+name = "transcribe-cpp-native"
+version = "0.6.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/40/a6/fc16611363ae7ac2c974f9e88ffe3877638b641a923dc19fdef77bd3c784/transcribe_cpp_native-0.6.0.tar.gz", hash = "sha256:24ad609713d93c960638a1b7a981563ef8ebaa59552f076b495cb1c9b0e7b861", size = 5234510, upload-time = "2026-12-07T14:42:07.852Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/83/61/045b4540cae41707f09c71b584cf2dfcca9662b874f48fe8ce8a082fba6d/transcribe_cpp_native-0.6.0-py3-none-macosx_11_0_arm64.whl", hash = "sha256:cd55e62b8f164acb44d2a097c1b45ae919d37d819f2b6d86150b08bef44595f8", size = 2838179, upload-time = "2026-12-07T14:41:54.426Z" },
+    { url = "https://files.pythonhosted.org/packages/c1/f5/ec28c26e2b922bf108620beff7526b222820f6ed9608ab3216de38f7cb8f/transcribe_cpp_native-0.6.0-py3-none-win_amd64.whl", hash = "sha256:962831b15077339d2b2fbf3a70d8ade163e67941577f5ffbee3797e5a7d20d4f", size = 18283895, upload-time = "2026-12-07T14:42:04.2Z" },
 ]
 
 [[package]]
