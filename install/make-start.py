@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import plistlib
 import shutil
 import subprocess
@@ -27,6 +28,11 @@ def windows() -> Path:
     link.IconLocation = str(ROOT / "assets/logo.ico")
     link.Description = "Jarvis"
     link.Save()
+    # Explorer keeps icons in memory: without a word from us the taskbar shows the logo of the version before.
+    notify = ctypes.WinDLL("shell32").SHChangeNotify
+    for changed in (ROOT / "assets/logo.ico", path):
+        notify(0x2000, 0x1005, ctypes.c_wchar_p(str(changed)), None)  # this item was updated
+    notify(0x08000000, 0x1000, None, None)  # read all icons again
     return path
 
 
