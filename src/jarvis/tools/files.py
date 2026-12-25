@@ -12,7 +12,15 @@ from pathlib import Path
 from pydantic import Field
 
 from .. import host
-from ..policy import Tier, canonical, is_executable_file, is_own_path, is_sensitive_path, is_system_path
+from ..policy import (
+    AlwaysAsk,
+    Tier,
+    canonical,
+    is_executable_file,
+    is_own_path,
+    is_sensitive_path,
+    is_system_path,
+)
 from .registry import Args, ToolError, tool
 
 READ_CAP = 64 * 1024
@@ -181,10 +189,19 @@ class OpenArgs(Args):
     path: str = Field(..., min_length=1, max_length=400, description="File or folder to open with its default app")
 
 
+def _starts_code(path: Path) -> bool:
+    """Opening it starts a program or a script. On a Mac that can be a folder (an app), or a file without an ending
+    that is marked as a program: Terminal runs it."""
+    if path.is_file():
+        return is_executable_file(path) or (not host.IS_WINDOWS and not path.suffix and os.access(path, os.X_OK))
+    return host.IS_MAC and path.is_dir() and is_executable_file(path) and (
+        path.suffix.lower() == ".app" or (path / "Contents").is_dir())
+
+
 def _classify_open(a: OpenArgs) -> tuple[Tier, str]:
     path = _guard(a.path)
-    if path.is_file() and is_executable_file(path):
-        return Tier.T2, f"Opening {path.name} runs code on your machine."
+    if _starts_code(path):
+        return Tier.T2, AlwaysAsk(f"Opening {path.name} starts a program or a script.")
     return Tier.T1, ""
 
 

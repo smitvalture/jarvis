@@ -23,6 +23,11 @@ class Tier(IntEnum):
     T3 = 3  # destructive / system-level
 
 
+class AlwaysAsk(str):
+    """A reason the user always gets to see: neither Trusted mode nor "allow for this session" skips the question.
+    For what could start a program or a command by a side door, or replace something without a trace."""
+
+
 @dataclass(frozen=True)
 class Decision:
     action: Literal["allow", "ask"]
@@ -40,10 +45,13 @@ def decide(tool_name: str, tier: Tier, reason: str, *, tainted: bool, session_gr
 
     Trusted (the user's explicit choice in Settings, for hands-off desktop and browser work): T1 and
     non-sensitive T2 run without asking even after untrusted content was read. Sensitive tools
-    (shell, sending email, calls, writing files, external servers) and every T3 still ask.
+    (shell, sending email, calls, writing files, external servers) and every T3 still ask, and so does
+    any call whose classifier gave its reason as AlwaysAsk.
     """
     if tier == Tier.T0:
         return Decision("allow", tier, reason, False)
+    if isinstance(reason, AlwaysAsk):
+        return Decision("ask", tier, str(reason), False)
     if autonomy == "trusted" and (tier == Tier.T1 or (tier == Tier.T2 and not sensitive)):
         return Decision("allow", tier, "Trusted mode.", False)
     if tier == Tier.T1:
@@ -263,7 +271,11 @@ _EXECUTABLE_EXT = {
     ".msi", ".msp", ".scr", ".hta", ".cpl", ".jar", ".lnk", ".reg", ".py", ".pyw", ".sh", ".url", ".pif",
     # macOS: bundles, installers, scripts and automations that run on a double click
     ".app", ".command", ".tool", ".pkg", ".mpkg", ".dmg", ".scpt", ".scptd", ".applescript", ".workflow",
-    ".action", ".zsh", ".bash", ".terminal", ".inetloc", ".webloc", ".shortcut",
+    ".action", ".zsh", ".bash", ".terminal", ".inetloc", ".webloc", ".shortcut", ".fish", ".ksh", ".csh", ".tcsh",
+    ".fileloc", ".prefpane", ".saver", ".mobileconfig",
+    # Windows: consoles, app packages, help files with scripts, links to programs
+    ".msc", ".msix", ".msixbundle", ".appx", ".appxbundle", ".appinstaller", ".application", ".appref-ms", ".chm",
+    ".pyz", ".pyzw", ".ahk", ".settingcontent-ms", ".xll",
 }
 
 
