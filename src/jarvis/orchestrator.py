@@ -44,7 +44,7 @@ SHOWN = {"ping_check"}
 _ALIASES = {"find_file": "files_search", "find_files": "files_search", "file_open": "files_open",
             "open_app": "apps_open", "app_open": "apps_open", "app_launch": "apps_open", "close_app": "window_close",
             "app_close": "window_close", "set_volume": "volume_set", "set_timer": "timer_set", "web_search": "browser_open"}
-WARM_FOR_S = 25 * 60  # Ollama keeps a model for 30 minutes after its last use
+WARM_FOR_S = 8 * 60  # a little less than ollama_native.KEEP_ALIVE
 
 _YES = frozenset({"yes", "yes please", "yeah", "yep", "ok", "okay", "sure", "do it", "go ahead", "yes do it", "allow", "yes jarvis"})
 _NO = frozenset({"no", "nope", "no thanks", "dont", "do not", "cancel", "stop", "deny", "never mind", "no jarvis"})

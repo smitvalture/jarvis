@@ -27,7 +27,7 @@ from .openai_compat import OpenAICompatProvider
 log = logging.getLogger(__name__)
 
 CONTEXT = 16_384
-KEEP_ALIVE = "30m"
+KEEP_ALIVE = "10m"  # it holds 4 GB of graphics memory; loading it again takes 6 to 8 seconds
 
 
 def _program() -> str | None:
