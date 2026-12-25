@@ -1,59 +1,52 @@
 > **Our own copy.** Start here: [docs/START.md](docs/START.md). Where it comes from: [NOTICE.md](NOTICE.md).
 
 <p align="center">
-  <img src="assets/logo.svg" alt="JARVIS Logo" width="200"/>
+  <img src="assets/logo.svg" alt="JARVIS Logo" width="160"/>
 </p>
 
 <h1 align="center">J.A.R.V.I.S.</h1>
 <p align="center">
-  <b>Personal AI Desktop Assistant for Windows, macOS (beta) and Android</b><br/>
-  316 tools. Many providers for every service, India-first. Voice control. One HUD.
+  <b>Personal AI Desktop Assistant for Windows, macOS and Android</b><br/>
+  333 tools. Many providers for every service, India-first. Voice control. One HUD.
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/python-3.12-blue" alt="Python 3.12"/>
   <img src="https://img.shields.io/badge/react-19-61DAFB" alt="React 19"/>
   <img src="https://img.shields.io/badge/kotlin-jetpack_compose-7F52FF" alt="Kotlin"/>
-  <img src="https://img.shields.io/badge/tools-316-green" alt="316 Tools"/>
+  <img src="https://img.shields.io/badge/tools-333-green" alt="333 Tools"/>
   <img src="https://img.shields.io/badge/license-MIT-yellow" alt="MIT License"/>
 </p>
 
 ---
 
-JARVIS is a full-stack personal AI assistant that runs entirely on your own machine: Windows 10/11, and Apple Silicon Macs in beta. It routes requests to local or cloud LLMs, acts on your computer through 316 audited tools across 81 modules, and presents everything through a cinematic heads-up display you can control by voice or keyboard. Each request sends the model only the tools it is likely to need, and simple commands skip the model altogether, so replies start quickly. New installs start with a guided onboarding wizard, and the assistant name, wake word, and branding are fully configurable.
+JARVIS is a full-stack personal AI assistant that runs entirely on your own machine: Windows 10/11 and Apple Silicon Macs. It routes requests to local or cloud LLMs, acts on your computer through 333 audited tools across 84 modules, and presents everything around a glowing globe you can control by voice or keyboard. Each request sends the model only the tools it is likely to need, and simple commands skip the model altogether, so replies start quickly. New installs start with a guided onboarding wizard, and the assistant name, wake word, and branding are fully configurable.
 
 Say it, see it happen, stay in control.
 
-> **macOS beta — testers wanted.** The Mac port passes its automated checks on a GitHub-hosted Mac, but it has
-> not yet been driven by hand on a real one. If you have an Apple Silicon Mac, follow [docs/MACOS.md](docs/MACOS.md)
-> (about ten minutes) and tell us what works with the
-> [macOS test report](https://github.com/ankitjha67/JARVIS/issues/new?template=macos-test-report.yml) form.
+![Jarvis on a Mac](screenshots/mac-chat.webp)
 
 ## Screenshots
 
-Taken from a demo profile (sample to-dos, messages and health readings; live weather and news).
+Taken from version 1.8.9 with made-up sample data.
 
-| Console | Desk |
-|---------|------|
-| ![Console](screenshots/jarvis-hud-console.png) | ![Desk](screenshots/jarvis-hud-desk.png) |
+| It asks before it does something you could regret | The Desk: your day on one page |
+|---|---|
+| ![A card asks whether an email may be sent](screenshots/mac-ask.webp) | ![To-dos, messages and events](screenshots/mac-desk.webp) |
 
-| Weather and air quality | Health |
-|-------------------------|--------|
-| ![Weather](screenshots/jarvis-hud-weather.png) | ![Health](screenshots/jarvis-hud-health.png) |
+| Weather | The AI on your computer, with a recommendation |
+|---|---|
+| ![Weather today and for seven days](screenshots/mac-weather.webp) | ![Settings, Models](screenshots/mac-models.webp) |
 
-| Situation (news) | Connections |
-|------------------|-------------|
-| ![Situation](screenshots/jarvis-hud-situation.png) | ![Connections](screenshots/jarvis-hud-connections.png) |
-
-| Life tab | Audit | Repair | Settings |
-|----------|-------|--------|----------|
-| ![Life](screenshots/jarvis-hud-life.png) | ![Audit](screenshots/jarvis-hud-audit.png) | ![Repair](screenshots/jarvis-hud-repair.png) | ![Settings](screenshots/jarvis-hud-settings.png) |
+| On Windows | Settings on Windows |
+|---|---|
+| ![The Windows window](screenshots/windows-console.webp) | ![Settings, Models, on Windows](screenshots/windows-models.webp) |
 
 ## Key Features
 
 ### First-Run Onboarding
 
-New installs launch a 6-step guided wizard: welcome screen with animated core visual, name your assistant (any name you like), choose who answers (the AI on this computer or your Claude plan), connect an LLM provider (paste a cloud API key or start a local server), pick a theme, and launch. The entire setup takes about 30 seconds and stores everything locally.
+The first start asks for a name, who answers (the AI on this computer or your Claude plan) and, for the AI on this computer, which model: one is recommended for your memory and graphics card, and Jarvis downloads it. On a Mac this is one page; on Windows it is a short series of steps, with a key for a cloud provider and a theme too. Everything is stored on your computer.
 
 ### Configurable Assistant Name
 
@@ -114,7 +107,7 @@ standing figure of light that waves, points, presents, nods or types.
 - **Switch by voice**: "switch to the fastest model", "use the Claude Opus model", "which model are you using", "check for new models", "go back to automatic"
 - **Streaming responses** with token-by-token output and model attribution
 
-### Computer Control (316 tools across 81 modules)
+### Computer Control (333 tools across 84 modules)
 
 **Desktop and Windows**
 - Search and launch installed applications
@@ -279,15 +272,14 @@ Simple voice commands like "mute", "open Chrome", "weather", "timer for 5 minute
 
 ### Heads-Up Display
 
-The HUD is built with React 19, TypeScript, and Zustand, rendered in a pywebview/WebView2 frameless window. On a Mac, `mac/` holds a native SwiftUI app with the same look.
+The HUD is built with React 19, TypeScript, and Zustand, rendered in a pywebview/WebView2 frameless window. On a Mac, `mac/` holds a native SwiftUI app with the same look, built from Apple's own Liquid Glass controls.
 
 - **Core Visual**: glowing particle globe that reflects agent state (idle, listening, thinking, acting, awaiting approval, error)
 - **Related cards**: load, processes, network, weather, to-dos, agenda, inbox or news, only when the request was about them
 - **Transcript**: the last request and its answer; the full conversation is behind the history button
 - **Steps**: what Jarvis is doing right now stands under the globe; every finished step is in Audit
 - **Approval Cards**: exact action details with Allow/Deny controls, keyboard operable
-- **3 Themes**: Ion (cyan), Holographic OS, Sovereign Executive
-- **Onboarding Wizard**: guided first-run setup for new installs
+- **Colours**: a blue globe with gold accents, or gold with blue; Windows has more themes
 - **Navigation**: Console (Chat on the Mac), Desk and Settings. Weather, Runs, Audit and Repair have shortcuts and show in the bar only while they are open or need you
 - **Local model**: Settings → Models lists open models for Ollama, recommends one for this computer, and downloads, switches or deletes them
 
@@ -507,9 +499,11 @@ built-in catalogue or a community list, and its tools appear alongside the built
 
 | Machine | What was checked |
 |---|---|
-| **Windows 11 Home** laptop: Intel Core i5-12500H (12 cores), 16 GB RAM, NVIDIA RTX 3050 Laptop (4 GB VRAM), 1536×864 display | Everything is developed and run here: 618 automated tests, the HUD driven in a browser, weather, news feeds, the base map and the after-quit wake launch against live services |
+| **MacBook Pro**: M5 Pro, 24 GB, macOS 27 | The Mac app in daily use: installing and updating it, answers from Ollama and from a Claude plan, voice, downloading and deleting a model, and more than 900 automated tests |
+| **Windows 11 laptop** | The setup file (new, update, removal), automatic updates and answers from a Claude plan |
+| **Windows 11 Home** laptop of the original project (up to 1.7.3): Intel Core i5-12500H (12 cores), 16 GB RAM, NVIDIA RTX 3050 Laptop (4 GB VRAM), 1536×864 display | 618 automated tests, the HUD driven in a browser, weather, news feeds, the base map and the after-quit wake launch against live services |
 | **GitHub-hosted Windows runner** (`windows-latest`) | Automated tests, self-check, core start, and a clean install from the release bundle |
-| **GitHub-hosted Mac** (`macos-15`, Apple Silicon) | Automated tests, 12 real-desktop tests, self-check, HUD launch, and a clean install from the release bundle. **No person has used Jarvis on a Mac yet** — see [docs/MACOS.md](docs/MACOS.md) |
+| **GitHub-hosted Mac** (`macos-15`, Apple Silicon) | Automated tests, 12 real-desktop tests, self-check, HUD launch, and a clean install from the release bundle (original project). What is still untried on a Mac: [docs/MACOS.md](docs/MACOS.md) |
 
 Not yet tested on real hardware or accounts: any wearable (including the Galaxy Watch route), any keyed map,
 weather, news or call provider, Slack / Discord / Teams and the other channel connectors, calendar feeds, the
@@ -530,7 +524,7 @@ JARVIS
 |   |-- Provider Router (8 providers, health tracking, fallback)
 |   |-- Policy Engine (tier enforcement, taint tracking)
 |   |-- Fast-Path Intent Matcher (instant commands)
-|   |-- Tool Registry (316 tools across 81 modules, pydantic validation)
+|   |-- Tool Registry (333 tools across 84 modules, pydantic validation)
 |   |-- Background Task Engine (SQLite, checkpointing)
 |   |-- Deep Research Pipeline (5-stage with verification)
 |   |-- Routine Engine (scheduled proactive tasks)
@@ -540,10 +534,12 @@ JARVIS
 |   |-- Scheduler (cron-like task scheduling)
 |   +-- Self-Heal (automatic service recovery)
 |
-|-- React 19 HUD (TypeScript + Zustand)
+|-- Mac app (SwiftUI, Liquid Glass)
+|
+|-- React 19 HUD for Windows (TypeScript + Zustand)
 |   |-- pywebview / WebView2 frameless window
 |   |-- Real-time WebSocket connection
-|   |-- 3 cinematic themes
+|   |-- Themes, blue with gold by default
 |   +-- Responsive layout
 |
 +-- Android App (Kotlin + Jetpack Compose)
@@ -574,7 +570,7 @@ To build from source instead, follow the steps below.
 
 | Requirement | How to get it |
 |-------------|---------------|
-| Windows 10/11 or macOS 13+ (Apple Silicon, beta) | — |
+| Windows 10/11 or macOS 14+ (Apple Silicon) | — |
 | Python 3.12+ | Install **uv** (the Python manager): `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 \| iex"` on Windows, or `curl -LsSf https://astral.sh/uv/install.sh \| sh` on macOS/Linux. uv handles Python for you. |
 | Node.js 18+ | [nodejs.org](https://nodejs.org/) — download the LTS installer |
 | An LLM provider | **Local (free):** install [LM Studio](https://lmstudio.ai/) or [Ollama](https://ollama.com/) and load a model. **Cloud:** grab an API key from OpenAI, Anthropic, Google Gemini, OpenRouter, Groq, or NVIDIA NIM. |
@@ -598,13 +594,15 @@ git clone https://github.com/smitvalture/jarvis.git && cd jarvis
 uv run jarvis
 ```
 
-A window opens with the **onboarding wizard**: name your assistant, choose a privacy mode, connect an LLM, and pick a theme — about 30 seconds. You can change all of these later in Settings.
+A window opens and asks for a name, who answers and which model. You can change all of these later in Settings.
+
+`uv run jarvis` shows the web window on a Mac too. The native Mac app is built with `uv run python install/make-start.py`.
 
 ### 3. Using JARVIS
 
 - **Type** a message in the command bar and press Enter.
 - **Voice**: say "Hey Jarvis" (or your custom wake word), or press **Ctrl+Alt+J** to focus the command bar.
-- **Background mode (Windows)**: closing the window keeps JARVIS running in the notification area. The wake word and hotkey still bring it back. Right-click the tray icon to quit.
+- **Background mode**: closing the window keeps JARVIS running, in the notification area on Windows and in the menu bar on a Mac. The wake word and hotkey still bring it back. Quit from the icon there.
 - **Kill switch**: **Ctrl+Alt+Backspace** cancels every running action and denies all pending approvals.
 
 ### Self-Check
@@ -623,7 +621,7 @@ Checks every platform feature (key store, shell, clipboard, windows, audio, scre
 | `npm: command not found` | Install Node.js first (see step 1). |
 | "All providers failed" | Open Settings → ensure your LLM is running and the model is loaded. Run `uv run jarvis --doctor` for details. |
 | LM Studio connected but chat fails | Upgrade LM Studio to the latest version. If the problem persists, pin your model name in Jarvis Settings. |
-| Window closed and JARVIS is gone | On Windows it minimizes to the tray — look for the icon near the clock. |
+| Window closed and JARVIS is gone | It is still running: look for the icon near the clock on Windows, or in the menu bar on a Mac. |
 | Wake word does nothing after quitting | Check Settings → Voice (wake word on) and Settings → Background (keep listening after quit). The listener shows its own icon near the clock; `data\sentinel.log` records what the microphone picked up (numbers only, never words). |
 | Weather shows the wrong city | IP-based location can be off by a city. Set `location` in Settings. |
 | Jarvis says it cannot do something it should | Only likely tools are offered per request. Ask again naming the task, or set `tool_selection` to `all` in Settings. |
@@ -634,7 +632,8 @@ Checks every platform feature (key store, shell, clipboard, windows, audio, scre
 |---------|-------|--------|
 | Ctrl+Alt+J | Ctrl+Option+J | Summon JARVIS and focus the command bar |
 | Ctrl+Alt+Backspace | Ctrl+Option+Delete | Kill switch: cancel all runs, deny pending approvals |
-| Ctrl+1 … Ctrl+7 | same | Console, Audit, Repair, Settings, Runs, Desk, Weather |
+| Ctrl+1 … Ctrl+7 | | Console, Audit, Repair, Settings, Runs, Desk, Weather |
+| | ⌘1 … ⌘6, ⌘, | Chat, Desk, Weather, Runs, Audit, Repair, Settings |
 
 ### Run Center and document review
 
@@ -699,7 +698,7 @@ JARVIS/
 |   |-- gateway.py        # Hub class, WebSocket server, lifecycle
 |   |-- orchestrator.py   # Agent loop, tool dispatch
 |   |-- providers/        # LLM provider implementations
-|   |-- tools/            # 316 tools across 81 modules
+|   |-- tools/            # 333 tools across 84 modules
 |   |-- desk.py           # The Desk snapshot and briefing
 |   |-- weather_providers.py, maps.py, health.py, channels.py, news_sources.py, call_providers.py   # provider layers
 |   |-- phone.py          # Paired phone web app (home network, off by default)
@@ -719,7 +718,7 @@ JARVIS/
 |-- ui/                   # React HUD
 |   |-- src/
 |   |   |-- App.tsx       # Main application
-|   |   |-- Onboarding.tsx # First-run onboarding wizard
+|   |   |-- Onboarding.tsx # First start on Windows
 |   |   |-- Hud.tsx       # HUD layout and core visual
 |   |   |-- Console.tsx   # Console view
 |   |   |-- Desk.tsx, Weather.tsx, Traffic.tsx   # Desk, weather and map views
@@ -729,8 +728,9 @@ JARVIS/
 |-- android/              # Companion app
 |   +-- app/src/main/java/com/jarvis/app/
 |-- install/              # Installers, the Windows setup (setup.nsi) and make-release.py
-|-- tests/                # Test suite (618 tests)
-+-- screenshots/          # HUD screenshots
+|-- tests/                # Test suite (more than 900 tests)
+|-- mac/                  # Native Mac app (SwiftUI)
++-- screenshots/          # Pictures for this page (sample data)
 ```
 
 ## Contributing

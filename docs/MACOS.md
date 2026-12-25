@@ -1,4 +1,7 @@
-# JARVIS on macOS — beta, testers wanted
+# JARVIS on macOS
+
+> The Mac app is in daily use on a MacBook Pro (M5 Pro, macOS 27). This page is from the time before it, and still lists what nobody
+> has tried on a Mac. The report form below belongs to the original project.
 
 JARVIS started as a Windows app. The macOS port is new. Every push is checked on a GitHub-hosted Apple
 Silicon Mac: the test suite, a `--doctor` self-check, starting the core, and a desktop test that opens a real

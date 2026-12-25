@@ -211,4 +211,4 @@ Not tried: the daily look on Windows with the real GitHub, from start to end, an
 Not tried: a real microphone conversation from start to end, and all of the speaking on a real Windows PC.
 Not tried at all: the floating globe on a real Windows PC (focus, taskbar, see-through, scaling, two monitors).
 Not tried by hand yet: a real microphone in a real room, the new Windows window on a real Windows PC.
-The pictures in `screenshots/` other than the console still show the look before this.
+The pictures in `screenshots/` were taken from 1.8.9 with sample data; take them again when the look changes.
