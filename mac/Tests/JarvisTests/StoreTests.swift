@@ -272,3 +272,11 @@ private func online(_ extra: [String: JSON] = [:]) -> (Store, () -> [JSON], () -
     busy.performActionForItem(at: try #require(busy.items.firstIndex { $0.title == "Stop Listening" }))
     #expect(sent().last?["type"] == "run.cancel")
 }
+
+@Test func theClaudePlanGoesFirstAndComesOutAgain() {
+    let on = Ai.claude.patch(order: ["ollama", "openai"])
+    #expect(on.privacy_mode == "hybrid" && on.routing.order.strings == ["claude", "ollama", "openai"] && Ai(on) == .claude)
+    let off = Ai.local.patch(order: on.routing.order.strings)
+    #expect(off.privacy_mode == "local" && off.routing.order.strings == ["ollama", "openai"] && Ai(off) == .local)
+    #expect(Ai(["privacy_mode": "hybrid", "routing": off.routing]) == .other)
+}

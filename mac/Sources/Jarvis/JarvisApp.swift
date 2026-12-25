@@ -311,11 +311,11 @@ struct LinkBanner: View {
     }
 }
 
-/// First start: a name and a privacy choice. Everything else has a sensible default and lives in Settings.
+/// First start: a name and who answers. Everything else has a sensible default and lives in Settings.
 struct WelcomeSheet: View {
     @Environment(Store.self) private var store
     @State private var name = ""
-    @State private var privacy = "local"
+    @State private var ai = Ai.local
 
     var body: some View {
         VStack(spacing: 18) {
@@ -325,21 +325,19 @@ struct WelcomeSheet: View {
                 .multilineTextAlignment(.center).foregroundStyle(.secondary)
             Form {
                 TextField("Name", text: $name, prompt: Text("Jarvis"))
-                Picker("Privacy", selection: $privacy) {
-                    ForEach(privacyModes, id: \.id) { Text($0.name).tag($0.id) }
-                }
-                Text(privacyModes.first { $0.id == privacy }?.help ?? "").font(.callout).foregroundStyle(.secondary)
+                Picker("Answers come from", selection: $ai) { Text("AI on this Mac").tag(Ai.local); Text("My Claude subscription").tag(Ai.claude) }
+                Text(ai.help).font(.callout).foregroundStyle(.secondary)
             }
             .formStyle(.grouped).scrollDisabled(true).scrollContentBackground(.hidden)
             Button("Get Started") {
                 let clean = String(name.trimmingCharacters(in: .whitespaces).prefix(40))
-                store.patch(["assistant_name": .string(clean.isEmpty ? "Jarvis" : clean), "privacy_mode": .string(privacy),
-                             "onboarding_complete": true])
+                store.patch(ai.patch(order: store.settings.routing.order.strings))
+                store.patch(["assistant_name": .string(clean.isEmpty ? "Jarvis" : clean), "onboarding_complete": true])
             }
             .buttonStyle(.ion(.primary)).keyboardShortcut(.defaultAction)
         }
         .padding(28).frame(width: 460).background { Backdrop() }.foregroundStyle(Ion.text)
-        .onAppear { name = store.name; privacy = store.settings.privacy_mode.string ?? "local" }
+        .onAppear { name = store.name; ai = Ai(store.settings) == .claude ? .claude : .local }
         .interactiveDismissDisabled()
     }
 }

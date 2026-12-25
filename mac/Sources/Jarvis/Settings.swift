@@ -198,12 +198,56 @@ private struct GeneralSettings: View {
 private let providerStates = ["ok": "Ready", "no_key": "Needs a key", "unreachable": "Not reachable", "error": "Error", "no_model": "Choose a model",
                               "blocked": "Blocked by the privacy setting", "testing": "Testing…", "unknown": "Checking…"]
 
+/// Who answers: the model on this Mac, the owner's own Claude plan, or something they set up in detail (`other`).
+enum Ai: String {
+    case local, claude, other
+
+    init(_ settings: JSON) {
+        self = (settings.privacy_mode.string ?? "local") == "local" ? .local
+            : settings.routing.mode.string == "auto" && settings.routing.order.strings.first == "claude" ? .claude : .other
+    }
+
+    func patch(order: [String]) -> JSON {
+        let others = order.filter { $0 != "claude" }
+        return ["privacy_mode": .string(self == .claude ? "hybrid" : "local"),
+                "routing": ["mode": "auto", "pins": [:], "order": .array(((self == .claude ? ["claude"] : []) + others).map { .string($0) })]]
+    }
+
+    var help: String {
+        switch self {
+        case .local: "Free and private: nothing you ask leaves this Mac. Uses about 4 GB of memory while it works."
+        case .claude: "Smarter, and lighter for this Mac. Needs Claude Code, signed in with your own plan. Requests go to Anthropic and count towards your limits. If Claude can't answer, the AI on this Mac does."
+        case .other: "Set up in detail below and under Privacy."
+        }
+    }
+}
+
+private struct AiChoice: View {
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        let ai = Ai(store.settings)
+        Section("Who answers") {
+            Picker("Answers come from", selection: Binding(get: { ai }, set: { if $0 != .other { store.patch($0.patch(order: store.settings.routing.order.strings)) } })) {
+                Text("AI on this Mac").tag(Ai.local); Text("My Claude subscription").tag(Ai.claude)
+                if ai == .other { Text("My own mix").tag(Ai.other) }
+            }
+            Help(ai.help)
+            if ai == .claude, let claude = store.providers.first(where: { $0.id == "claude" }), claude.state != "blocked" {
+                if claude.state == "ok" { Label("Claude is ready", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
+                else { Label("\(claude.detail.str) Until then the AI on this Mac answers.", systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
+            }
+        }
+    }
+}
+
 private struct ModelSettings: View {
     @Environment(Store.self) private var store
     private let uses = [("agent", "Working with tools"), ("quick", "Short commands"), ("code", "Code"), ("reasoning", "Analysis and planning"),
                         ("vision", "Images and screens"), ("long", "Long documents")]
 
     var body: some View {
+        AiChoice()
         let routing = store.settings.routing
         let testing = store.providers.contains { $0.state.string == "testing" }
         Section {
