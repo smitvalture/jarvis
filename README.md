@@ -559,11 +559,11 @@ Download the file for your system from the [latest release](https://github.com/s
 
 - **Mac (Apple Silicon, macOS 14 or newer)**: open the `.dmg`, drag Jarvis onto Applications and open it there. The app is not
   signed by Apple, so allow it once under System Settings → Privacy & Security → Open Anyway.
-- **Windows 10/11**: unpack the whole `.zip` and double-click `Install or Update Jarvis`. It needs no administrator rights.
-  `install\Uninstall-Jarvis.ps1` removes the shortcuts again.
+- **Windows 10/11**: open the `-Setup.exe`. It needs no administrator rights. The file is not signed, so Windows may ask first:
+  More info → Run anyway. Remove Jarvis under Settings → Apps → Installed apps.
 
-Node.js is not needed. The first start asks before it downloads Python and its packages, which takes several minutes.
-Later versions come from inside the app: Settings → General → Version → Check for Updates.
+Node.js is not needed. Python and its packages are downloaded once, which takes several minutes.
+Later versions install themselves (Settings → General → Version). See [docs/START.md](docs/START.md).
 
 To build from source instead, follow the steps below.
 
@@ -725,7 +725,7 @@ JARVIS/
 |   +-- vite.config.ts
 |-- android/              # Companion app
 |   +-- app/src/main/java/com/jarvis/app/
-|-- install/              # Installers used by the release bundles
+|-- install/              # Installers, the Windows setup (setup.nsi) and make-release.py
 |-- tests/                # Test suite (618 tests)
 +-- screenshots/          # HUD screenshots
 ```

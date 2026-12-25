@@ -171,21 +171,33 @@ window is parked beside the screens instead of hidden, because showing it again 
 Known limit: over loudspeakers no local model hears a "stop" spoken exactly while Jarvis's own voice sounds; it is caught in
 the pauses (`hearing.stops_over`). The way out would be to subtract the sound being played from the microphone (echo cancelling).
 
-A release: raise the version in `src/jarvis/__init__.py`, `pyproject.toml` and `uv.lock`, commit, run `install/make-release.py`, and
-publish both files of `dist/` with the tag `v<version>`. The installed apps look only at the latest release of
-`smitvalture/jarvis` and take the file that ends in `-Mac.dmg` or `-Windows.zip`, checked against GitHub's fingerprint (`updates.py`).
-The last step is `mac/Sources/Jarvis/Update.swift` or `install/Update-Jarvis.ps1`. The Mac app is not notarized; that needs a paid
-Apple Developer account and would end the "Open Anyway" step and the repeated questions about the microphone.
-An update is as trustworthy as the GitHub account: the fingerprint comes from the same place as the file, and the Mac signature
-is ad hoc, so it proves only that the app is complete. To close that, sign the releases with a key that is kept away from GitHub
+A release: raise the version in `src/jarvis/__init__.py`, `pyproject.toml` and `uv.lock`, commit, run `install/make-release.py`
+(needs Xcode and `brew install makensis`), and publish the three files of `dist/` with the tag `v<version>`. The installed apps look
+only at the latest release of `smitvalture/jarvis` and take the file that ends in `-Mac.dmg` or `-Setup.exe`, checked against GitHub's
+fingerprint (`updates.py`). 1.8.0 and 1.8.1 on Windows look for `-Windows.zip`; drop the zip when nobody has those any more.
+
+Automatic updates: `Hub._update_loop` looks once a day, `data/update/waiting.json` says what waits. It is installed at the next start:
+on a Mac before the first window (`Update.installWaiting`), on Windows by the setup file with `/UPDATE` (`_setup_takes_over` in
+`__main__.py`). The note becomes `tried.json` before the attempt, so a bad update is tried once and never keeps Jarvis from starting.
+`setup.nsi` is only the window around `Update-Jarvis.ps1 -Quiet`; if the packages cannot be installed, that puts the old files back.
+A project folder with `.git` never updates itself, unless the setup file has been used in it.
+
+The Mac app, also the download, is signed with the certificate named in `git config jarvis.sign` (from
+`security find-identity -v -p codesigning`). With it macOS keeps the permissions from one version to the next; the owner's name can be
+read in it. It is valid until 2027-11-29. A build without it is signed ad hoc, and then permissions are lost with the update.
+It is not notarized; that needs a paid Apple Developer account and would end the "Open Anyway" step.
+An update is as trustworthy as the GitHub account: the fingerprint comes from the same place as the file, and nobody checks who
+signed the new app. To close that, sign the releases with a key that is kept away from GitHub
 (Ed25519; the public half goes into `updates.py`, checked before `unpack`). Whoever makes releases has to look after that key.
-On a Mac that builds Jarvis itself, `git config jarvis.sign <fingerprint>` (from `security find-identity -v -p codesigning`) signs the
-app with that certificate, so that macOS keeps its permissions from one build to the next. The downloads never carry it.
+
+Windows over SSH: a program started from an SSH session cannot follow uv's folder links (os error 448), so the updater fails there.
+Start it in the user's own session, for example with a scheduled task.
 Own names: `wake.called()` is the name of this computer, set by `WakeListener.apply(name=)`. With another name than Jarvis the
 "hey jarvis" model is not used, only the written words count, and the name counts only when somebody is addressed.
 macOS never asks an app to quit while a sheet is open; `AppDelegate.sheetOpened` switches that off for all sheets.
 
-Not tried: the new package and the updater on a real Windows PC, and two computers with different names in one room.
+Tried on a real Windows 11 laptop: the setup file (new, update, removal), a failing update, the waiting update and "Restart now".
+Not tried: the daily look on Windows with a real GitHub sign-in, and two computers with different names in one room.
 
 Not tried: a real microphone conversation from start to end, and all of the speaking on a real Windows PC.
 Not tried at all: the floating globe on a real Windows PC (focus, taskbar, see-through, scaling, two monitors).

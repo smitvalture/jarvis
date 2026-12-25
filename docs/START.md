@@ -4,15 +4,18 @@
 The files are on the [release page](https://github.com/smitvalture/jarvis/releases/latest). The project is private, so sign in to GitHub first.
 - **Mac** (Apple Silicon): open `Jarvis-…-Mac.dmg` and drag Jarvis onto Applications. macOS refuses the first start, because the
   app is not signed by Apple: System Settings → Privacy & Security → scroll down → Open Anyway. That is needed once.
-- **Windows:** unpack the whole `Jarvis-…-Windows.zip` (right-click → Extract All) and double-click `Install or Update Jarvis`. If Windows
-  says that it protected your PC: More info → Run anyway. A Jarvis that is there already is updated.
+- **Windows:** open `Jarvis-…-Setup.exe`. If Windows says that it protected your PC: More info → Run anyway. A Jarvis that is there
+  already is updated. To remove it: Settings → Apps → Installed apps → Jarvis; settings and conversations stay unless you tick them.
 
-The first start on a Mac asks before it downloads Python and its packages (about 1.5 GB on the disk).
+Python and its packages are downloaded once: about 3 GB on Windows, about 1.5 GB on a Mac, which asks at the first start.
 For answers Jarvis needs [Ollama](https://ollama.com) with a model, or a key of a model provider.
 
 ## Update it
-Settings → General → Version → Check for Updates, then Update and Restart. Settings and conversations stay. Jarvis asks GitHub only
-when you press the button. Because the project is private, it needs a sign-in: it uses the one of GitHub's `gh` program if
+It updates itself. Once a day Jarvis asks GitHub for a newer version, downloads it quietly and installs it the next time Jarvis
+starts, or at once with Settings → General → Restart Now. The switch "Install updates automatically" is there too; without it,
+Check for Updates does the same by hand. Settings and conversations stay. An update that did not work is not tried again by itself.
+
+Once per device it needs a sign-in, because the project is private: it uses the one of GitHub's `gh` program if
 that is on the computer. Otherwise make a key once on github.com (Settings → Developer settings → Fine-grained tokens;
 only the repository `jarvis`; Contents: Read-only) and paste it where the update page asks for it.
 The version before stays: on a Mac in the Trash, on Windows in `Jarvis-before-update-<date>` next to the Jarvis folder.
@@ -53,8 +56,9 @@ at "Listen for “Hey Jarvis”" the microphone stays off until you set it again
 
 On a Mac, System Settings → Privacy & Security also has to allow Jarvis: Microphone (to hear), Accessibility (to close
 windows and type), Screen Recording (only to look at the screen) and Automation (windows and keys, through System Events).
-Jarvis → Settings → Permissions shows what is allowed at this moment, and "Allow…" makes macOS ask. After an update of
-the downloaded app macOS forgets them, although the switches in System Settings still look on: press "Allow…" again.
+Jarvis → Settings → Permissions shows what is allowed at this moment, and "Allow…" makes macOS ask. From
+1.8.2 on they stay after an update. After the step to 1.8.2 itself macOS has forgotten them, although the switches in System
+Settings still look on: press "Allow…" once more.
 
 ## Things to say
 | | |
@@ -89,7 +93,7 @@ While a game runs on Windows, Jarvis turns the microphone off and takes its mode
     npm --prefix ui run build                         after a change in ui/, the Windows window
     swift test --package-path mac                     the tests of the Mac app
     .venv/bin/python install/make-start.py            builds the Mac app next to the project, after a change in mac/
-    .venv/bin/python install/make-release.py          makes both downloads of a release in dist/ (on a Mac)
+    .venv/bin/python install/make-release.py          makes the downloads of a release in dist/ (on a Mac, with NSIS)
 
 Ours: `work.py`, `steady.py`, `hearing.py`, `ears.py`, `phonon.py`, `models.py`, `kokoro.py`, `game_rest.py`, `providers/ollama_native.py`,
 `updates.py`, `tools/work_tools.py`, `tools/tidy_tools.py`, `tools/laptop_tools.py`, `tests/test_work.py`, `checks/`.
