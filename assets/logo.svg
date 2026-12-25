@@ -1,80 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <title>Jarvis</title>
   <defs>
-    <radialGradient id="core" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#00f0ff" stop-opacity="0.9"/>
-      <stop offset="60%" stop-color="#0088cc" stop-opacity="0.6"/>
-      <stop offset="100%" stop-color="#003366" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="bg" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#0a1628"/>
-      <stop offset="100%" stop-color="#050d1a"/>
-    </radialGradient>
-    <filter id="glow">
-      <feGaussianBlur stdDeviation="6" result="blur"/>
-      <feMerge>
-        <feMergeNode in="blur"/>
-        <feMergeNode in="SourceGraphic"/>
-      </feMerge>
-    </filter>
-    <filter id="glow-strong">
-      <feGaussianBlur stdDeviation="12" result="blur"/>
-      <feMerge>
-        <feMergeNode in="blur"/>
-        <feMergeNode in="SourceGraphic"/>
-      </feMerge>
-    </filter>
+    <linearGradient id="room" x1="256" y1="0" x2="256" y2="512" gradientUnits="userSpaceOnUse"><stop stop-color="#0E2C5C"/><stop offset=".55" stop-color="#071833"/><stop offset="1" stop-color="#030A1A"/></linearGradient>
+    <radialGradient id="light" cx="256" cy="256" r="235" gradientUnits="userSpaceOnUse"><stop stop-color="#1E8BFF" stop-opacity=".75"/><stop offset=".6" stop-color="#1566D6" stop-opacity=".28"/><stop offset="1" stop-color="#1566D6" stop-opacity="0"/></radialGradient>
+    <linearGradient id="band" x1="120" y1="80" x2="400" y2="440" gradientUnits="userSpaceOnUse"><stop stop-color="#BDEBFF"/><stop offset=".5" stop-color="#45B8FF"/><stop offset="1" stop-color="#1A7DF0"/></linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#FFE3A0"/><stop offset="1" stop-color="#FFB02E"/></linearGradient>
+    <radialGradient id="heart" cx="256" cy="256" r="104" gradientUnits="userSpaceOnUse"><stop stop-color="#fff"/><stop offset=".3" stop-color="#fff"/><stop offset=".5" stop-color="#A6E6FF"/><stop offset=".74" stop-color="#3AA6FF" stop-opacity=".8"/><stop offset="1" stop-color="#1D7DF2" stop-opacity="0"/></radialGradient>
+    <linearGradient id="edge" x1="256" y1="0" x2="256" y2="512" gradientUnits="userSpaceOnUse"><stop stop-color="#fff" stop-opacity=".45"/><stop offset=".35" stop-color="#fff" stop-opacity=".06"/><stop offset="1" stop-color="#7CC8FF" stop-opacity=".22"/></linearGradient>
   </defs>
-
-  <!-- Background circle -->
-  <circle cx="256" cy="256" r="250" fill="url(#bg)" stroke="#0088cc" stroke-width="2" stroke-opacity="0.3"/>
-
-  <!-- Outer ring -->
-  <circle cx="256" cy="256" r="220" fill="none" stroke="#00d4ff" stroke-width="1.5" stroke-opacity="0.2"/>
-  <circle cx="256" cy="256" r="200" fill="none" stroke="#00d4ff" stroke-width="1" stroke-opacity="0.15"/>
-
-  <!-- Arc segments -->
-  <g filter="url(#glow)" opacity="0.7">
-    <path d="M 256 56 A 200 200 0 0 1 436 196" fill="none" stroke="#00d4ff" stroke-width="3" stroke-linecap="round"/>
-    <path d="M 456 256 A 200 200 0 0 1 376 426" fill="none" stroke="#00d4ff" stroke-width="3" stroke-linecap="round"/>
-    <path d="M 256 456 A 200 200 0 0 1 76 316" fill="none" stroke="#00d4ff" stroke-width="3" stroke-linecap="round"/>
-    <path d="M 56 256 A 200 200 0 0 1 136 86" fill="none" stroke="#00d4ff" stroke-width="3" stroke-linecap="round"/>
+  <rect width="512" height="512" rx="116" fill="url(#room)"/>
+  <rect width="512" height="512" rx="116" fill="url(#light)"/>
+  <rect x="1.5" y="1.5" width="509" height="509" rx="114.5" stroke="url(#edge)" stroke-width="3"/>
+  <g stroke="#8FD6FF" stroke-opacity=".6" stroke-width="4" stroke-linecap="round"><path d="M256.00 130.00L256.00 112.00"/><path d="M277.88 131.91L279.79 121.08"/><path d="M299.09 137.60L302.86 127.26"/><path d="M319.00 146.88L324.50 137.35"/><path d="M336.99 159.48L344.06 151.05"/><path d="M352.52 175.01L360.95 167.94"/><path d="M365.12 193.00L374.65 187.50"/><path d="M374.40 212.91L384.74 209.14"/><path d="M380.09 234.12L390.92 232.21"/><path d="M382.00 256.00L400.00 256.00"/><path d="M380.09 277.88L390.92 279.79"/><path d="M374.40 299.09L384.74 302.86"/><path d="M365.12 319.00L374.65 324.50"/><path d="M352.52 336.99L360.95 344.06"/><path d="M336.99 352.52L344.06 360.95"/><path d="M319.00 365.12L324.50 374.65"/><path d="M299.09 374.40L302.86 384.74"/><path d="M277.88 380.09L279.79 390.92"/><path d="M256.00 382.00L256.00 400.00"/><path d="M234.12 380.09L232.21 390.92"/><path d="M212.91 374.40L209.14 384.74"/><path d="M193.00 365.12L187.50 374.65"/><path d="M175.01 352.52L167.94 360.95"/><path d="M159.48 336.99L151.05 344.06"/><path d="M146.88 319.00L137.35 324.50"/><path d="M137.60 299.09L127.26 302.86"/><path d="M131.91 277.88L121.08 279.79"/><path d="M130.00 256.00L112.00 256.00"/><path d="M131.91 234.12L121.08 232.21"/><path d="M137.60 212.91L127.26 209.14"/><path d="M146.88 193.00L137.35 187.50"/><path d="M159.48 175.01L151.05 167.94"/><path d="M175.01 159.48L167.94 151.05"/><path d="M193.00 146.88L187.50 137.35"/><path d="M212.91 137.60L209.14 127.26"/><path d="M234.12 131.91L232.21 121.08"/></g>
+  <g stroke="url(#band)" stroke-width="30">
+    <path d="M403.56 163.79A174 174 0 0 1 298.09 424.83" />
+    <path d="M243.86 429.58A174 174 0 0 1 88.74 208.04" />
+    <path d="M111.75 158.70A174 174 0 0 1 329.54 98.30" />
   </g>
-
-  <!-- Radar lines -->
-  <g stroke="#00d4ff" stroke-opacity="0.1" stroke-width="0.5">
-    <line x1="256" y1="56" x2="256" y2="456"/>
-    <line x1="56" y1="256" x2="456" y2="256"/>
-    <line x1="115" y1="115" x2="397" y2="397"/>
-    <line x1="397" y1="115" x2="115" y2="397"/>
-  </g>
-
-  <!-- Inner rings -->
-  <circle cx="256" cy="256" r="140" fill="none" stroke="#00d4ff" stroke-width="0.5" stroke-opacity="0.15"/>
-  <circle cx="256" cy="256" r="80" fill="none" stroke="#00d4ff" stroke-width="0.5" stroke-opacity="0.15"/>
-
-  <!-- Core glow -->
-  <circle cx="256" cy="256" r="100" fill="url(#core)" filter="url(#glow-strong)"/>
-
-  <!-- Central eye / reactor -->
-  <g filter="url(#glow)">
-    <circle cx="256" cy="256" r="35" fill="#001830" stroke="#00d4ff" stroke-width="2"/>
-    <circle cx="256" cy="256" r="20" fill="#003060" stroke="#00f0ff" stroke-width="1.5"/>
-    <circle cx="256" cy="256" r="8" fill="#00f0ff"/>
-  </g>
-
-  <!-- Corner node dots -->
-  <g fill="#00d4ff" filter="url(#glow)">
-    <circle cx="256" cy="56" r="4"/>
-    <circle cx="456" cy="256" r="4"/>
-    <circle cx="256" cy="456" r="4"/>
-    <circle cx="56" cy="256" r="4"/>
-    <circle cx="397" cy="115" r="3"/>
-    <circle cx="397" cy="397" r="3"/>
-    <circle cx="115" cy="397" r="3"/>
-    <circle cx="115" cy="115" r="3"/>
-  </g>
-
-  <!-- JARVIS text -->
-  <text x="256" y="380" text-anchor="middle" font-family="'Segoe UI', Arial, sans-serif" font-weight="700"
-        font-size="52" letter-spacing="12" fill="#00d4ff" filter="url(#glow)">JARVIS</text>
+  <path d="M345.62 106.85A174 174 0 0 1 389.29 144.15" stroke="url(#gold)" stroke-width="30"/>
+  <circle cx="256" cy="256" r="104" fill="url(#heart)"/>
+  <ellipse cx="256" cy="256" rx="106" ry="36" transform="rotate(-32 256 256)" stroke="#E6F7FF" stroke-opacity=".75" stroke-width="5"/>
+  <circle cx="345.9" cy="199.8" r="11" fill="#FFC04D"/>
 </svg>
