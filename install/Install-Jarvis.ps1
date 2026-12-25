@@ -12,7 +12,7 @@
   To remove Jarvis, run Uninstall-Jarvis.ps1 and delete this folder.
 
 .PARAMETER Unattended
-  Do not ask questions (used by automated tests).
+  Do not ask questions (used by the setup file, which has asked already). uv then goes into this folder.
 
 .PARAMETER NoShortcuts
   Skip the Start Menu and Desktop shortcuts.
@@ -36,11 +36,9 @@ if (-not (Test-Path (Join-Path $root 'ui\dist\index.html'))) {
     throw "The display files (ui\dist) are missing. Download the release bundle rather than the bare source code, or build them with: npm --prefix ui install; npm --prefix ui run build"
 }
 
-if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
-    $localUv = Join-Path $env:USERPROFILE '.local\bin'
-    if (Test-Path (Join-Path $localUv 'uv.exe')) {
-        $env:Path = "$localUv;$env:Path"
-    }
+$tools = Join-Path $root '.tools'
+foreach ($place in (Join-Path $env:USERPROFILE '.local\bin'), $tools) {
+    if (Test-Path (Join-Path $place 'uv.exe')) { $env:Path = "$place;$env:Path" }
 }
 if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
     Say 'Jarvis needs "uv" (a small tool from astral.sh that manages Python). It is not installed yet.'
@@ -48,13 +46,18 @@ if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
         $answer = Read-Host '  Download and install uv now from https://astral.sh/uv ? [Y/n]'
         if ($answer -and $answer -notmatch '^[Yy]') { throw 'uv is required. Install it from https://docs.astral.sh/uv/ and run this installer again.' }
     }
+    if ($Unattended) { $env:UV_UNMANAGED_INSTALL = $tools }  # nothing outside this folder
     Invoke-RestMethod https://astral.sh/uv/install.ps1 | Invoke-Expression
-    $env:Path = "$(Join-Path $env:USERPROFILE '.local\bin');$env:Path"
+    $env:Path = "$tools;$(Join-Path $env:USERPROFILE '.local\bin');$env:Path"
     if (-not (Get-Command uv -ErrorAction SilentlyContinue)) { throw 'uv was installed but is not on PATH yet. Open a new PowerShell window and run this installer again.' }
+}
+if (Test-Path (Join-Path $tools 'uv.exe')) {  # a uv of our own keeps everything here too, so that removing Jarvis removes it
+    if (-not $env:UV_PYTHON_INSTALL_DIR) { $env:UV_PYTHON_INSTALL_DIR = Join-Path $tools 'python' }
+    if (-not $env:UV_CACHE_DIR) { $env:UV_CACHE_DIR = Join-Path $root '.cache\uv' }
 }
 Say "uv: $((uv --version) 2>$null)"
 
-Say 'Installing Python and dependencies (several minutes on the first run; about 3 GB of downloads)...'
+Say 'Installing Python and dependencies (the first time that is about 3 GB of downloads and takes several minutes)...'
 uv sync --locked --no-dev --inexact
 if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed. Check your internet connection and free disk space, then run the installer again.' }
 
@@ -80,6 +83,7 @@ if (-not $NoShortcuts) {
     Say 'Shortcuts added to the Start Menu and the Desktop.'
 }
 
+if ($Unattended) { return }
 Say 'Checking what works on this computer...'
 & (Join-Path $root '.venv\Scripts\python.exe') -m jarvis --doctor
 Write-Host ''

@@ -1,8 +1,9 @@
-"""Makes the two downloads of a release in dist/. Run it on a Mac with Apple's developer tools:
+"""Makes the downloads of a release in dist/. Run it on a Mac with Apple's developer tools and NSIS (brew install makensis):
 
     .venv/bin/python install/make-release.py
 
 Only files that are in git, plus the built display, go in: no settings, no conversations, no keys.
+The Windows zip is there for the update button of 1.8.0 and 1.8.1, which looks for it. Later versions take the setup file.
 """
 
 from __future__ import annotations
@@ -39,17 +40,53 @@ def files() -> list[str]:
     return sorted(names + [p.relative_to(ROOT).as_posix() for p in (ROOT / "ui/dist").rglob("*") if p.is_file()])
 
 
-def windows(names: list[str], out: Path) -> Path:
-    def lines(data: bytes) -> bytes:
-        return data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+def lines(data: bytes) -> bytes:
+    return data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
 
+
+def content(name: str) -> bytes:
+    data = (ROOT / name).read_bytes()
+    return lines(data) if name.endswith((".bat", ".ps1")) else data
+
+
+def windows(names: list[str], out: Path) -> Path:
     out.unlink(missing_ok=True)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.writestr("Install or Update Jarvis.bat", lines((ROOT / "install/Setup (Windows).bat").read_bytes()))
         z.writestr("Read me first.txt", lines(WINDOWS_FIRST.encode()))
         for name in names:
-            data = (ROOT / name).read_bytes()
-            z.writestr(f"app/{name}", lines(data) if name.endswith((".bat", ".ps1")) else data)
+            z.writestr(f"app/{name}", content(name))
+    return out
+
+
+def pictures(folder: Path) -> None:
+    """The logo in the shapes that a Windows setup shows: at the side of the first page and in the corner of the others."""
+    from PIL import Image
+
+    logo = Image.open(ROOT / "assets/logo.png").convert("RGBA")
+    for name, size, side, at, back in (("side", (492, 942), 380, (56, 281), "#050b18"), ("header", (450, 171), 141, (294, 15), "white")):
+        picture = Image.new("RGB", size, back)
+        small = logo.resize((side, side), Image.Resampling.LANCZOS)
+        picture.paste(small, at, small)
+        picture.save(folder / f"{name}.bmp")
+    shutil.copy2(ROOT / "assets/logo.ico", folder)
+
+
+def setup(names: list[str], out: Path, version: str) -> Path:
+    """The setup file for Windows. NSIS makes it on this Mac."""
+    if not (nsis := shutil.which("makensis")):
+        raise SystemExit("The setup file for Windows needs NSIS: brew install makensis")
+    with tempfile.TemporaryDirectory() as folder:
+        app, art, remove = Path(folder) / "app", Path(folder) / "art", Path(folder) / "remove.nsh"
+        for name in names:
+            (target := app / name).parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content(name))
+        art.mkdir()
+        pictures(art)
+        top = sorted({name.split("/")[0] for name in names} - {"data"})
+        remove.write_text("".join(f'{"RMDir /r" if (app / name).is_dir() else "Delete"} "$INSTDIR\\{name}"\n' for name in top), "utf-8")
+        subprocess.run([nsis, "-V2", "-WX", "-INPUTCHARSET", "UTF8", f"-DVERSION={version}", f"-DAPP={app}", f"-DART={art}",
+                        f"-DREMOVE={remove}", f"-DOUT={out}", str(ROOT / "install/setup.nsi")], check=True)
     return out
 
 
@@ -71,5 +108,6 @@ if __name__ == "__main__":
     subprocess.run(["npm", "--prefix", "ui", "run", "build"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     (ROOT / "dist").mkdir(exist_ok=True)
     name = f"Jarvis-{start['version']()}"
-    for made in (windows(files(), ROOT / f"dist/{name}-Windows.zip"), mac(files(), ROOT / f"dist/{name}-Mac.dmg", start["mac"])):
+    for made in (windows(files(), ROOT / f"dist/{name}-Windows.zip"),
+                 setup(files(), ROOT / f"dist/{name}-Setup.exe", start["version"]()), mac(files(), ROOT / f"dist/{name}-Mac.dmg", start["mac"])):
         print("made", made, f"{made.stat().st_size / 1e6:.1f} MB")

@@ -7,6 +7,7 @@ What was added here: work skills for Claude Code, Cursor and React Native, movin
 while a game runs, and settings for local models only.
 
 The Mac download contains uv by Astral, https://github.com/astral-sh/uv, licensed MIT or Apache-2.0.
+The Windows setup file is made with NSIS, https://nsis.sourceforge.io, licensed zlib/libpng.
 
 The original is set as the git remote "upstream", so its updates can be merged:
 

@@ -28,6 +28,7 @@ _WM_APP = 0x8000
 _WM_TRAY = _WM_APP + 1
 _WM_SUMMON = _WM_APP + 2
 _WM_NOTIFY = _WM_APP + 3
+_WM_QUIT_FOR_SETUP = _WM_APP + 4  # sent by install/setup.nsi, after it has asked the user
 _OPEN, _WAKE, _QUIT = 1001, 1002, 1003
 
 
@@ -145,6 +146,7 @@ class Tray:
         # for a running copy of the app; it has no wake toggle (stopping it is its "quit").
         self._title = title
         self._quit_label = quit_label or f"Quit {name}"
+        self.on_setup = on_quit  # quit because the setup wants to replace the files
         self._hwnd = 0
         self._icon = 0
         self._tip = ""
@@ -219,7 +221,7 @@ class Tray:
             window_class.lpszClassName = _CLASS
             window_class.lpfnWndProc = {
                 _WM_TRAY: self._on_icon, _WM_SUMMON: self._on_summon, _WM_NOTIFY: self._on_notify,
-                win32con.WM_TIMER: self._on_timer, win32con.WM_DESTROY: self._on_destroy,
+                _WM_QUIT_FOR_SETUP: self._on_setup, win32con.WM_TIMER: self._on_timer, win32con.WM_DESTROY: self._on_destroy,
                 taskbar_created: self._on_taskbar_created,
             }
             win32gui.RegisterClass(window_class)
@@ -274,6 +276,10 @@ class Tray:
 
     def _on_summon(self, hwnd: int, message: int, wparam: int, lparam: int) -> int:
         self._call(self._on_open)
+        return 0
+
+    def _on_setup(self, hwnd: int, message: int, wparam: int, lparam: int) -> int:
+        self._call(self.on_setup)
         return 0
 
     def _on_icon(self, hwnd: int, message: int, wparam: int, lparam: int) -> int:
