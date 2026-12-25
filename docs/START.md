@@ -7,7 +7,11 @@
   Open `Jarvis-…-Setup.exe`. If Windows says that it protected your PC: More info → Run anyway. A Jarvis that is there already is updated. To remove it: Settings → Apps → Installed apps → Jarvis; settings and conversations stay unless you tick them.
 
 Python and its packages are downloaded once: about 3 GB on Windows, about 1.5 GB on a Mac, which asks at the first start.
-For answers Jarvis needs [Ollama](https://ollama.com) with a model, or a key of a model provider.
+For answers Jarvis needs an AI. You choose which one at the first start, and later in Settings → Models → Who answers:
+- **AI on this computer:** free and private. Needs [Ollama](https://ollama.com) with a model.
+- **My Claude subscription:** needs [Claude Code](https://claude.com/claude-code) on this computer, opened once and signed in with your own Claude plan. Requests go to Anthropic and count towards that plan's limits. If Claude can't answer, the AI on this computer does.
+
+A key of another provider (OpenAI, Google and so on) works too.
 
 ## Update it
 It updates itself. Once a day Jarvis asks GitHub for a newer version, downloads it quietly and installs it the next time Jarvis

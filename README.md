@@ -53,7 +53,7 @@ Taken from a demo profile (sample to-dos, messages and health readings; live wea
 
 ### First-Run Onboarding
 
-New installs launch a 6-step guided wizard: welcome screen with animated core visual, name your assistant (any name you like), choose a privacy mode, connect an LLM provider (paste a cloud API key or start a local server), pick a theme, and launch. The entire setup takes about 30 seconds and stores everything locally.
+New installs launch a 6-step guided wizard: welcome screen with animated core visual, name your assistant (any name you like), choose who answers (the AI on this computer or your Claude plan), connect an LLM provider (paste a cloud API key or start a local server), pick a theme, and launch. The entire setup takes about 30 seconds and stores everything locally.
 
 ### Configurable Assistant Name
 
@@ -104,6 +104,7 @@ Jarvis can change the Core's mood, colours, particle count and speed, and morph 
 standing figure of light that waves, points, presents, nods or types.
 
 ### AI and Language Models
+- **Your own Claude plan**, if you choose it, through the Claude Code program you installed and signed in to yourself. Off until chosen, and the local model steps in when it can't answer
 - **8 LLM providers** out of the box: LM Studio, Ollama, NVIDIA NIM, Anthropic, OpenAI, Google Gemini, OpenRouter, and Groq
 - **Runtime model discovery** from each provider's model list, nothing hardcoded
 - **Automatic routing** with ordered preference lists and health-based fallback
@@ -346,6 +347,7 @@ tried** means nobody has run it with a real key or account yet. Reports from peo
 |---|---|---|
 | LM Studio | on this computer | none needed |
 | Ollama | on this computer | none needed |
+| Claude subscription | cloud | none: Claude Code, signed in with your own plan |
 | NVIDIA NIM | cloud | in Settings → Models |
 | Anthropic | cloud | in Settings → Models |
 | OpenAI | cloud | in Settings → Models |
