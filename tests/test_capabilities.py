@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import sys
 import pytest
+import shutil
 
 from jarvis import tools
 from jarvis.gateway import validate_settings_patch
@@ -112,7 +113,7 @@ def test_delete_and_power_are_t3_and_guarded(tmp_path):
     assert p.classify_call(p.args_model(action="cancel"))[0] == Tier.T1
 
 
-async def test_move_copy_and_recycle_roundtrip(tmp_path):
+async def test_move_copy_and_recycle_roundtrip(tmp_path, monkeypatch):
     src = tmp_path / "a.txt"
     src.write_text("hello")
     mv = REGISTRY["files_move"]
@@ -124,8 +125,10 @@ async def test_move_copy_and_recycle_roundtrip(tmp_path):
         mv.classify_call(mv.args_model(source=str(src), destination=str(tmp_path / "b.txt")))
     await REGISTRY["files_mkdir"].handler(REGISTRY["files_mkdir"].args_model(path=str(tmp_path / "sub" / "deep")))
     assert (tmp_path / "sub" / "deep").is_dir()
+    (trash := tmp_path / "trash").mkdir()  # not the one of whoever runs the tests
+    monkeypatch.setattr("send2trash.send2trash", lambda path: shutil.move(path, trash))
     await REGISTRY["files_delete"].handler(REGISTRY["files_delete"].args_model(path=str(tmp_path / "b.txt")))
-    assert not (tmp_path / "b.txt").exists()
+    assert not (tmp_path / "b.txt").exists() and (trash / "b.txt").exists()
 
 
 def test_settings_validation_for_new_keys():
