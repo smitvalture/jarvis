@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 import threading
 import time
 from typing import Any
@@ -82,21 +83,32 @@ def _gpu() -> dict[str, Any] | None:
         return None
 
 
+def disks() -> list[dict[str, Any]]:
+    """The drives a person knows. macOS also mounts a dozen system volumes, simulators and installer images."""
+    mac = sys.platform == "darwin"
+    out = []
+    for part in psutil.disk_partitions(all=False):
+        mount = part.mountpoint
+        if "cdrom" in part.opts or not part.fstype:
+            continue
+        if mac and mount != "/" and (not mount.startswith("/Volumes/")
+                                     or {"ro", "dontbrowse", "nobrowse"} & set(part.opts.split(","))):
+            continue
+        try:
+            # On a Mac "/" is the small sealed system volume; the user's files count against Data.
+            u = psutil.disk_usage("/System/Volumes/Data" if mac and mount == "/" else mount)
+        except OSError:
+            continue
+        out.append({"mount": mount.rstrip("\\"), "free_gb": round(u.free / 1073741824, 1),
+                    "total_gb": round(u.total / 1073741824, 1), "percent": u.percent})
+    return out
+
+
 def sample() -> dict[str, Any]:
     """One snapshot. Blocking but fast (<5 ms); call from a worker thread."""
     global _last_net
     with _lock:
         vm = psutil.virtual_memory()
-        disks = []
-        for part in psutil.disk_partitions(all=False):
-            if "cdrom" in part.opts or not part.fstype:
-                continue
-            try:
-                u = psutil.disk_usage(part.mountpoint)
-            except OSError:
-                continue
-            disks.append({"mount": part.mountpoint.rstrip("\\"), "free_gb": round(u.free / 1073741824, 1),
-                          "total_gb": round(u.total / 1073741824, 1), "percent": u.percent})
         now = time.monotonic()
         io = psutil.net_io_counters()
         down = up = 0.0
@@ -112,7 +124,7 @@ def sample() -> dict[str, Any]:
             "ram_used_gb": round((vm.total - vm.available) / 1073741824, 1),
             "ram_total_gb": round(vm.total / 1073741824, 1),
             "gpu": _gpu(),
-            "disks": disks,
+            "disks": disks(),
             "net_down_kbps": round(down * 8 / 1000, 1),
             "net_up_kbps": round(up * 8 / 1000, 1),
             "battery": {"percent": batt.percent, "plugged": bool(batt.power_plugged)} if batt else None,

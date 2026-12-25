@@ -41,13 +41,16 @@ LEAN_CORE: frozenset[str] = frozenset({
     "game_start", "project_open", "project_status", "script_run", "claude_task", "git_action", "job_list",
     "job_output", "job_stop", "project_list", "package_add", "app_reload", "device_list", "device_start", "ping_check",
     "files_sort", "files_rename_many", "files_undo_moves", "music_play", "youtube_play", "todo_add", "power_action",
-    "brightness_set", "window_focus", "time_now",
+    "brightness_set", "window_focus", "time_now", "todo_list", "calendar_events", "inbox_list", "files_delete",
+    "clipboard_read",
 })
 LEAN_EXTRAS = 5
 LEAN_CLEAR = 6.0  # two words of the request are in the tool's name
 ALWAYS_FIRST.update(LEAN_CORE)
 # Older doubles that want a path instead of a project's name; project_status, git_action and script_run do it better
-LEAN_HIDDEN = frozenset({"git_status", "project_launch", "quick_volume_set", "security_lock", "error_explain"})
+# (files_search finds what file_find and its like do, weather_get knows the air), and "commit … with the message …" is not about the inbox.
+LEAN_HIDDEN = frozenset({"git_status", "project_launch", "quick_volume_set", "security_lock", "error_explain",
+                         "file_find", "file_name_search", "file_search", "inbox_ingest", "air_quality"})
 
 _STOP = frozenset("""a an the to of in on at for from with by and or is are was be it this that these those my me
 i you your we our can could would should will please do does did have has had what which who how when where
@@ -89,6 +92,7 @@ _SYNONYMS: dict[str, tuple[str, ...]] = {
 }
 
 _WORD = re.compile(r"[a-z][a-z0-9]+")
+_PATH = re.compile(r"(?<!\S)[\"']?(?:~?/|[A-Za-z]:\\)\S*")  # what a file is called says nothing about what to do with it
 
 
 def _stem(word: str) -> str:
@@ -124,6 +128,7 @@ def _indexed(t: Tool) -> tuple[set[str], set[str]]:
 
 
 def _query_words(text: str) -> set[str]:
+    text = _PATH.sub(" ", text)
     words = _tokens(text)
     for raw in _WORD.findall(text.lower()):
         for key in (raw, _stem(raw)):
@@ -150,7 +155,8 @@ def _used_in(messages: list[dict[str, Any]]) -> set[str]:
     names: set[str] = set()
     for m in messages[-24:]:
         for call in m.get("tool_calls") or ():
-            names.add(str(call.get("name", "")))
+            if not str(call.get("id", "")).startswith("fp-"):  # a quick command needs no model, so nothing to offer
+                names.add(str(call.get("name", "")))
     return names
 
 
@@ -168,9 +174,12 @@ def select(text: str, messages: list[dict[str, Any]] | None = None, mode: str = 
     ranked = score(" ".join([*recent_user, text]))
     matched = [t.name for _, t in ranked[:TOP_MATCHES]]
     if mode == "lean":
-        used = {n for n in _used_in((messages or [])[-6:]) if n in REGISTRY}
-        clear = [t.name for value, t in score(text) if value >= LEAN_CLEAR and t.name not in LEAN_CORE | LEAN_HIDDEN]
-        return {n for n in LEAN_CORE if n in REGISTRY} | used | set(clear[:LEAN_EXTRAS])
+        # Within a conversation the list only grows: a tool that left again would cost as long a wait as one that came.
+        offered = {n for n in LEAN_CORE | _used_in(messages or []) if n in REGISTRY}
+        for asked in [text, *(str(m.get("content") or "") for m in messages or [] if m.get("role") == "user")]:
+            clear = [t.name for value, t in score(asked) if value >= LEAN_CLEAR and t.name not in LEAN_CORE | LEAN_HIDDEN]
+            offered |= set(clear[:LEAN_EXTRAS])
+        return offered
     chosen = {n for n in CORE if n in REGISTRY}
     for group in (with_family(_used_in(messages or [])), with_family(set(matched))):
         for name in sorted(group):

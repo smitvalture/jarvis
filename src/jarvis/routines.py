@@ -15,6 +15,8 @@ from typing import Any
 
 import psutil
 
+from . import telemetry
+
 log = logging.getLogger(__name__)
 
 ROUTINE_TYPES = ("morning_briefing", "eod_recap", "health_check", "condition_monitor")
@@ -107,14 +109,9 @@ class RoutineEngine:
         if mem.percent > _HEALTH_THRESHOLDS["memory_percent"]:
             alerts.append(f"Memory usage is high: {mem.percent:.0f}% ({mem.available // (1024**2)} MB free)")
 
-        for part in psutil.disk_partitions():
-            try:
-                usage = psutil.disk_usage(part.mountpoint)
-                if usage.percent > _HEALTH_THRESHOLDS["disk_percent"]:
-                    free_gb = usage.free / (1024**3)
-                    alerts.append(f"Disk {part.device} is {usage.percent:.0f}% full ({free_gb:.1f} GB free)")
-            except (PermissionError, OSError):
-                continue
+        for disk in telemetry.disks():
+            if disk["percent"] > _HEALTH_THRESHOLDS["disk_percent"]:
+                alerts.append(f"Disk {disk['mount']} is {disk['percent']:.0f}% full ({disk['free_gb']:.1f} GB free)")
 
         return {
             "type": "health_check",

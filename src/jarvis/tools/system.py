@@ -21,7 +21,11 @@ class NoArgs(Args):
 @tool("system_status", "Current CPU, memory, GPU, disk, battery and network usage of this computer.",
       NoArgs, Tier.T0, summary=lambda a: "Read system status")
 async def system_status(_: NoArgs) -> dict:
-    return await asyncio.to_thread(telemetry.sample)
+    now = await asyncio.to_thread(telemetry.sample)
+    # Plain names: with "mem_mb" next to "count" the model multiplied the two.
+    apps = [{"name": p["name"], "memory_mb_all_together": p["mem_mb"], "cpu_percent": p["cpu_percent"], "processes": p["count"]}
+            for p in now["top"]]
+    return {**{k: v for k, v in now.items() if k != "top"}, "apps_using_most_memory": apps}
 
 
 class ProcessListArgs(Args):

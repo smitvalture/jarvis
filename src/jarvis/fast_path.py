@@ -26,26 +26,24 @@ def _p(pattern: str, tool: str, args: dict[str, Any] | None, spoken: str) -> Non
 
 # Volume
 _p(r"^(?:set\s+)?volume\s+(?:to\s+)?(\d{1,3})(?:\s*%)?$", "volume_set",
-   None, "Setting volume to {0}%.")
-_p(r"^(?:turn\s+)?(?:volume\s+)?(?:up|louder)(?:\s+(\d{1,3}))?$", "volume_set",
-   None, "Turning volume up.")
-_p(r"^(?:turn\s+)?(?:volume\s+)?(?:down|quieter|softer)(?:\s+(\d{1,3}))?$", "volume_set",
-   None, "Turning volume down.")
+   None, "Okay, volume's at {0}%.")
+_p(r"^(?:turn\s+)?(?:(?:it|the volume|volume)\s+)?(?:up|louder)$", "volume_set", {"change": 10}, "Okay, a bit louder.")
+_p(r"^(?:turn\s+)?(?:(?:it|the volume|volume)\s+)?(?:down|quieter|softer)$", "volume_set", {"change": -10}, "Okay, a bit quieter.")
 _p(r"^mute$", "volume_set", {"mute": True}, "Muted.")
-_p(r"^unmute$", "volume_set", {"mute": False}, "Unmuted.")
+_p(r"^unmute$", "volume_set", {"mute": False}, "Sound's back on.")
 
 # Media playback
-_p(r"^(?:play|resume|unpause)$", "media_control", {"action": "play_pause"}, "Playing.")
+_p(r"^(?:play|resume|unpause)$", "media_control", {"action": "play_pause"}, "There you go.")
 _p(r"^pause$", "media_control", {"action": "play_pause"}, "Paused.")
-_p(r"^(?:next\s+(?:track|song)|skip)$", "media_control", {"action": "next"}, "Skipping to next track.")
-_p(r"^(?:prev(?:ious)?\s+(?:track|song)|go\s+back)$", "media_control", {"action": "previous"}, "Previous track.")
-_p(r"^stop\s+(?:music|playback|playing)$", "media_control", {"action": "stop"}, "Stopped playback.")
+_p(r"^(?:next\s+(?:track|song)|skip)$", "media_control", {"action": "next"}, "Okay, next one.")
+_p(r"^(?:prev(?:ious)?\s+(?:track|song)|go\s+back)$", "media_control", {"action": "previous"}, "Okay, back one.")
+_p(r"^stop\s+(?:music|playback|playing)$", "media_control", {"action": "stop"}, "Okay, stopped.")
 
 # Weather (no location = auto-detect)
 _p(r"^(?:what(?:'s| is) the )?weather(?:\s+report)?$", "weather_get", {}, "Checking the weather.")
 _p(r"^weather\s+(?:in|for|at)\s+(.+)$", "weather_get", None, "Checking weather for {0}.")
 
-_p(r"^(?:how(?:'s| is) the )?(?:air quality|aqi)(?:\s+(?:today|now|outside))?\??$", "weather_get", {}, "Checking the air quality.")
+_p(r"^(?:how(?:'s| is) the )?(?:air quality|aqi)(?:\s+(?:today|now|outside))?\??$", "air_quality", {}, "Checking the air quality.")
 
 # Briefing
 _p(r"^(?:good (?:morning|afternoon|evening)|brief me|(?:give me )?my (?:daily )?briefing|what(?:'s| is) my day(?: look)? like)[.!?]?$",
@@ -53,7 +51,7 @@ _p(r"^(?:good (?:morning|afternoon|evening)|brief me|(?:give me )?my (?:daily )?
 
 # Desk cards ("show me my health data")
 _p(r"^show(?: me)?(?: my| the)? (health|sleep|weather|to-?dos?|tasks|messages|inbox|news|headlines|traffic|"
-   r"calendar|schedule|agenda|memos|desk)(?: data| card| list)?[.!?]?$", "desk_show", None, "Here it is.")
+   r"calendar|schedule|agenda|memos|desk)(?: data| card| list)?[.!?]?$", "desk_show", None, "Here you go.")
 
 # Language models ("switch to the fastest model", "use the claude opus model", "which model are you using")
 _p(r"^(?:switch|change|go back) to (?:the )?(fastest|quickest|smartest|strongest|latest|newest|best|automatic|auto|default)"
@@ -69,30 +67,26 @@ _p(r"^what(?:'s| is) the time\??$", "time_now", {}, "Checking the time.")
 _p(r"^what time is it\??$", "time_now", {}, "Checking the time.")
 
 # System
-_p(r"^(?:lock|lock\s+(?:the\s+)?(?:pc|computer|screen))$", "power_lock", {}, "Locking the screen.")
+_p(r"^(?:lock|lock\s+(?:the\s+)?(?:pc|computer|screen))$", "power_lock", {}, "Locking up. See you in a bit.")
 _p(r"^(?:sleep|go\s+to\s+sleep|sleep\s+(?:the\s+)?(?:pc|computer))$", "power_action", {"action": "sleep"},
-   "Putting the computer to sleep.")
+   "Okay, off to sleep.")
 
 # Apps
 # Only a plain name. "open beedee in cursor" or "close the app that eats my memory" is for the model to understand,
 # and so is "start …": that can be a game, a script or a simulator.
 _NAME = (r"((?!(?:the|my|a|an|this|that|it|all|everything)\b)[\w.+-]+"
          r"(?:\s+(?!(?:in|on|and|then|for|with|to|at|from|project|repo|file|folder|page|site|website|app|please)\b)[\w.+-]+)?)[.!]?")
-_p(rf"^open\s+{_NAME}$", "apps_open", None, "Opening {0}.")
-_p(rf"^close\s+{_NAME}$", "window_close", None, "Closing {0}.")
+_p(rf"^open\s+{_NAME}$", "apps_open", None, "Opening {0} now.")
+_p(rf"^close\s+{_NAME}$", "window_close", None, "Okay, closing {0}.")
 
 # Screenshot
-_p(r"^(?:take\s+a\s+)?screenshot$", "screen_capture", {}, "Taking a screenshot.")
-
-# Clipboard
-_p(r"^(?:what(?:'s| is) (?:in|on) (?:my )?clipboard|show clipboard|paste)$",
-   "clipboard_read", {}, "Reading clipboard.")
+_p(r"^(?:take\s+a\s+)?screenshot$", "screen_capture", {"save": True}, "Taking a screenshot.")
 
 # Timers
-_p(r"^(?:set\s+(?:a\s+)?)?timer\s+(?:for\s+)?(\d+\s*(?:s|m|h|sec|min|hour|second|minute)[a-z]*)[.!]?$", "timer_set", None, "Setting timer for {0}.")
-_p(r"^(?:start\s+)?stopwatch$", "stopwatch", {"action": "start"}, "Stopwatch started.")
-_p(r"^stop\s+stopwatch$", "stopwatch", {"action": "stop"}, "Stopwatch stopped.")
-_p(r"^lap$", "stopwatch", {"action": "lap"}, "Lap recorded.")
+_p(r"^(?:set\s+(?:a\s+)?)?timer\s+(?:for\s+)?(\d+\s*(?:s|m|h|sec|min|hour|second|minute)[a-z]*)[.!]?$", "timer_set", None, "Okay, {0}, starting now.")
+_p(r"^(?:start\s+)?stopwatch$", "stopwatch", {"action": "start"}, "Okay, the stopwatch is running.")
+_p(r"^stop\s+stopwatch$", "stopwatch", {"action": "stop"}, "Okay, stopped the stopwatch.")
+_p(r"^lap$", "stopwatch", {"action": "lap"}, "Got that lap.")
 
 
 def _build_args(pattern_args: dict[str, Any] | None, tool: str, groups: tuple[str, ...]) -> dict[str, Any]:
@@ -100,12 +94,7 @@ def _build_args(pattern_args: dict[str, Any] | None, tool: str, groups: tuple[st
         return dict(pattern_args)
 
     if tool == "volume_set":
-        if groups and groups[0]:
-            val = int(groups[0])
-            return {"percent": min(val, 100)}
-        if pattern_args and "mute" in pattern_args:
-            return dict(pattern_args)
-        return {"change": 10} if "up" in str(groups) else {"change": -10}
+        return {"percent": min(int(groups[0]), 100)}
 
     if tool == "model_switch":
         target = next((g for g in groups if g), "").strip()

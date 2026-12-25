@@ -173,8 +173,10 @@ def summarise(report: dict[str, Any]) -> str:
         if today.get("precip_chance") is not None:
             line += f" with a {today['precip_chance']:.0f}% chance of rain"
         parts.append(line + ".")
-    parts.append(f"Humidity {cur['humidity']:.0f}%, wind {cur['wind_speed']:.0f} {units['wind']} "
-                 f"{cur['wind_compass']}.".replace(" .", "."))
+    if cur["humidity"] is not None:
+        parts.append(f"Humidity {cur['humidity']:.0f}%.")
+    if cur["wind_speed"] is not None:
+        parts.append(f"Wind {cur['wind_speed']:.0f} {units['wind']} {cur['wind_compass'] or ''}".strip() + ".")
     lead = air.get("primary") or {}
     if lead.get("id") in ("in", "eu") and lead.get("value") is not None:
         scale = "Indian" if lead["id"] == "in" else "European"
@@ -185,6 +187,37 @@ def summarise(report: dict[str, Any]) -> str:
         parts.append(f"Air quality index {air['us_aqi']:.0f}, {air['category'].lower()}"
                      + (f", mainly {air['dominant']}." if air.get("dominant") else "."))
     return " ".join(parts)
+
+
+def spoken(report: dict[str, Any]) -> str:
+    """The same the way somebody would tell you. The card has the rest."""
+    cur, air = report["current"], report.get("air") or {}
+    text = f"{cur['condition']} in {report['place']['name'].split(',')[0]}, {cur['temperature']:.0f}{report['units']['temperature']}"
+    text += f", but it feels like {cur['feels_like']:.0f}." if abs(cur["feels_like"] - cur["temperature"]) >= 2 else "."
+    # What is still to come today: rain that is over needs no umbrella
+    left = [h for h in report["hourly"] if h["time"][:10] == str(cur["time"])[:10]] or report["daily"][:1]
+    rain = max((h["precip_chance"] for h in left if h.get("precip_chance") is not None), default=None)
+    codes = [h.get("code") or 0 for h in left]
+    snow = any(c in (71, 73, 75, 77, 85, 86) for c in codes)
+    if (cur["code"] or 0) >= 51:  # it rains or snows now, and that has just been said
+        pass
+    elif rain is not None and rain >= 50 and not snow:
+        text += f" Take an umbrella, the chance of rain is {rain:.0f}%."
+    elif rain is not None and rain <= 20 and max(codes) < 51:
+        text += " It should stay dry today."
+    return f"{text} {spoken_air(air)}".strip()
+
+
+def spoken_air(air: dict[str, Any], index: bool = False) -> str:
+    lead = air.get("primary") or {}
+    category = lead.get("category") or air.get("category") or ""
+    if category.lower() in ("", "unknown"):
+        return ""
+    value = lead.get("value") if lead.get("value") is not None else air.get("us_aqi")
+    if not index or value is None:
+        return f"Air quality is {category.lower()}."
+    main = lead.get("dominant") or air.get("dominant")
+    return f"Air quality is {category.lower()}, the index is {value:.0f}" + (f", mostly {main}." if main else ".")
 
 
 def build_report(place: dict[str, Any], units: str, forecast: dict[str, Any],
@@ -210,7 +243,7 @@ def build_report(place: dict[str, Any], units: str, forecast: dict[str, Any],
         "code": cur.get("weather_code"),
         "condition": describe_code(cur.get("weather_code")),
         "temperature": cur.get("temperature_2m"),
-        "feels_like": cur.get("apparent_temperature"),
+        "feels_like": cur.get("apparent_temperature") if cur.get("apparent_temperature") is not None else cur.get("temperature_2m"),
         "humidity": cur.get("relative_humidity_2m"),
         "dew_point": _at(hourly, "dew_point_2m", hi),
         "pressure": cur.get("pressure_msl"),
@@ -284,7 +317,7 @@ def build_report(place: dict[str, Any], units: str, forecast: dict[str, Any],
     if providers:
         report["source"] = wp.source_text(str(providers.get("forecast") or ""), air)
     report["advisories"] = advisories(report)
-    report["summary"] = summarise(report)
+    report["summary"], report["spoken"] = summarise(report), spoken(report)
     # Short strings for the model and for callers that predate the detailed report.
     t = unit_labels["temperature"]
     report["location"] = place["name"]
@@ -430,7 +463,7 @@ def for_model(report: dict[str, Any], detail: str) -> dict[str, Any]:
     hourly = report["hourly"][:12:3]  # every third hour for the next twelve
     if detail == "full":
         return {k: v for k, v in report.items() if k != "today"}
-    return {"location": report["location"], "summary": report["summary"], "units": report["units"],
+    return {"location": report["location"], "summary": report["summary"], "spoken": report["spoken"], "units": report["units"],
             "current": report["current"], "next_hours": hourly, "daily": report["daily"],
             "air_quality": {k: v for k, v in (report.get("air") or {}).items() if k != "next_24h"} or None,
             "advisories": report["advisories"], "source": report["source"]}
@@ -480,7 +513,7 @@ async def air_quality(a: AirQualityArgs) -> dict:
     if not air:
         raise ToolError("No air-quality reading is available for that place right now.")
     return {"location": report["location"], **{k: v for k, v in air.items() if k != "next_24h"},
-            "next_24h_range": [air.get("low_24h"), air.get("peak_24h")]}
+            "next_24h_range": [air.get("low_24h"), air.get("peak_24h")], "spoken": spoken_air(air, index=True)}
 
 
 class WeatherProvidersArgs(Args):

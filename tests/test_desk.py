@@ -111,6 +111,7 @@ def test_report_has_every_panel_field():
     assert [p["label"] for p in air["pollutants"]] == ["PM2.5", "PM10", "NO₂", "O₃", "SO₂", "CO"]
     assert air["peak_24h"] == 246 and air["low_24h"] == 223
     assert "256" in report["summary"] and "Delhi" in report["summary"]
+    assert "Delhi, 1" not in report["summary"] and "umbrella" in report["spoken"] and "km/h" not in report["spoken"]
 
 
 def test_advisories_follow_the_numbers():

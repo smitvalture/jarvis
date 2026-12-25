@@ -363,6 +363,7 @@ def test_in_local_mode_no_text_goes_to_a_voice_on_the_internet(monkeypatch):
     asked = []
     monkeypatch.setattr(speech, "_synthesize_edge_tts", lambda *a: asked.append("edge") or b"x")
     monkeypatch.setattr(speech.kokoro, "synthesize", lambda *a: (_ for _ in ()).throw(RuntimeError("broken")))
+    monkeypatch.setattr(speech.phonon, "synthesize", lambda *a: (_ for _ in ()).throw(RuntimeError("broken")))
     with pytest.raises(RuntimeError):
         speech.synthesize("a secret", "kokoro", {**config.DEFAULT_SETTINGS, "privacy_mode": "local"})
     assert asked == []

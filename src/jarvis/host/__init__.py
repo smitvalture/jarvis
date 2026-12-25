@@ -156,9 +156,10 @@ def tone_wav(freq: float, ms: int, volume: float = 0.35) -> bytes:
     return buffer.getvalue()
 
 
-def play_wav(wav: bytes) -> None:
-    """Play a WAV through the default output and wait for it to finish."""
-    _need("play_wav", "Audio playback")(wav)
+def play_wav(wav: bytes, cancel: Any = None) -> None:
+    """Play a WAV through the default output and wait for it to finish, or (on a Mac) for `cancel` to be set."""
+    play = _need("play_wav", "Audio playback")
+    play(wav, cancel) if cancel is not None and IS_MAC else play(wav)
 
 
 def beep(freq: int = 1000, ms: int = 400) -> None:

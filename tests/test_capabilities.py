@@ -305,7 +305,7 @@ def test_speech_segmenter_cuts_one_utterance_and_ignores_room_noise():
     from jarvis.wake import FRAME, SpeechSegmenter
 
     rng = np.random.default_rng(0)
-    seg = SpeechSegmenter()
+    seg = SpeechSegmenter(lambda samples: float(np.abs(samples).max() > 100))   # the real detector: test_voice.py
     out = []
 
     def feed(amplitude: float, frames: int) -> None:
@@ -560,7 +560,7 @@ def test_the_name_inside_or_after_a_request_carries_the_whole_request():
     w = _listener(seen, listen=True)
     w._fire_final(1.0, "Open the calculator", True, "Open the calculator, Jarvis")   # name said last
     assert seen == [("early", ""), ("partial", "Open the calculator")] and w.capturing
-    assert w._heard_in_window                              # so a pause closes the window instead of the full wait
+    assert w._capture_parts                              # so a pause closes the window instead of the full wait
     w._finish_capture()
     assert seen[-1] == ("final", "Open the calculator")
 
@@ -568,7 +568,7 @@ def test_the_name_inside_or_after_a_request_carries_the_whole_request():
     alone = _listener(seen, listen=True)
     alone._fire_early(0.9, "speech")
     alone._fire_final(1.0, "", True, "Jarvis")
-    assert not alone._heard_in_window                      # just the name: wait the full time for the request
+    assert not alone._capture_parts                      # just the name: wait the full time for the request
 
 
 def test_a_half_heard_hey_jarvis_needs_only_roughly_matching_words():
@@ -634,7 +634,7 @@ def test_a_sentence_followed_by_the_name_after_a_pause_is_the_request():
     assert seen == [] and not w.capturing
     w._fire_early(0.9, "speech")                                      # then the name, after a pause
     w._fire_final(1.0, "", True, "Jarvis")
-    assert seen == [("early", ""), ("partial", "Open the calculator.")] and w._heard_in_window
+    assert seen == [("early", ""), ("partial", "Open the calculator.")] and w._capture_parts
     w._finish_capture()
     assert seen[-1] == ("final", "Open the calculator")
 

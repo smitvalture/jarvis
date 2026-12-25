@@ -160,12 +160,12 @@ def _noticed_keys() -> dict[str, str]:
         return {}
 
 
-def _remember_noticed(keys: dict[str, str]) -> None:
+def _remember_noticed(keys: dict[str, str], now: datetime) -> None:
     import json
 
     from .config import DATA_DIR
 
-    cutoff = (datetime.now() - timedelta(days=21)).date().isoformat()
+    cutoff = (now - timedelta(days=21)).date().isoformat()
     kept = {k: v for k, v in keys.items() if v >= cutoff}
     try:
         (DATA_DIR / NOTICED_FILE_NAME).write_text(json.dumps(kept), "utf-8")
@@ -217,7 +217,7 @@ def notice(report: dict[str, Any] | None, messages: list[dict[str, Any]], now: d
                                     noticed_in=w["in"], noticed_detail=w["detail"], auto_key=w["key"]))
         seen[w["key"]] = today
     if added:
-        _remember_noticed(seen)
+        _remember_noticed(seen, now)
     return added
 
 

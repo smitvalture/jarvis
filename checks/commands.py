@@ -64,7 +64,7 @@ async def main() -> None:
     talk = "talk" in sys.argv
 
     async def ask(text: str):
-        offered = tools.schemas(relevance.select(text, [], "lean"))
+        offered = tools.schemas(relevance.select(text, [*steady.GREETING, *before], "lean"))
         began = time.perf_counter()
         done = None
         new = {"role": "user", "content": text, "note": steady.note(datetime.now())}

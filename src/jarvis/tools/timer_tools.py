@@ -119,6 +119,11 @@ _stopwatch: dict[str, Any] = {"running": False, "start_time": 0.0, "elapsed": 0.
 @tool("stopwatch", "Start, stop, lap, or reset a stopwatch.",
       StopwatchArgs, Tier.T0, summary=lambda a: f"Stopwatch: {a.action}")
 async def stopwatch(a: StopwatchArgs) -> dict:
+    def told(seconds: float) -> str:
+        minutes, rest = divmod(round(seconds), 60)
+        parts = [f"{n} {unit}{'' if n == 1 else 's'}" for n, unit in ((minutes, "minute"), (rest, "second")) if n]
+        return " ".join(parts) or "no time at all"
+
     now = time.time()
     if a.action == "start":
         if _stopwatch["running"]:
@@ -130,13 +135,15 @@ async def stopwatch(a: StopwatchArgs) -> dict:
         if _stopwatch["running"]:
             _stopwatch["elapsed"] += now - _stopwatch["start_time"]
             _stopwatch["running"] = False
-        return {"status": "stopped", "elapsed_s": round(_stopwatch["elapsed"], 2)}
+        return {"status": "stopped", "elapsed_s": round(_stopwatch["elapsed"], 2),
+                "spoken": f"Stopped at {told(_stopwatch['elapsed'])}."}
     elif a.action == "lap":
         if not _stopwatch["running"]:
             raise ToolError("Stopwatch is not running.")
         elapsed = _stopwatch["elapsed"] + (now - _stopwatch["start_time"])
         _stopwatch["laps"].append(round(elapsed, 2))
-        return {"lap": len(_stopwatch["laps"]), "elapsed_s": round(elapsed, 2), "laps": _stopwatch["laps"]}
+        return {"lap": len(_stopwatch["laps"]), "elapsed_s": round(elapsed, 2), "laps": _stopwatch["laps"],
+                "spoken": f"Lap {len(_stopwatch['laps'])}, {told(elapsed)}."}
     else:
         _stopwatch.update({"running": False, "start_time": 0.0, "elapsed": 0.0, "laps": []})
         return {"status": "reset"}

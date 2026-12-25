@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Any
 
 GREETING: list[dict[str, Any]] = [{"role": "user", "content": "Hello Jarvis."},
-                                  {"role": "assistant", "content": "Hello. What can I do for you?"}]
+                                  {"role": "assistant", "content": "Hey. What do you need?"}]
 PAUSE_S = 15 * 60  # after a quarter of an hour it is a new subject
 MAX_MESSAGES = 24  # about six commands; on a MacBook with full memory Ollama forgets what it read soon after that
 MAX_LETTERS = 24_000  # about 7000 tokens; the skills and the answer need the rest of the context

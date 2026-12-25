@@ -41,8 +41,9 @@ class VolumeArgs(Args):
 def _volume(a: VolumeArgs) -> dict:
     if a.percent is None and a.change is None and a.mute is None:
         raise ToolError("Give percent, change or mute.")
+    mute = False if a.mute is None and (a.percent or a.change or 0) > 0 else a.mute  # "louder" means to hear something
     if host.IS_MAC:
-        return host.mac.volume(a.percent, a.change, a.mute)
+        return host.mac.volume(a.percent, a.change, mute)
     if not host.IS_WINDOWS:
         raise host.unsupported("Volume control")
     vol = _endpoint()
@@ -51,8 +52,8 @@ def _volume(a: VolumeArgs) -> dict:
     if target is not None:
         target = max(0, min(100, target))
         vol.SetMasterVolumeLevelScalar(target / 100, None)
-    if a.mute is not None:
-        vol.SetMute(1 if a.mute else 0, None)
+    if mute is not None:
+        vol.SetMute(1 if mute else 0, None)
     return {"volume_percent": round(vol.GetMasterVolumeLevelScalar() * 100), "muted": bool(vol.GetMute())}
 
 

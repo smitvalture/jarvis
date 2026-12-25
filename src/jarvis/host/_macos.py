@@ -11,17 +11,21 @@ refuses, the error says exactly which switch to turn on.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import plistlib
 import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any
 
 from ..errors import ToolError
+
+log = logging.getLogger(__name__)
 
 ACCESSIBILITY_HELP = (
     "macOS has not allowed Jarvis to control other apps. Open System Settings → Privacy & Security → "
@@ -125,12 +129,34 @@ def clipboard_change_count() -> int | None:
         return None
 
 
-def play_wav(wav: bytes) -> None:
+def play_wav(wav: bytes, cancel: Any = None) -> None:
+    """Play a clip to its end, or until `cancel` is set. Inside this process, because afplay needs almost a second to
+    start and finish, which is a long silence between two sentences."""
+    try:
+        import objc
+        from AppKit import NSSound
+
+        with objc.autorelease_pool():
+            sound = NSSound.alloc().initWithData_(wav)
+            if sound is not None and sound.play():
+                # its own "finished" needs a main loop, which the core does not have; the length is known
+                (cancel or threading.Event()).wait(min(600.0, sound.duration() + 0.03))
+                sound.stop()
+                return
+    except Exception:
+        log.debug("playing inside the process failed, using afplay", exc_info=True)
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
         tmp.write(wav)
         path = tmp.name
     try:
-        _run(["/usr/bin/afplay", path], timeout=180)
+        if cancel is None:
+            _run(["/usr/bin/afplay", path], timeout=180)
+            return
+        player = subprocess.Popen(["/usr/bin/afplay", path])
+        while player.poll() is None:
+            if cancel.wait(0.05):
+                player.terminate()
+        player.wait()
     finally:
         try:
             os.unlink(path)
@@ -159,8 +185,14 @@ def list_voices() -> list[dict[str, str]]:
     return sorted(voices.values(), key=lambda v: (v["gender"] != "male", v["name"]))
 
 
-def speak(text: str, voice: str = "") -> None:
-    _run(["/usr/bin/say", *(["-v", voice] if voice else [])], text_in=text, timeout=120)
+def speech(text: str, voice: str = "") -> bytes:
+    """What the system voice makes of the text, as a WAV: played like every other clip, so it can be stopped."""
+    with tempfile.TemporaryDirectory(prefix="jarvis-voice-") as folder:
+        path = os.path.join(folder, "voice.wav")
+        _run(["/usr/bin/say", "-o", path, "--data-format=LEI16@22050", *(["-v", voice] if voice else [])],
+             text_in=text, timeout=60)
+        with open(path, "rb") as f:
+            return f.read()
 
 
 # -- session ----------------------------------------------------------------------------------------

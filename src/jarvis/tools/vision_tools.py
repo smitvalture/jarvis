@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from datetime import datetime
+from pathlib import Path
 
 from pydantic import Field
 
@@ -11,9 +13,16 @@ from ..policy import Tier
 from .registry import Args, tool
 
 
+def _pictures() -> Path:
+    # ponytail: the usual places; a Pictures folder that was moved elsewhere needs SHGetKnownFolderPath
+    home = Path.home()
+    return next((p for p in (home / "OneDrive" / "Pictures", home / "Pictures") if p.is_dir()), home)
+
+
 class ScreenshotArgs(Args):
     monitor: int = Field(0, ge=0, le=4, description="Monitor number (0 = primary)")
     region: list[int] | None = Field(None, description="[x, y, w, h] crop region")
+    save: bool = Field(False, description="Keep it as a file for the user instead of looking at it")
 
 
 @tool("screen_capture", "Take a screenshot of the screen or a region.",
@@ -22,6 +31,10 @@ async def screen_capture(a: ScreenshotArgs) -> dict:
     from ..vision import capture_screen
     region_tuple = tuple(a.region) if a.region and len(a.region) == 4 else None
     img = await asyncio.to_thread(capture_screen, a.monitor, region_tuple)
+    if a.save:
+        path = _pictures() / f"Screenshot {datetime.now():%Y-%m-%d at %H.%M.%S}.png"
+        await asyncio.to_thread(path.write_bytes, img)
+        return {"path": str(path), "spoken": f"Done, the screenshot is in {path.parent.name}."}
     b64 = base64.b64encode(img).decode()
     return {"image_base64": b64, "size_bytes": len(img), "format": "png"}
 
