@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
-import subprocess
+import re
 
 from pydantic import Field
 
@@ -15,18 +15,42 @@ from .registry import Args, ToolError, tool
 _NO_WINDOW = host.NO_WINDOW
 
 
+# Looking at a repository must not run what its own settings name: hooks, a file watcher, a signature or diff program.
+_LOOK = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "log.showSignature=false")
+_LOOK_ENV = {"GIT_OPTIONAL_LOCKS": "0", "GIT_NO_LAZY_FETCH": "1"}
+_DIFF = ("diff", "--no-ext-diff", "--no-textconv")
+
+
 async def _git(args: list[str], cwd: str) -> str:
-    proc = await asyncio.create_subprocess_exec(
-        "git", *args,
-        cwd=cwd,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-        creationflags=_NO_WINDOW,
-    )
-    out, err = await asyncio.wait_for(proc.communicate(), timeout=30)
-    if proc.returncode != 0:
-        raise ToolError(f"git {args[0]} failed: {err.decode('utf-8', errors='replace')[:400]}")
-    return out.decode("utf-8", errors="replace")
+    settings = await _call(["config", "-z", "--show-scope", "--get-regexp", r"^filter\..*\.(clean|smudge|process)$"], cwd)
+    entries = settings[1].split("\0")
+    for scope, entry in zip(entries[::2], entries[1::2], strict=False):
+        if scope in ("local", "worktree") and not re.fullmatch(r"git-lfs [\w %-]+", entry.partition("\n")[2]):
+            raise ToolError("This repository names a program that git would run on its files, so Jarvis does not look into it.")
+    code, out, err = await _call(args, cwd)
+    if code != 0:
+        raise ToolError(f"git {args[0]} failed: {err[:400]}")
+    return out
+
+
+async def _call(args: list[str], cwd: str) -> tuple[int, str, str]:
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "git", *_LOOK, *args,
+            cwd=cwd,
+            env={**os.environ, **_LOOK_ENV},
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            creationflags=_NO_WINDOW,
+        )
+    except FileNotFoundError as exc:
+        raise ToolError("Git is not installed.") from exc
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), timeout=30)
+    except TimeoutError as exc:
+        proc.kill()
+        raise ToolError(f"git {args[0]} took too long.") from exc
+    return proc.returncode or 0, out.decode("utf-8", errors="replace"), err.decode("utf-8", errors="replace")
 
 
 def _resolve_cwd(directory: str) -> str:
@@ -50,7 +74,7 @@ class DiffArgs(Args):
       DiffArgs, Tier.T0, summary=lambda a: f"Git diff{'(staged)' if a.staged else ''}")
 async def codereview_diff(a: DiffArgs) -> dict:
     cwd = _resolve_cwd(a.directory)
-    cmd = ["diff"]
+    cmd = [*_DIFF]
     if a.staged:
         cmd.append("--staged")
     if a.path:
@@ -99,12 +123,12 @@ class BlameArgs(Args):
       BlameArgs, Tier.T0, summary=lambda a: f"Blame: {a.file}")
 async def codereview_blame(a: BlameArgs) -> dict:
     cwd = _resolve_cwd(a.directory)
-    cmd = ["blame", "--porcelain"]
+    cmd = ["blame", "--no-textconv", "--porcelain"]
     if a.start_line and a.end_line:
         cmd += [f"-L{a.start_line},{a.end_line}"]
     elif a.start_line:
         cmd += [f"-L{a.start_line},+50"]
-    cmd.append(a.file)
+    cmd += ["--", a.file]
     text = await _git(cmd, cwd)
     return {"blame": text[:12000], "truncated": len(text) > 12000}
 
@@ -123,10 +147,11 @@ class StatsArgs(Args):
       StatsArgs, Tier.T0, summary=lambda a: "Git diff stats")
 async def codereview_stats(a: StatsArgs) -> dict:
     cwd = _resolve_cwd(a.directory)
-    cmd = ["diff", "--stat"]
+    cmd = [*_DIFF, "--stat"]
     if a.staged:
         cmd.append("--staged")
     if a.ref:
-        cmd.append(a.ref)
+        cmd += ["--end-of-options", a.ref]
+    cmd.append("--")
     text = await _git(cmd, cwd)
     return {"stats": text.strip() or "No changes.", "truncated": False}

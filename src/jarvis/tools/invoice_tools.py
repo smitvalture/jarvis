@@ -123,7 +123,7 @@ async def invoice_list(a: InvoiceListArgs) -> dict:
 
 
 class InvoiceGetArgs(Args):
-    invoice_number: str = Field(..., description="Invoice number (e.g. INV-0001)")
+    invoice_number: str = Field(..., pattern=r"^INV-\d+$", description="Invoice number (e.g. INV-0001)")
 
 
 @tool("invoice_get", "Retrieve full details of an invoice.",
@@ -140,7 +140,7 @@ async def invoice_get(a: InvoiceGetArgs) -> dict:
 # ---------------------------------------------------------------------------
 
 class InvoiceStatusArgs(Args):
-    invoice_number: str = Field(..., description="Invoice number")
+    invoice_number: str = Field(..., pattern=r"^INV-\d+$", description="Invoice number")
     status: str = Field(..., description="New status: draft, sent, paid, overdue, cancelled")
 
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -30,9 +31,16 @@ def _dir() -> Path:
     return _RUNBOOKS_DIR
 
 
+def _file(name: str) -> Path:
+    """Always a file in the folder of the runbooks: the name comes from the model."""
+    slug = re.sub(r"[^\w-]+", "-", name.lower()).strip("-")
+    if not slug:
+        raise ToolError("That name has no letters or digits.")
+    return _dir() / f"{slug}.json"
+
+
 def _load(name: str) -> dict[str, Any]:
-    slug = name.lower().replace(" ", "-")
-    path = _dir() / f"{slug}.json"
+    path = _file(name)
     if not path.exists():
         raise ToolError(f"Runbook '{name}' not found. Use runbook_list to see available runbooks.")
     return json.loads(path.read_text("utf-8"))
@@ -60,7 +68,8 @@ class RunbookCreateArgs(Args):
       RunbookCreateArgs, Tier.T0,
       summary=lambda a: f"Create runbook: {a.name}")
 async def runbook_create(a: RunbookCreateArgs) -> dict:
-    slug = a.name.lower().replace(" ", "-")
+    path = _file(a.name)
+    slug = path.stem
     runbook: dict[str, Any] = {
         "name": a.name,
         "slug": slug,
@@ -73,7 +82,6 @@ async def runbook_create(a: RunbookCreateArgs) -> dict:
         "last_run": None,
         "run_count": 0,
     }
-    path = _dir() / f"{slug}.json"
     path.write_text(json.dumps(runbook, ensure_ascii=False, indent=2), "utf-8")
     return {"created": a.name, "slug": slug, "steps": len(a.steps)}
 
@@ -180,11 +188,9 @@ async def runbook_run(a: RunbookRunArgs) -> dict:
                 break
         results.append(entry)
 
-    slug = rb["slug"]
     rb["run_count"] = rb.get("run_count", 0) + 1
     rb["last_run"] = time.strftime("%Y-%m-%d %H:%M:%S")
-    path = _dir() / f"{slug}.json"
-    path.write_text(json.dumps(rb, ensure_ascii=False, indent=2), "utf-8")
+    _file(a.name).write_text(json.dumps(rb, ensure_ascii=False, indent=2), "utf-8")
 
     ok = sum(1 for r in results if r["status"] == "ok")
     return {"runbook": rb["name"], "executed": len(results), "succeeded": ok,
@@ -203,8 +209,7 @@ class RunbookDeleteArgs(Args):
       RunbookDeleteArgs, Tier.T1, sensitive=True,
       summary=lambda a: f"Delete runbook: {a.name}")
 async def runbook_delete(a: RunbookDeleteArgs) -> dict:
-    slug = a.name.lower().replace(" ", "-")
-    path = _dir() / f"{slug}.json"
+    path = _file(a.name)
     if not path.exists():
         raise ToolError(f"Runbook '{a.name}' not found.")
     path.unlink()

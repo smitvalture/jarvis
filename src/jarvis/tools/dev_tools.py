@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-import subprocess
 from pathlib import Path
 
 from pydantic import Field
 
 from ..policy import Tier
+from .codereview_tools import _DIFF, _git
 from .registry import Args, ToolError, tool
 
 
@@ -30,14 +30,7 @@ class GitStatusArgs(Args):
 @tool("git_status", "Show git status of a repository.",
       GitStatusArgs, Tier.T0, summary=lambda a: f"Git status: {a.path[:40]}")
 async def git_status(a: GitStatusArgs) -> dict:
-    try:
-        cwd = _validate_repo_path(a.path)
-        result = await asyncio.to_thread(
-            subprocess.run, ["git", "status", "--porcelain", "-b"],
-            capture_output=True, text=True, timeout=10, cwd=cwd)
-        return {"output": result.stdout[:3000], "returncode": result.returncode}
-    except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
-        raise ToolError(f"Git not available: {exc}")
+    return {"output": (await _git(["status", "--porcelain", "-b"], _validate_repo_path(a.path)))[:3000], "returncode": 0}
 
 
 class GitLogArgs(Args):
@@ -48,14 +41,8 @@ class GitLogArgs(Args):
 @tool("git_log", "Show recent git commits.",
       GitLogArgs, Tier.T0, summary=lambda a: f"Git log: {a.path[:40]}")
 async def git_log(a: GitLogArgs) -> dict:
-    try:
-        cwd = _validate_repo_path(a.path)
-        result = await asyncio.to_thread(
-            subprocess.run, ["git", "log", f"--max-count={a.limit}", "--oneline", "--no-decorate"],
-            capture_output=True, text=True, timeout=10, cwd=cwd)
-        return {"commits": result.stdout[:3000], "returncode": result.returncode}
-    except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
-        raise ToolError(f"Git not available: {exc}")
+    text = await _git(["log", f"--max-count={a.limit}", "--oneline", "--no-decorate"], _validate_repo_path(a.path))
+    return {"commits": text[:3000], "returncode": 0}
 
 
 class GitDiffArgs(Args):
@@ -66,14 +53,8 @@ class GitDiffArgs(Args):
 @tool("git_diff", "Show git diff (working tree or staged).",
       GitDiffArgs, Tier.T0, taints=True, summary=lambda a: f"Git diff: {a.path[:40]}")
 async def git_diff(a: GitDiffArgs) -> dict:
-    cmd = ["git", "diff"] + (["--staged"] if a.staged else [])
-    try:
-        cwd = _validate_repo_path(a.path)
-        result = await asyncio.to_thread(
-            subprocess.run, cmd, capture_output=True, text=True, timeout=10, cwd=cwd)
-        return {"diff": result.stdout[:5000], "truncated": len(result.stdout) > 5000}
-    except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
-        raise ToolError(f"Git not available: {exc}")
+    text = await _git([*_DIFF, *(["--staged"] if a.staged else [])], _validate_repo_path(a.path))
+    return {"diff": text[:5000], "truncated": len(text) > 5000}
 
 
 class ErrorExplainArgs(Args):

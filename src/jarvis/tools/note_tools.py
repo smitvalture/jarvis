@@ -118,7 +118,7 @@ _DAILY_TEMPLATE = """# Daily Note - {date}
 
 
 class DailyNoteArgs(Args):
-    date: str = Field("", description="YYYY-MM-DD (empty for today)")
+    date: str = Field("", pattern=r"^(\d{4}-\d{2}-\d{2})?$", description="YYYY-MM-DD (empty for today)")
 
 
 @tool("note_today", "Get or create today's daily note.",

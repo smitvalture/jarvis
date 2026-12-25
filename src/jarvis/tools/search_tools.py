@@ -21,10 +21,12 @@ _SEARCH_PATHS = [
 ]
 
 
-def _run_ps(cmd: str, timeout: int = 15) -> str:
+def _run_ps(script: str, timeout: int = 15, **values: str) -> str:
+    """`values` reach the script as $env:JARVIS_<NAME>. They come from the model, so they are never put into its text."""
     r = subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd],
-        capture_output=True, text=True, timeout=timeout,
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+        capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, creationflags=host.NO_WINDOW,
+        env={**os.environ, **{f"JARVIS_{name.upper()}": value for name, value in values.items()}},
     )
     return r.stdout.strip()
 
@@ -60,15 +62,13 @@ def _search_everything(query: str, max_results: int) -> list[dict] | None:
 
 def _search_windows(query: str, max_results: int, search_path: str) -> list[dict]:
     """Fallback: use PowerShell Get-ChildItem."""
-    escaped = query.replace("'", "''")
-    path = search_path.replace("'", "''") if search_path else str(Path.home())
     cmd = (
-        f"Get-ChildItem -Path '{path}' -Recurse -Filter '*{escaped}*' "
+        f"Get-ChildItem -Path $env:JARVIS_IN -Recurse -Filter $env:JARVIS_NAME "
         f"-ErrorAction SilentlyContinue | "
         f"Select-Object -First {max_results} FullName, Length, LastWriteTime | "
         f"ConvertTo-Json -Compress"
     )
-    out = _run_ps(cmd)
+    out = _run_ps(cmd, IN=search_path or str(Path.home()), NAME=f"*{query}*")
     if not out:
         return []
     import json
@@ -163,16 +163,15 @@ async def content_search(a: ContentSearchArgs) -> dict:
         results = await asyncio.to_thread(_grep, a.pattern, os.path.expanduser(search_path), a.file_filter,
                                           a.max_results)
         return {"results": results, "count": len(results)}
-    escaped = a.pattern.replace("'", "''")
-    includes = " ".join(f"-Include '{ext.strip()}'" for ext in a.file_filter.split(","))
     cmd = (
-        f"Get-ChildItem -Path '{search_path}' -Recurse {includes} "
+        f"Get-ChildItem -Path $env:JARVIS_IN -Recurse -Include ($env:JARVIS_KINDS -split ',') "
         f"-ErrorAction SilentlyContinue | "
-        f"Select-String -Pattern '{escaped}' -List -ErrorAction SilentlyContinue | "
+        f"Select-String -Pattern $env:JARVIS_TEXT -List -ErrorAction SilentlyContinue | "
         f"Select-Object -First {a.max_results} Path, LineNumber, Line | "
         f"ConvertTo-Json -Compress"
     )
-    out = await asyncio.to_thread(_run_ps, cmd)
+    kinds = ",".join(kind.strip() for kind in a.file_filter.split(","))
+    out = await asyncio.to_thread(_run_ps, cmd, IN=search_path, KINDS=kinds, TEXT=a.pattern)
     if not out:
         return {"results": [], "count": 0}
     import json
