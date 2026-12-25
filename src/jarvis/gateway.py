@@ -25,8 +25,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
 from . import (
-    __version__, ack, ears, game_rest, hearing, host, kokoro, mcp_oauth, phonon, protocol, secrets, selfheal, speech, telemetry, tray, updates,
-    voice_training, work, workflows,
+    __version__, ack, ears, game_rest, hearing, host, kokoro, mcp_oauth, phonon, playing, protocol, secrets, selfheal, speech, telemetry, tray,
+    updates, voice_training, work, workflows,
 )
 from . import wake as wake_mod
 from .agents import AgentManager, PlanManager
@@ -1134,6 +1134,7 @@ class Hub:
                 window = self.wake.listen_window
                 self.call_soon(lambda: self.broadcast(msg("voice.session", state="listening", text="", window_s=window)))
                 self.call_soon(self.converse)
+                self.call_soon(self._turn_down)
             if self._dictation_keys:
                 self.call_soon(self._after_wake)  # start the dictation app (Wispr Flow hands-free)
             return
@@ -1178,7 +1179,7 @@ class Hub:
         for "stop" or the name, so it never takes its own voice for a request."""
         if self._conversing or not self._converse or not (self.wake.capturing or time.monotonic() - self._handed_over < 5):
             return  # it is on already, not wanted, or was ended before it began
-        self._conversing = True
+        self._conversing, looked = True, 0.0
         if not self._asked and not speech.talking():
             self._asked = NEVER  # asked while nobody listened, so nobody knows how long ago
         while self._conversing and self._converse and self.wake.state == "listening":
@@ -1193,16 +1194,34 @@ class Hub:
             if self.wake.capturing:
                 if self.wake.following and (at_work or speech.talking()) and self.wake.hush(unless_heard=True):
                     await self.broadcast(msg("voice.session", state="ended", text=""))
+                elif self.wake.following and time.monotonic() - looked > 1:
+                    looked = time.monotonic()
+                    if await asyncio.to_thread(playing.others) and self.wake.following and self.wake.hush(unless_heard=True):
+                        break
             elif not (at_work or on_its_way or speech.talking()):
                 await asyncio.sleep(0.15)  # the last word still hangs in the room
+                # A video would be taken for the next request, and its "yes" for an answer to "Should I?".
+                if await asyncio.to_thread(playing.others) and not speech.talking():
+                    if self.wake.capturing:
+                        continue  # the name was called during that look
+                    break
                 if self._conversing and not speech.talking() and self.wake.listen(follow=True):
                     await self.broadcast(msg("voice.session", state="listening", text="", window_s=0, follow=True))
             await asyncio.sleep(0.1)
         if self.wake.following:
             self.wake.hush()  # nothing may stay open behind a conversation that is over
-        if self._conversing:  # the microphone or the setting was switched off meanwhile
+        if self._conversing:  # something plays, or the microphone or the setting was switched off meanwhile
             self._conversing = False
             await self.broadcast(msg("voice.session", state="ended", text=""))
+
+    async def _turn_down(self) -> None:
+        """Other programs are quieter while somebody speaks to Jarvis, so that it hears them and not a video."""
+        try:
+            await asyncio.to_thread(playing.turn_down)
+            while self.wake.capturing and not self.wake.following:
+                await asyncio.sleep(0.1)
+        finally:
+            await asyncio.to_thread(playing.turn_back)
 
     def _on_level(self, level: float) -> None:
         self.call_soon(lambda: self.broadcast(msg("voice.level", level=round(level, 3))))
@@ -1605,6 +1624,7 @@ class Hub:
                 if self.wake.listen():
                     await self.broadcast(msg("voice.session", state="listening", text="", window_s=self.wake.listen_window))
                     self.call_soon(self.converse)
+                    self.call_soon(self._turn_down)
                 else:
                     if self.summon and self.floats():
                         await asyncio.to_thread(self.summon)  # the floating globe has no room for a message

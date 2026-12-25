@@ -50,6 +50,10 @@ then it waits for "Hey Jarvis" again. It also ends after five minutes without a 
 everything said in the room for a request. These follow-ups are always understood on this computer, even if you chose a cloud
 service for hearing; only what follows the name or a click goes there. "Keep the conversation going" on the same page switches this off.
 
+While a video or music plays from this computer's loudspeakers, Jarvis needs its name for every request, also for "yes": otherwise
+it would take the video for you. While you speak to it, it turns the sound down, and up again afterwards. With headphones
+nothing of this happens, because the microphone does not hear them.
+
 Gold rings that follow your voice: it hears you. Blue waves going out from the globe: it speaks.
 
 ## The floating globe

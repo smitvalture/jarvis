@@ -9,7 +9,7 @@ import wave
 import numpy as np
 import pytest
 
-from jarvis import ack, config, ears, gateway, hearing, models, speech
+from jarvis import ack, config, ears, gateway, hearing, models, playing, speech
 from jarvis.models import fetch
 from jarvis.wake import FRAME, SpeechSegmenter, WakeListener, find_wake, without_own_voice
 
@@ -223,6 +223,7 @@ async def test_jarvis_listens_again_after_every_answer_until_stop(store, monkeyp
     from jarvis import protocol
     from jarvis.gateway import Hub
 
+    monkeypatch.setattr(playing, "others", lambda: False)     # whatever this computer plays during the test
     hub = Hub("t" * 32, store=store, router=make_router(store, {"ollama": fake("ollama", [])}))
     hub.loop = asyncio.get_running_loop()
     sent, talking, busy = [], [False], [False]
@@ -318,6 +319,61 @@ async def test_jarvis_listens_again_after_every_answer_until_stop(store, monkeyp
     assert hub._conversing and not hub.wake.capturing
     hub.wake.on_stop()
     await asyncio.sleep(0.3)
+
+
+async def test_a_video_is_not_taken_for_a_request(store, monkeypatch):  # noqa: F811
+    import asyncio
+
+    from test_core import fake, make_router
+
+    from jarvis.gateway import Hub
+
+    hub = Hub("t" * 32, store=store, router=make_router(store, {"ollama": fake("ollama", [])}))
+    hub.loop = asyncio.get_running_loop()
+    video, volume, sent = [True], [0.6], []
+    monkeypatch.setattr(playing, "others", lambda: video[0])
+    monkeypatch.setattr(playing, "_volume", lambda new=None: (new is not None and volume.append(new), volume[-1])[1])
+    monkeypatch.setattr(speech, "talking", lambda: False)
+    monkeypatch.setattr(speech, "say", lambda *a, **k: None)
+    monkeypatch.setattr(ack, "chime", lambda: None)
+
+    async def note(m):
+        sent.append((m["type"], m.get("state")))
+
+    async def ask():
+        hub.wake._last_fire = 0.0
+        hub.wake._fire_early(0.9, "speech")                # the name counts, whatever plays
+        await asyncio.sleep(0.15)
+        assert hub.wake.capturing and not hub.wake.following
+        turned_down = volume[-1]
+        hub.wake._fire_final(1.0, "hi", True, "Jarvis, hi")
+        hub.wake._finish_capture()
+        hub._handed_over = 0.0
+        await asyncio.sleep(0.6)
+        return turned_down
+
+    monkeypatch.setattr(hub, "broadcast", note)
+    hub.wake.state, hub.wake.speech = "listening", "ready"
+    assert await ask() == 0.15 and volume[-1] == 0.6         # quieter while one speaks, and back
+    assert not hub.wake.capturing and not hub._conversing and sent[-1] == ("voice.session", "ended")
+    video[0] = False
+    assert await ask() == 0.6 and hub.wake.following        # quiet: one can simply go on
+    video[0] = True                                        # it begins while Jarvis waits
+    await asyncio.sleep(1.4)
+    assert not hub.wake.capturing and not hub._conversing
+    playing.turn_down()
+    volume.append(0.8)                                     # the owner turns it up meanwhile
+    playing.turn_back()
+    assert volume[-1] == 0.8
+    monkeypatch.undo()
+    monkeypatch.setattr(playing, "_own", lambda: {7})
+    for system in ("IS_MAC", "IS_WINDOWS"):
+        monkeypatch.setattr(playing.host, "IS_MAC", system == "IS_MAC")
+        monkeypatch.setattr(playing.host, "IS_WINDOWS", system == "IS_WINDOWS")
+        for who, muted, heard in (({7}, False, False), ({7, 8}, False, True), ({8}, True, False), (set(), False, False)):
+            monkeypatch.setattr(playing, "_on_mac" if system == "IS_MAC" else "_on_windows", lambda who=who: who)
+            monkeypatch.setattr(playing, "_volume", lambda muted=muted: 0.0 if muted else 0.5)
+            assert playing.others() is heard
 
 
 # -- speaking ---------------------------------------------------------------------------------------------------------
