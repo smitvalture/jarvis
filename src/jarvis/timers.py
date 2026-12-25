@@ -1,4 +1,5 @@
-"""Timer and reminder manager (idea 9)."""
+"""Timer and reminder manager (idea 9). Both are saved, so they survive a restart, and both go by the clock, so they are
+right after the computer slept."""
 
 from __future__ import annotations
 
@@ -24,6 +25,11 @@ CREATE TABLE IF NOT EXISTS reminders (
     fired INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_remind_at ON reminders(remind_at);
+CREATE TABLE IF NOT EXISTS timers (
+    id TEXT PRIMARY KEY,
+    label TEXT NOT NULL,
+    end_ts REAL NOT NULL
+);
 """
 
 
@@ -31,17 +37,9 @@ def _now_iso() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
-class _ActiveTimer:
-    __slots__ = ("id", "label", "end_ts", "timer")
-
-    def __init__(self, tid: str, label: str, end_ts: float, timer: threading.Timer):
-        self.id = tid
-        self.label = label
-        self.end_ts = end_ts
-        self.timer = timer
-
-
 class TimerManager:
+    SETTLE_S = 15  # after a start, before something that is late goes off: the window has to be there to show it
+
     def __init__(self, db_path: Path | str, on_fire: Callable[[str, str], Any] | None = None) -> None:
         self._db = sqlite3.connect(str(db_path), check_same_thread=False, isolation_level=None)
         self._db.row_factory = sqlite3.Row
@@ -49,8 +47,6 @@ class TimerManager:
             self._db.execute("PRAGMA journal_mode = WAL")
         self._db.executescript(_SCHEMA)
         self._on_fire = on_fire
-        self._timers: dict[str, _ActiveTimer] = {}
-        self._lock = threading.Lock()
         self._running = False
         self._checker: threading.Thread | None = None
         self._wake_up = threading.Event()
@@ -66,44 +62,19 @@ class TimerManager:
     def stop(self) -> None:
         self._running = False
         self._wake_up.set()
-        with self._lock:
-            for t in self._timers.values():
-                t.timer.cancel()
-            self._timers.clear()
 
-    def set_timer(self, seconds: float, label: str = "") -> dict[str, Any]:
+    def set_timer(self, seconds: float, label: str = "Timer") -> dict[str, Any]:
         tid = uuid.uuid4().hex[:8]
-        end_ts = time.time() + seconds
-
-        def _fire():
-            with self._lock:
-                self._timers.pop(tid, None)
-            host.beep(1000, 500)
-            if self._on_fire:
-                self._on_fire("timer", f"Timer done: {label or tid}")
-
-        t = threading.Timer(seconds, _fire)
-        t.daemon = True
-        t.start()
-        with self._lock:
-            self._timers[tid] = _ActiveTimer(tid, label or f"Timer {tid}", end_ts, t)
+        self._db.execute("INSERT INTO timers(id, label, end_ts) VALUES(?,?,?)", (tid, label, time.time() + seconds))
+        self._wake_up.set()  # it may be the next one
         return {"id": tid, "label": label, "seconds": seconds}
 
     def cancel_timer(self, tid: str) -> bool:
-        with self._lock:
-            at = self._timers.pop(tid, None)
-        if at:
-            at.timer.cancel()
-            return True
-        return False
+        return self._db.execute("DELETE FROM timers WHERE id = ?", (tid,)).rowcount > 0
 
     def list_timers(self) -> list[dict[str, Any]]:
-        now = time.time()
-        with self._lock:
-            return [
-                {"id": t.id, "label": t.label, "remaining_seconds": max(0, int(t.end_ts - now))}
-                for t in self._timers.values()
-            ]
+        rows = self._db.execute("SELECT id, label, end_ts FROM timers ORDER BY end_ts").fetchall()
+        return [{"id": r["id"], "label": r["label"], "remaining_seconds": max(0, round(r["end_ts"] - time.time()))} for r in rows]
 
     def set_reminder(self, message: str, remind_at: str) -> dict[str, str]:
         rid = uuid.uuid4().hex[:8]
@@ -123,7 +94,29 @@ class TimerManager:
         ).fetchall()
         return [dict(r) for r in rows]
 
+    def _fire_timers(self) -> float:
+        """Let the timers go off that have ended. Returns how long to wait until the next look, 10 seconds at most."""
+        try:
+            for row in self._db.execute("SELECT id, label FROM timers WHERE end_ts <= ? ORDER BY end_ts", (time.time(),)).fetchall():
+                if not self.cancel_timer(row["id"]):  # cancelled at this very moment
+                    continue
+                if self._on_fire:
+                    self._on_fire("timer", f"Time's up: {row['label']}." if row["label"] != "Timer" else "Time's up.")
+                host.beep(1000, 500)
+            end = self._db.execute("SELECT min(end_ts) FROM timers").fetchone()[0]
+            return 10 if end is None else min(10, max(0, end - time.time()))
+        except Exception:
+            log.warning("timer check failed", exc_info=True)
+            return 10
+
+    def _late(self) -> bool:
+        return bool(self._db.execute("SELECT EXISTS(SELECT 1 FROM timers WHERE end_ts <= ?) OR EXISTS(SELECT 1 FROM reminders "
+                                     "WHERE fired = 0 AND remind_at <= ?)", (time.time(), _now_iso())).fetchone()[0])
+
     def _check_reminders(self) -> None:
+        end = time.time() + (self.SETTLE_S if self._late() else 0)
+        while self._running and time.time() < end:
+            time.sleep(0.2)
         while self._running:
             try:
                 now = datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
@@ -137,7 +130,8 @@ class TimerManager:
                         self._on_fire("reminder", row["message"])
             except Exception:
                 log.debug("reminder check failed", exc_info=True)
-            self._wake_up.wait(10)
+            self._wake_up.wait(self._fire_timers())
+            self._wake_up.clear()
 
     def close(self) -> None:
         self.stop()

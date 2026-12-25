@@ -544,11 +544,12 @@ class Hub:
 
     def _on_timer_fire(self, kind: str, message: str) -> None:
         voice = (self._voice_settings or {}).get("voice") or {}
+        text = message if kind == "timer" else f"Reminder: {message}"
         if voice.get("wake_word") or voice.get("speak"):
-            self._say(message if kind == "timer" else f"Reminder: {message}")
+            self._say(text)
         if self.loop and self.loop.is_running():
             asyncio.run_coroutine_threadsafe(
-                self.broadcast(msg("notice", level="info", message=f"[{kind}] {message}")),
+                self.broadcast(msg("notice", level="info", message=text)),
                 self.loop,
             )
 

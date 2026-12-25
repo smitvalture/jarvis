@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import asyncio
-import logging
+import re
 import time
 from typing import Any
 
@@ -12,38 +11,22 @@ from pydantic import Field
 from ..policy import Tier
 from .registry import Args, ToolError, tool
 
-log = logging.getLogger(__name__)
-
-_timers: dict[str, dict[str, Any]] = {}
-_next_id = 1
-
-
-def _gen_id() -> str:
-    global _next_id
-    tid = f"timer_{_next_id}"
-    _next_id += 1
-    return tid
+_UNIT = r"(h(?:(?:ou)?rs?)?|m(?:in(?:ute)?s?)?|s(?:ec(?:ond)?s?)?)(?![a-z])"
+_PART = re.compile(rf"(\d+(?:\.\d+)?)\s*{_UNIT}(?:\s*,)?(?:\s*and\b)?\s*")
 
 
 def _parse_duration(text: str) -> int:
-    """Parse '5m', '1h30m', '90s', '2 minutes', etc. into seconds."""
-    import re
-    text = text.strip().lower()
-    total = 0
-    for val, unit in re.findall(r"(\d+)\s*(h(?:ours?)?|m(?:in(?:utes?)?)?|s(?:ec(?:onds?)?)?)?", text):
-        v = int(val)
-        u = unit[:1] if unit else "s"
-        if u == "h":
-            total += v * 3600
-        elif u == "m":
-            total += v * 60
-        else:
-            total += v
-    if total == 0:
-        try:
-            total = int(text)
-        except ValueError:
-            raise ToolError(f"Could not parse duration: {text}")
+    """'5m', '1h30m', '1.5 hours', 'half an hour', 'an hour and a half' in seconds. A bare number is seconds.
+    What is not understood completely is an error: a wrong timer is worse than none."""
+    said = text.strip().lower()
+    for pattern, plain in ((r"\b(?:a )?quarter (?:of )?(?:an )?hour\b", "15m"), (r"\bhalf an? (?=hour|minute)", "0.5 "),
+                           (r"\ban?\b(?= (?:hour|minute|second))", "1"), (rf"\b(\d+) and a half {_UNIT}", r"\1.5 \2"),
+                           (rf"\b(\d+)\s*{_UNIT} and a half\b", r"\1.5 \2")):
+        said = re.sub(pattern, plain, said)
+    parts = [(said, "s")] if said.isdecimal() else _PART.findall(said)
+    total = round(sum(float(n) * {"h": 3600, "m": 60, "s": 1}[unit[0]] for n, unit in parts))
+    if total <= 0 or (not said.isdecimal() and _PART.sub("", said)):
+        raise ToolError(f"Could not parse duration: {text}. Write it like '90s', '5m' or '1h30m'.")
     return total
 
 
@@ -55,25 +38,10 @@ class TimerSetArgs(Args):
 @tool("timer_set", "Set a countdown timer. Plays a chime when done.",
       TimerSetArgs, Tier.T0, summary=lambda a: f"Timer: {a.duration} ({a.label})")
 async def timer_set(a: TimerSetArgs) -> dict:
+    from . import context
     secs = _parse_duration(a.duration)
-    tid = _gen_id()
-    _timers[tid] = {"label": a.label, "duration_s": secs, "started": time.time(), "done": False}
-
-    async def _countdown() -> None:
-        await asyncio.sleep(secs)
-        _timers[tid]["done"] = True
-        try:
-            from . import context
-            hub = context._hub  # type: ignore[attr-defined]
-            await hub.broadcast({"type": "notice", "level": "info",
-                                 "message": f"Timer '{a.label}' is done! ({a.duration})"})
-            from .. import host
-            await asyncio.to_thread(host.beep, 1000, 500)
-        except Exception:
-            log.debug("timer notification failed", exc_info=True)
-
-    asyncio.create_task(_countdown())
-    return {"timer_id": tid, "label": a.label, "duration_s": secs,
+    made = context._hub.timers.set_timer(secs, a.label or "Timer")  # type: ignore[attr-defined]
+    return {"timer_id": made["id"], "label": made["label"], "duration_s": secs,
             "message": f"Timer set for {a.duration}. I'll notify you when it's done."}
 
 
@@ -84,15 +52,8 @@ class TimerListArgs(Args):
 @tool("timer_list", "List all active timers and their remaining time.",
       TimerListArgs, Tier.T0, summary=lambda a: "List timers")
 async def timer_list(a: TimerListArgs) -> dict:
-    now = time.time()
-    active = []
-    for tid, t in _timers.items():
-        elapsed = now - t["started"]
-        remaining = max(0, t["duration_s"] - elapsed)
-        active.append({
-            "id": tid, "label": t["label"], "duration_s": t["duration_s"],
-            "remaining_s": round(remaining), "done": t["done"],
-        })
+    from . import context
+    active = context._hub.timers.list_timers()  # type: ignore[attr-defined]
     return {"timers": active, "count": len(active)}
 
 
@@ -103,10 +64,10 @@ class TimerCancelArgs(Args):
 @tool("timer_cancel", "Cancel an active timer.",
       TimerCancelArgs, Tier.T0, summary=lambda a: f"Cancel timer {a.timer_id}")
 async def timer_cancel(a: TimerCancelArgs) -> dict:
-    t = _timers.pop(a.timer_id, None)
-    if t is None:
+    from . import context
+    if not context._hub.timers.cancel_timer(a.timer_id):  # type: ignore[attr-defined]
         raise ToolError(f"No timer with id {a.timer_id}")
-    return {"cancelled": a.timer_id, "label": t["label"]}
+    return {"cancelled": a.timer_id}
 
 
 class StopwatchArgs(Args):
@@ -157,7 +118,7 @@ from datetime import UTC, datetime, timedelta
 class ReminderSetArgs(Args):
     message: str = Field(..., min_length=1, max_length=500, description="What to remind about")
     minutes: int = Field(0, ge=0, description="Minutes from now (use this OR time)")
-    time: str = Field("", description="HH:MM for today, or ISO datetime e.g. '2026-11-22T09:00:00Z'")
+    time: str = Field("", description="Local time: HH:MM, or with a date e.g. '2026-11-22T09:00'")
 
 
 @tool("reminder_set", "Set a reminder. Specify minutes from now or an absolute time.",
@@ -166,17 +127,29 @@ async def reminder_set(a: ReminderSetArgs) -> dict:
     from . import context
     hub = context._hub  # type: ignore[attr-defined]
     if a.minutes > 0:
-        remind_at = (datetime.now(UTC) + timedelta(minutes=a.minutes)).isoformat(
-            timespec="seconds").replace("+00:00", "Z")
+        at = datetime.now(UTC) + timedelta(minutes=a.minutes)
     elif a.time:
-        if len(a.time) <= 5 and ":" in a.time:
-            today = datetime.now(UTC).date()
-            remind_at = f"{today}T{a.time}:00Z"
-        else:
-            remind_at = a.time if a.time.endswith("Z") else a.time + "Z"
+        at = _local_time(a.time)
     else:
         raise ToolError("Specify either 'minutes' or 'time'")
-    return hub.timers.set_reminder(a.message, remind_at)
+    return _shown(hub.timers.set_reminder(a.message, at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")))
+
+
+def _local_time(text: str) -> datetime:
+    """A time as the user says it, by the clock of this computer. An hour that has passed today means tomorrow."""
+    try:
+        if len(text) <= 5 and ":" in text:
+            now = datetime.now()
+            at = datetime.combine(now.date(), datetime.strptime(text, "%H:%M").time())
+            return (at if at > now else at + timedelta(days=1)).astimezone()
+        return datetime.fromisoformat(text).astimezone()
+    except (ValueError, OverflowError, OSError):
+        raise ToolError(f"Could not read the time: {text}. Write HH:MM or YYYY-MM-DDTHH:MM.") from None
+
+
+def _shown(reminder: dict) -> dict:
+    """With the time on this computer's clock, so that is what Jarvis says."""
+    return reminder | {"remind_at": datetime.fromisoformat(reminder["remind_at"]).astimezone().isoformat(timespec="minutes")}
 
 
 class ReminderListArgs(Args):
@@ -188,7 +161,7 @@ class ReminderListArgs(Args):
 async def reminder_list(a: ReminderListArgs) -> dict:
     from . import context
     hub = context._hub  # type: ignore[attr-defined]
-    reminders = hub.timers.list_reminders()
+    reminders = [_shown(r) for r in hub.timers.list_reminders()]
     return {"reminders": reminders, "count": len(reminders)}
 
 
