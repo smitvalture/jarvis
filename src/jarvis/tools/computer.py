@@ -72,26 +72,46 @@ def _plain(process: str) -> str:
     return re.sub(r"\.(exe|app)$", "", process.strip().casefold())
 
 
+def is_command_app(name: str) -> bool:
+    return _plain(name) in _COMMAND_APPS
+
+
+def _is_shell(process: psutil.Process) -> bool:
+    try:
+        return _plain(process.name()) in _SHELLS
+    except psutil.NoSuchProcess:
+        return False  # it has just ended; the others still count
+
+
 def _runs_commands(app: dict[str, Any]) -> bool:
     """A terminal, a file manager, a search box that starts programs, or anything with a shell running in it, such as a
-    code editor whose terminal is open."""
-    if _plain(app["process"]) in _COMMAND_APPS:
+    code editor whose terminal is open. What cannot be looked into counts as one: then the user is asked."""
+    if is_command_app(app["process"]):
         return True
     try:
-        return any(_plain(child.name()) in _SHELLS for child in psutil.Process(app["pid"]).children(recursive=True))
-    except psutil.Error:
-        return False
+        return any(map(_is_shell, psutil.Process(app["pid"]).children(recursive=True)))
+    except (psutil.Error, OSError, ValueError):
+        return True
 
 
-def _in_front() -> list[dict[str, Any]]:
-    """The apps that can get the next key press: the one with the top window and, on a Mac, the one macOS sends keys to."""
+_UNKNOWN = {"title": "", "process": "A window Jarvis cannot identify", "pid": -2}  # _runs_commands says yes to it
+
+
+def _in_front(ref: str | None = None) -> list[dict[str, Any]]:
+    """The apps that can get the next key press or click: the one with the top window and, on a Mac, the one macOS sends
+    keys to and what lies at the point where the control `ref` was seen."""
     apps = [host.foreground_app()]
     if host.IS_MAC:
         try:
-            apps.append(host.mac.front_app())
-        except Exception:  # noqa: BLE001 - an old system call; the top window is still known
-            pass
-    return list({app["pid"]: app for app in reversed(apps) if app}.values())[::-1]
+            apps.append(host.mac.front_app() or _UNKNOWN)
+        except Exception:  # noqa: BLE001 - an old system call: without it nobody knows where the keys go
+            apps.append(_UNKNOWN)
+        if ref in _refs:
+            apps += host.mac.apps_at(_refs[ref]["x"], _refs[ref]["y"])
+    seen: dict[int, dict[str, Any]] = {}
+    for app in filter(None, apps):
+        seen.setdefault(app["pid"], app)
+    return list(seen.values()) or [_UNKNOWN]
 
 
 def _is_mine(apps: list[dict[str, Any]]) -> bool:
@@ -104,15 +124,13 @@ def _command_apps(apps: list[dict[str, Any]], ref: str | None = None) -> dict[in
         return {}  # nothing is pressed there at all, see _ready
     found = {app["pid"]: app["process"] for app in apps if _runs_commands(app)}
     if host.IS_MAC:
-        found |= {p["pid"]: p["process"] for p in host.mac.panel_apps() if _plain(p["process"]) in _COMMAND_APPS}
-    if not apps:
-        found[0] = "A window Jarvis cannot identify"
+        found |= {p["pid"]: p["process"] for p in host.mac.panel_apps() if is_command_app(p["process"])}
     return found | (_snapshot_apps if ref else {})
 
 
 def _ask_before(a: InputArgs, what: str, ref: str | None = None) -> tuple[Tier, str]:
-    apps = _in_front()
-    a._front = apps[0] if apps and not _is_mine(apps) else None
+    apps = _in_front(ref)
+    a._front = apps[0] if not _is_mine(apps) else None
     a._asked = _command_apps(apps, ref)
     if not a._asked:
         return Tier.T2, what
@@ -135,9 +153,10 @@ def _bring_back(front: dict[str, Any]) -> None:
 
 def _ready(a: InputArgs | None) -> None:
     """Jarvis must never answer its own questions: what waits for a click in its window waits for the user."""
-    if a is not None and a._front and _is_mine(_in_front()):
+    ref = getattr(a, "ref", None)
+    if a is not None and a._front and _is_mine(_in_front(ref)):
         _bring_back(a._front)
-    if _is_mine(_in_front()):
+    if _is_mine(_in_front(ref)):
         raise ToolError("Jarvis's own window is in front, and Jarvis does not click or type there. "
                         "Bring the other window forward first.")
     if a is not None:
@@ -145,7 +164,8 @@ def _ready(a: InputArgs | None) -> None:
 
 
 def _still_as_asked(a: InputArgs) -> None:
-    new = {pid: name for pid, name in _command_apps(_in_front(), getattr(a, "ref", None)).items() if pid not in a._asked}
+    ref = getattr(a, "ref", None)
+    new = {pid: name for pid, name in _command_apps(_in_front(ref), ref).items() if pid not in a._asked}
     if new:
         raise ToolError(f"{' and '.join(new.values())} came to the front, where this could start commands or programs. "
                         "Nothing was pressed. Look at the window again and repeat the step, so that the user is asked.")

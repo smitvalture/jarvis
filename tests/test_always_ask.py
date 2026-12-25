@@ -32,18 +32,23 @@ def asks(tool: str, **args) -> bool:
 @pytest.fixture
 def front(monkeypatch):
     """Says which program is in front, without looking at the real screen."""
-    shown = {"apps": [], "panels": []}
+    shown = {"apps": [], "panels": [], "point": []}
+    real = computer.psutil.Process
+    monkeypatch.setattr(computer.psutil, "Process",
+                        lambda pid: SimpleNamespace(children=lambda recursive: []) if pid >= 0 else real(pid))
     monkeypatch.setattr(host, "foreground_app", lambda: next(iter(shown["apps"]), None))
     if host.IS_MAC:
         monkeypatch.setattr(host.mac, "front_app", lambda: next(iter(shown["apps"][::-1]), None))
         monkeypatch.setattr(host.mac, "panel_apps", lambda: shown["panels"])
+        monkeypatch.setattr(host.mac, "apps_at", lambda x, y: shown["point"])
     monkeypatch.setattr(computer, "_snapshot_apps", {})
     monkeypatch.setattr(computer, "_refs", {"e1": {"x": 1, "y": 1, "name": "Run"}})
     monkeypatch.setattr(computer, "_names", {"e1": "Run"})
 
-    def put(*names: str, panels: tuple[str, ...] = ()) -> None:
+    def put(*names: str, panels: tuple[str, ...] = (), point: tuple[str, ...] = ()) -> None:
         shown["apps"] = [{"title": n, "process": n, "pid": 900_000_000 + n.__hash__() % 10_000} for n in names]
         shown["panels"] = [{"title": "", "process": n, "pid": 910_000_000} for n in panels]
+        shown["point"] = [{"title": "", "process": n, "pid": os.getpid() if n == "Jarvis" else 920_000_000} for n in point]
     return put
 
 
@@ -73,9 +78,16 @@ def test_an_unknown_window_counts_as_one_that_runs_commands(front):
 
 def test_a_program_with_a_shell_in_it_is_a_terminal_whatever_its_name(front, monkeypatch):
     front("Some Editor")
-    child = SimpleNamespace(name=lambda: "zsh")
-    monkeypatch.setattr(computer.psutil, "Process", lambda pid: SimpleNamespace(children=lambda recursive: [child]))
-    assert asks("ui_type", text="ls")
+    def gone():
+        raise computer.psutil.NoSuchProcess(1)
+
+    def secret():
+        raise computer.psutil.AccessDenied(1)
+
+    for children, asked in (((gone, lambda: "zsh"), True), ((secret,), True), ((gone, lambda: "helper"), False)):
+        inside = [SimpleNamespace(name=name) for name in children]
+        monkeypatch.setattr(computer.psutil, "Process", lambda pid, i=inside: SimpleNamespace(children=lambda recursive: i))
+        assert asks("ui_type", text="ls") == asked
 
 
 @pytest.mark.skipif(not host.IS_MAC, reason="panels and a front app without a window are a matter of macOS")
@@ -84,6 +96,35 @@ def test_a_drop_down_terminal_and_the_desktop_are_noticed(front):
     assert asks("ui_type", text="ls")
     front("Safari", "Finder")  # the desktop was clicked: Safari's window is on top, the keys go to Finder
     assert asks("ui_hotkey", keys="cmd+o")
+
+
+@pytest.mark.skipif(not host.IS_MAC, reason="Windows clicks the control itself, not a point")
+async def test_a_click_is_about_the_window_that_lies_at_that_point(front, monkeypatch):
+    pressed = []
+    monkeypatch.setattr(computer, "_click", lambda a: pressed.append(a) or {})
+    t = REGISTRY["ui_click"]
+    front("Safari", point=("Terminal",))
+    assert asks("ui_click", ref="e1") and not asks("ui_type", text="hello")
+    front("Safari", point=("Safari",))
+    checked = t.validate({"ref": "e1"})
+    assert not asks("ui_click", ref="e1")
+    t.classify_call(checked)
+    for between, why in (("Terminal", "Nothing was pressed"), ("Jarvis", "own window")):
+        front("Safari", point=(between,))
+        with pytest.raises(ToolError, match=why):
+            await t.handler(checked)
+    assert not pressed
+
+
+@pytest.mark.skipif(not host.IS_MAC, reason="there is one way to ask on Windows")
+def test_when_macos_does_not_say_where_the_keys_go_the_user_is_asked(front, monkeypatch):
+    def broken():
+        raise AttributeError("no such call")
+
+    front("TextEdit")
+    for answer in (broken, lambda: None):
+        monkeypatch.setattr(host.mac, "front_app", answer)
+        assert asks("ui_type", text="hello")
 
 
 def test_a_control_seen_in_a_terminal_is_asked_about_from_anywhere(front, monkeypatch):
@@ -144,7 +185,7 @@ def test_the_question_shows_the_whole_command():
     assert "more characters" in summary(computer.TypeArgs(text="x" * 400))
 
 
-def test_opening_what_starts_a_program_is_asked(tmp_path):
+def test_opening_what_starts_a_program_is_asked(tmp_path, monkeypatch):
     (tmp_path / "notes.txt").write_text("hello")
     (tmp_path / "plain").write_text("hello")
     (tmp_path / "chart.js").mkdir()
@@ -159,6 +200,8 @@ def test_opening_what_starts_a_program_is_asked(tmp_path):
     if host.IS_MAC:
         (tmp_path / "Game.app").mkdir()
         (tmp_path / "Do.workflow/Contents").mkdir(parents=True)
+        monkeypatch.setattr(host.mac, "opens_with", lambda path: "Terminal" if path.name == "notes.txt" else "TextEdit")
+        assert asks("files_open", path=str(tmp_path / "notes.txt"))
         assert asks("files_open", path=str(tmp_path / "Game.app")) and asks("files_open", path=str(tmp_path / "Do.workflow"))
 
 

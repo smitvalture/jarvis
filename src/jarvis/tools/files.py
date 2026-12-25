@@ -21,6 +21,7 @@ from ..policy import (
     is_sensitive_path,
     is_system_path,
 )
+from .computer import is_command_app
 from .registry import Args, ToolError, tool
 
 READ_CAP = 64 * 1024
@@ -190,10 +191,11 @@ class OpenArgs(Args):
 
 
 def _starts_code(path: Path) -> bool:
-    """Opening it starts a program or a script. On a Mac that can be a folder (an app), or a file without an ending
-    that is marked as a program: Terminal runs it."""
+    """Opening it starts a program or a script. On a Mac that can be a folder (an app), a file without an ending that
+    is marked as a program, and any file that says it wants to be opened with Terminal."""
     if path.is_file():
-        return is_executable_file(path) or (not host.IS_WINDOWS and not path.suffix and os.access(path, os.X_OK))
+        return is_executable_file(path) or (not host.IS_WINDOWS and not path.suffix and os.access(path, os.X_OK)) or (
+            host.IS_MAC and is_command_app(host.mac.opens_with(path)))
     return host.IS_MAC and path.is_dir() and is_executable_file(path) and (
         path.suffix.lower() == ".app" or (path / "Contents").is_dir())
 

@@ -272,6 +272,25 @@ def front_app() -> dict[str, Any] | None:
     return {"title": name, "process": name, "pid": pid.value}
 
 
+def apps_at(x: float, y: float) -> list[dict[str, Any]]:
+    """What a click at this point can reach: the panels there and the top window under them. Without a window it is
+    the desktop, which belongs to Finder."""
+    def there(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [r for r in rows if r["rect"][0] <= x < r["rect"][0] + r["rect"][2]
+                and r["rect"][1] <= y < r["rect"][1] + r["rect"][3]]
+
+    return there(panel_apps()) + (there(visible_windows())[:1] or [{"title": "", "process": "Finder", "pid": -1}])
+
+
+def opens_with(path: Path) -> str:
+    """The app a double click would start for this file, also when the file itself names one. "" when there is none."""
+    from AppKit import NSWorkspace
+    from Foundation import NSURL
+
+    app = NSWorkspace.sharedWorkspace().URLForApplicationToOpenURL_(NSURL.fileURLWithPath_(str(path)))
+    return Path(app.path()).stem if app else ""
+
+
 def panel_apps() -> list[dict[str, Any]]:
     """Apps with a panel above all windows. It can take the keys (Spotlight, a drop-down terminal) without its app
     being in front."""
