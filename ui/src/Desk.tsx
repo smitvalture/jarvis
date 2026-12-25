@@ -1,8 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import {
-  Archive, CalendarDays, Car, Check, CircleStop, CloudSun, HeartPulse, ListTodo, Mail, Maximize2, Mic, Minimize2,
-  Newspaper, Plus, RefreshCw, Rss, SendHorizontal, Smartphone, Trash2,
-} from 'lucide-react';
+import { Archive, Check, CircleStop, Mail, Maximize2, Mic, Minimize2, Plus, RefreshCw, Rss, SendHorizontal, Smartphone, Trash2 } from 'lucide-react';
 import { Block, Markdown } from './Hud';
 import type { Connections, DeskSnapshot, DeskWidget, HealthSummary } from './protocol';
 import { send } from './socket';
@@ -10,17 +7,14 @@ import { useHud } from './store';
 import { RoadBars, TrafficMap, TrafficTiles } from './Traffic';
 import { DayChart, WeatherTiles, WeekStrip } from './Weather';
 
-const TABS = ['home', 'life', 'comms', 'work', 'you'] as const;
+const TABS = ['today', 'more'] as const;
 type Tab = typeof TABS[number];
-const TAB_LABEL: Record<Tab, string> = { home: 'Home', life: 'Life', comms: 'Comms', work: 'Work', you: 'You' };
+const TAB_LABEL: Record<Tab, string> = { today: 'Today', more: 'More' };
 type CardId = 'weather' | 'todo' | 'agenda' | 'messages' | 'news' | 'health' | 'memos' | 'traffic' | 'connections';
-// Which cards each tab shows, in order.
+// Which cards each tab shows, in order. Every card has one place.
 const LAYOUT: Record<Tab, CardId[]> = {
-  home: ['weather', 'todo', 'agenda', 'messages', 'news'],
-  life: ['weather', 'health', 'traffic', 'agenda'],
-  comms: ['messages', 'memos'],
-  work: ['todo', 'agenda', 'news'],
-  you: ['health', 'connections', 'memos'],
+  today: ['weather', 'todo', 'agenda', 'messages', 'news'],
+  more: ['health', 'traffic', 'memos', 'connections'],
 };
 
 const clock = (iso: string) => iso.slice(11, 16);
@@ -34,7 +28,7 @@ export const dayLabel = (iso: string) => {
 const act = (action: Parameters<typeof send>[0] & { type: 'desk.action' }) => send(action);
 const hm = (minutes: number) => `${Math.floor(minutes / 60)}h ${String(Math.round(minutes % 60)).padStart(2, '0')}`;
 
-interface CardProps { desk: DeskSnapshot; open: boolean; toggle: () => void; tab: Tab }
+interface CardProps { desk: DeskSnapshot; open: boolean; toggle: () => void }
 
 function Card({ id, title, aside, open, toggle, wide, children, delay = 0 }: {
   id: CardId; title: string; aside?: string; open: boolean; toggle: () => void; wide?: boolean; children: ReactNode; delay?: number;
@@ -109,7 +103,7 @@ function Agenda({ desk, open, toggle }: CardProps) {
           ))}
         </ul>
       )}
-      {feeds === 0 && <p className="muted desk-fine">Reminders, schedules and timed to-dos show here. Add a calendar under You → Connections to see its events too.</p>}
+      {feeds === 0 && <p className="muted desk-fine">Reminders, schedules and timed to-dos show here. Add a calendar under More → Connections to see its events too.</p>}
     </Card>
   );
 }
@@ -139,7 +133,7 @@ function Inbox({ desk, open, toggle }: CardProps) {
           ))}
         </ul>
       )}
-      {sources.length === 0 && <p className="muted desk-fine">Connect email in Settings, or Telegram, Slack and Discord under You → Connections.</p>}
+      {sources.length === 0 && <p className="muted desk-fine">Connect email in Settings, or Telegram, Slack and Discord under More → Connections.</p>}
     </Card>
   );
 }
@@ -325,7 +319,7 @@ function Health({ desk, open, toggle }: CardProps) {
       aside={live.length ? `${live.map((s) => s.label).join(', ')}${h.last_sync ? ` · ${dayLabel(h.last_sync)}` : ''}` : undefined}>
       {tiles.length === 0 ? (
         <div className="desk-empty">
-          <p className="muted">No health data yet. Connect a wearable under You → Connections (Galaxy Watch through Samsung Health, Apple Watch, Fitbit, Oura, Whoop, Ultrahuman, Withings, Garmin), or say “log 2000 steps” or “I slept 7 hours”.</p>
+          <p className="muted">No health data yet. Connect a wearable under More → Connections (Galaxy Watch through Samsung Health, Apple Watch, Fitbit, Oura, Whoop, Ultrahuman, Withings, Garmin), or say “log 2000 steps” or “I slept 7 hours”.</p>
         </div>
       ) : (
         <>
@@ -357,7 +351,7 @@ function Traffic({ desk, open, toggle }: CardProps) {
       {!t || !t.configured ? (
         <div className="desk-empty">
           <p className="muted">{t?.error || 'Live traffic needs a key from a map provider.'}</p>
-          <p className="muted desk-fine">Add a TomTom, HERE, Azure Maps, Mapbox, Google Maps or MapQuest key under Settings → Keys; You → Connections lists the exact names.</p>
+          <p className="muted desk-fine">Add a TomTom, HERE, Azure Maps, Mapbox, Google Maps or MapQuest key under Settings → Keys; More → Connections lists the exact names.</p>
         </div>
       ) : (
         <>
@@ -385,7 +379,7 @@ function Traffic({ desk, open, toggle }: CardProps) {
   );
 }
 
-// ---- Connections (You tab) -------------------------------------------------------------------------
+// ---- Connections (More tab) -------------------------------------------------------------------------
 
 function Row({ label, ok, note, tag }: { label: string; ok: boolean; note: string; tag?: string }) {
   return (
@@ -524,14 +518,6 @@ function Ask() {
   );
 }
 
-const SHORTCUTS: { card: CardId; tab: Tab; label: string; icon: typeof Mail }[] = [
-  { card: 'agenda', tab: 'home', label: 'Plan', icon: CalendarDays }, { card: 'messages', tab: 'comms', label: 'Unread', icon: Mail },
-  { card: 'todo', tab: 'home', label: 'To do', icon: ListTodo }, { card: 'health', tab: 'you', label: 'Sleep', icon: HeartPulse },
-  { card: 'weather', tab: 'home', label: 'Weather', icon: CloudSun }, { card: 'news', tab: 'work', label: 'News', icon: Newspaper },
-  { card: 'traffic', tab: 'life', label: 'Traffic', icon: Car }, { card: 'memos', tab: 'comms', label: 'Memo', icon: Mic },
-  { card: 'connections', tab: 'you', label: 'Connect', icon: Smartphone },
-];
-
 function Glance({ desk }: { desk: DeskSnapshot }) {
   const report = desk.weather.report;
   const slept = desk.health.last_night?.sleep_minutes;
@@ -577,7 +563,7 @@ export function DeskView() {
   const conn = useHud((s) => s.conn);
   const setView = useHud((s) => s.setView);
   const shown = useHud((s) => s.deskShow);
-  const [tab, setTab] = useState<Tab>('home');
+  const [tab, setTab] = useState<Tab>('today');
   const [open, setOpen] = useState<CardId | null>(null);
   useEffect(() => {
     if (conn !== 'online') return;
@@ -588,16 +574,14 @@ export function DeskView() {
   // "Show me my health data": Jarvis names a card, the Desk switches to its tab and opens it.
   useEffect(() => {
     if (!shown || shown.card === 'desk' || shown.card === 'weather') return;
-    const next = (TABS as readonly string[]).includes(shown.tab) ? (shown.tab as Tab) : tab;
-    setTab(next);
+    setTab(TABS.find((t) => LAYOUT[t].includes(shown.card as CardId)) ?? 'today');
     setOpen(shown.card as CardId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown?.tick]);
 
   if (!desk) return <div className="view desk"><p className="muted" role="status">Gathering your day…</p></div>;
   const report = desk.weather.report;
-  const go = (card: CardId, target: Tab) => { if (card === 'weather') { setView('weather'); return; } setTab(target); setOpen(card); };
-  const props = (id: CardId): CardProps => ({ desk, tab, open: open === id, toggle: () => setOpen(open === id ? null : id) });
+  const props = (id: CardId): CardProps => ({ desk, open: open === id, toggle: () => setOpen(open === id ? null : id) });
   const cards: Record<CardId, () => ReactNode> = {
     weather: () => (
       <div key="weather" className="desk-card desk-card--wide">
@@ -630,23 +614,18 @@ export function DeskView() {
         </div>
         <button className="btn" onClick={() => send({ type: 'desk.get', fresh: true })} aria-label="Refresh everything"><RefreshCw size={13} aria-hidden="true" /> Refresh</button>
       </header>
-      <div className="desk__top">
+      <div>
         <Ask />
-        <nav className="desk-shortcuts" aria-label="Shortcuts">
-          {SHORTCUTS.map(({ card, tab: target, label, icon: Icon }) => (
-            <button key={card} onClick={() => go(card, target)}><Icon size={16} aria-hidden="true" /><span>{label}</span></button>
-          ))}
-        </nav>
       </div>
       <div className="desk__tabs" role="tablist" aria-label="Desk sections">
         {TABS.map((name) => <button key={name} role="tab" aria-selected={tab === name} className={tab === name ? 'is-active' : ''} onClick={() => { setTab(name); setOpen(null); }}>{TAB_LABEL[name]}</button>)}
       </div>
-      <div className={`desk__body${tab === 'home' ? ' desk__body--glance' : ''}`}>
+      <div className={`desk__body${tab === 'today' ? ' desk__body--glance' : ''}`}>
         <div className="desk__grid" role="tabpanel" aria-label={TAB_LABEL[tab]}>
           {LAYOUT[tab].map((id) => cards[id]())}
-          {desk.widgets.filter((wd) => wd.tab === tab).map((wd) => <Widget key={wd.id} widget={wd} />)}
+          {tab === 'today' && desk.widgets.map((wd) => <Widget key={wd.id} widget={wd} />)}
         </div>
-        {tab === 'home' && <Glance desk={desk} />}
+        {tab === 'today' && <Glance desk={desk} />}
       </div>
     </div>
   );

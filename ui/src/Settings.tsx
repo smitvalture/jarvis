@@ -729,6 +729,16 @@ export function SettingsView() {
       {tab === 'tools' && <ToolsCatalog />}
 
       {tab === 'general' && (
+      <section className="card" aria-labelledby="s-screens">
+        <h2 id="s-screens">More screens</h2>
+        <p className="field__help">They are not in the side bar, to keep it short. One appears there while it is open or needs you. You can also just ask for the weather.</p>
+        <div className="field__row">
+          {([['weather', 'Weather'], ['runs', 'Runs'], ['audit', 'Audit'], ['repair', 'Repair']] as const).map(([id, name]) => <button key={id} className="btn" onClick={() => useHud.getState().setView(id)}>{name}</button>)}
+        </div>
+      </section>
+      )}
+
+      {tab === 'general' && (
       <section className="card" aria-labelledby="s-about">
         <h2 id="s-about">Shortcuts &amp; about</h2>
         <dl className="kv kv--wide">

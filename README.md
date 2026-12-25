@@ -64,9 +64,9 @@ Rename the assistant to anything you want from Settings or during onboarding. Th
 A second screen beside the Console (Ctrl+6) that shows your day, built only from real sources. A card whose
 source is not connected says so instead of showing made-up numbers.
 
-- **Five tabs**: Home, Life, Comms, Work, You. Any card expands to full width; saying "show me my health data" (or to-do list, messages, news, traffic, weather, calendar) opens that card without a model call
+- **Two tabs on Windows**: Today and More. The Mac shows only sections that hold something; the others are in the … menu. Any card expands to full width; saying "show me my health data" (or to-do list, messages, news, traffic, weather, calendar) opens that card without a model call
 - **Briefing**: "good morning" or "brief me" gives a spoken summary of weather and air quality, to-dos, the next day and a half, unread messages and headlines, with no model call
-- **Ask box and shortcuts**: ask anything from the Desk; nine shortcut tiles jump to a card
+- **Ask box**: ask anything from the Desk
 - **At a glance**: what needs you first (overdue to-dos, urgent and unread messages), sleep, events today, the day's temperature and rain curve, unread ring, 7-day recovery
 - **To do**: due dates the way you say them ("tomorrow 9am", "friday", "in 2 hours"), open / past due / due today counts, a Done list. Jarvis adds its own items when the weather or an urgent message calls for one, each labelled with where it was noticed (turn this off with the `desk.auto_todos` setting)
 - **Coming up**: reminders, schedules, timed to-dos and events from your calendars
@@ -288,7 +288,8 @@ The HUD is built with React 19, TypeScript, and Zustand, rendered in a pywebview
 - **Approval Cards**: exact action details with Allow/Deny controls, keyboard operable
 - **3 Themes**: Ion (cyan), Holographic OS, Sovereign Executive
 - **Onboarding Wizard**: guided first-run setup for new installs
-- **Navigation**: Console, Desk, Weather, Runs, Audit, Repair, and Settings views
+- **Navigation**: Console (Chat on the Mac), Desk and Settings. Weather, Runs, Audit and Repair have shortcuts and show in the bar only while they are open or need you
+- **Local model**: Settings → Models lists open models for Ollama, recommends one for this computer, and downloads, switches or deletes them
 
 ### Android Companion App
 
@@ -334,7 +335,7 @@ Destructive actions get auto-inferred reverse operations. The undo stack holds t
 ## Providers by category
 
 Every outside service has several options. Keys go in **Settings → Keys** under the names shown (they are kept in
-Windows Credential Manager or the macOS Keychain, never in files), and **Desk → You → Connections** shows what is
+Windows Credential Manager or the macOS Keychain, never in files), and **Desk → More → Connections** shows what is
 connected. Where there is a keyless option, Jarvis works before you add anything.
 
 Status is stated plainly: **tried live** means it was called for real during development; **checked against

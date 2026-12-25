@@ -1050,17 +1050,13 @@ input:disabled { opacity: 0.5; }
   .wx-chart__now circle, .desk-bars i, .desk-rec.is-live { animation: none; }
 }
 
-/* ---- Desk: ask box, shortcuts, glance rail, expandable cards, health, traffic, connections ------------- */
-.desk__top { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s4); align-items: start; }
+/* ---- Desk: ask box, glance rail, expandable cards, health, traffic, connections ------------- */
 .desk-ask form { display: flex; gap: var(--s2); }
 .desk-ask input { flex: 1; min-width: 0; padding: 10px var(--s4); background: var(--panel); border: 1px solid var(--line-strong); color: var(--text); font: 14px var(--font-prose); }
 .desk-ask input:focus { border-color: var(--ion); outline: none; box-shadow: var(--glow); }
 .desk-ask__reply { max-height: 150px; overflow-y: auto; font-size: 13px; color: var(--text-dim); }
 .desk-ask__reply:not(:empty) { margin-top: var(--s2); padding: var(--s2) var(--s3); border-left: 2px solid var(--ion); background: var(--panel); }
 .desk-ask__state { font: 600 10px/1.6 var(--font-mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--ion-bright); animation: blink 1.4s steps(2) infinite; }
-.desk-shortcuts { display: grid; grid-template-columns: repeat(9, 58px); gap: 4px; }
-.desk-shortcuts button { display: grid; justify-items: center; gap: 4px; padding: var(--s2) 2px; background: var(--panel); border: 1px solid var(--line); color: var(--text-dim); cursor: pointer; font: 500 9px/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; transition: color var(--fast), border-color var(--fast), transform var(--fast); }
-.desk-shortcuts button:hover { color: var(--ion-bright); border-color: var(--ion); transform: translateY(-2px); box-shadow: var(--glow); }
 .desk__body { display: grid; gap: var(--s4); align-items: start; }
 .desk__body--glance { grid-template-columns: minmax(0, 1fr) 300px; }
 .desk-glance { display: grid; gap: var(--s3); padding: var(--s3) var(--s4) var(--s4); background: var(--panel); animation: boot 700ms var(--ease-out) 200ms both; }
@@ -1130,7 +1126,7 @@ input:disabled { opacity: 0.5; }
 .conn-row p { grid-column: 2 / -1; font-size: 12px; color: var(--text-dim); overflow-wrap: anywhere; }
 .conn-code { font-size: 13px; } .conn-code b { font: 600 26px/1.4 var(--font-mono); letter-spacing: 0.2em; color: var(--ion-bright); text-shadow: 0 0 12px var(--ion); margin: 0 var(--s2); }
 
-@media (max-width: 1240px) { .desk__body--glance { grid-template-columns: 1fr; } .desk__top { grid-template-columns: 1fr; } .desk-shortcuts { grid-template-columns: repeat(9, minmax(0, 1fr)); } .desk-split--map { grid-template-columns: 1fr; } }
+@media (max-width: 1240px) { .desk__body--glance { grid-template-columns: 1fr; } .desk-split--map { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { .desk-ask__state, .desk-hbars i b, .traffic-roads i b, .health-sleep li > div, .health-spark__line { animation: none; stroke-dashoffset: 0; } }
 
 .conn-token { font-size: 12px; overflow-wrap: anywhere; padding: var(--s2); border: 1px solid var(--amber); background: var(--amber-wash); }
@@ -1158,7 +1154,7 @@ input:disabled { opacity: 0.5; }
 /* ---- One shape for every page: round boxes, pill-shaped tabs ------------------------------------ */
 .desk-card, .desk-glance { border-radius: 18px; }
 .wx-tile, .wx-mini, .wx-notes__item, .wx-scales li, .wx__error, .health-spark, .traffic-map, .desk-ask__reply, .conn-token { border-radius: 12px; }
-.desk-add input, .desk-shortcuts button, .run-center button, .run-center input { border-radius: 10px; }
+.desk-add input, .run-center button, .run-center input { border-radius: 10px; }
 .desk-ask input, .wx__search input, .desk-chip { border-radius: 999px; }
 .desk-icon, .desk-card__grow, .wx-table__tag { border-radius: 6px; }
 .desk-hbars i, .traffic-roads i, .desk-gauge, .wx-week__bar, .wx-week__bar i { border-radius: 3px; overflow: hidden; }

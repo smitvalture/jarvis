@@ -10,6 +10,8 @@ import Observation
         var id: Self { self }
         var title: String { rawValue.capitalized }
     }
+    /// The tabs: talking, and what waits for you. Any other screen has one only while it is open or has something to say.
+    var tabs: [Screen] { Screen.allCases.filter { [.chat, .desk, screen].contains($0) || ($0 == .repair && openFaults > 0) } }
 
     struct Message: Identifiable, Equatable {
         enum Kind: Equatable { case user, assistant, info, warning, error }

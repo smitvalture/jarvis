@@ -287,7 +287,7 @@ export function WeatherView() {
                       ))}
                     </tbody>
                   </table>
-                  <p className="muted wx__fine">Next 24 h (US scale): between {round(report.air.low_24h)} and {round(report.air.peak_24h)}. {report.air.source?.kind === 'station' ? 'Measured at the station named above.' : 'Modelled for this area, not a street-level sensor; add an air-quality station key under Desk → You → Connections for measured readings.'}</p>
+                  <p className="muted wx__fine">Next 24 h (US scale): between {round(report.air.low_24h)} and {round(report.air.peak_24h)}. {report.air.source?.kind === 'station' ? 'Measured at the station named above.' : 'Modelled for this area, not a street-level sensor; add an air-quality station key under Desk → More → Connections for measured readings.'}</p>
                 </>
               ) : <p className="muted">Air-quality data is not available for this place right now.</p>}
             </Block>

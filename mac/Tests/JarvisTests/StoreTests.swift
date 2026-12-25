@@ -281,6 +281,16 @@ private func online(_ extra: [String: JSON] = [:]) -> (Store, () -> [JSON], () -
     #expect(Ai(["privacy_mode": "hybrid", "routing": off.routing]) == .other)
 }
 
+@Test func onlyTheTabsThatAreNeededShow() {
+    let (s, _, _) = online()
+    #expect(s.tabs == [.chat, .desk])
+    s.screen = .weather
+    #expect(s.tabs == [.chat, .desk, .weather])
+    s.screen = .chat
+    s.apply(["type": "selfheal", "faults": [["id": "f", "status": "open"]], "repairs": []])
+    #expect(s.tabs == [.chat, .desk, .repair])
+}
+
 @Test func theModelListStaysWhileOnlyProgressArrives() {
     let (s, sent, _) = online()
     s.apply(["type": "models", "ollama": "ok", "models": [["name": "a:1"]], "used": "a:1", "pull": nil, "error": ""])

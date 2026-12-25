@@ -13,7 +13,9 @@ import { FLOATING, send } from './socket';
 import { spokenName, useHud, type View } from './store';
 import { WeatherView } from './Weather';
 
-const NAV: { id: View; label: string; icon: typeof Cog; key: string }[] = [
+/** Every screen has its shortcut. The rail shows only talking, the Desk and Settings, plus what is open or needs the user. */
+const RAIL: View[] = ['console', 'desk', 'settings'];
+export const NAV: { id: View; label: string; icon: typeof Cog; key: string }[] = [
   { id: 'console', label: 'Console', icon: TerminalSquare, key: '1' },
   { id: 'desk', label: 'Desk', icon: LayoutDashboard, key: '6' },
   { id: 'weather', label: 'Weather', icon: CloudSun, key: '7' },
@@ -74,6 +76,7 @@ function Rail() {
     <nav className="rail glass" aria-label="Primary">
       {NAV.map(({ id, label, icon: Icon, key }) => {
         const count = view === id ? 0 : id === 'repair' ? open : id === 'console' ? pending : 0;
+        if (!RAIL.includes(id) && view !== id && !count) return null;
         return (
           <button key={id} className={`rail__item${view === id ? ' is-active' : ''}`} aria-current={view === id ? 'page' : undefined} onClick={() => setView(id)}
             title={`${label} (Ctrl+${key})`} aria-label={count ? `${label}, ${count} waiting` : label}>

@@ -231,7 +231,7 @@ struct MainWindow: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Picker("Screen", selection: $store.screen) {
-                    ForEach(Store.Screen.allCases, id: \.self) { screen in
+                    ForEach(store.tabs, id: \.self) { screen in
                         let n = waiting(screen)
                         Text(n > 0 ? "\(screen.title) \(n)" : screen.title).tag(screen)
                             .accessibilityLabel(n > 0 ? "\(screen.title), \(n) waiting" : screen.title)

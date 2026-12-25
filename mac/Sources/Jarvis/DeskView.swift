@@ -26,6 +26,9 @@ struct DeskView: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScreenPage(desk.greeting.string ?? "Desk") {
+                if !hidden.isEmpty {
+                    Menu("More", systemImage: "ellipsis") { ForEach(hidden) { p in Button(p.title) { part = p } } }.help("More for your Desk")
+                }
                 Button { if store.send("desk.get", ["fresh": true]) { working = "refresh" } } label: { label("Refresh", "arrow.clockwise", "refresh") }
                     .labelStyle(.iconOnly).help("Refresh").disabled(working != nil || !store.online)
             } content: {
@@ -33,7 +36,7 @@ struct DeskView: View {
                 if desk.isNull {
                     Help("Gathering your day…")
                 } else {
-                    parts
+                    if Part.allCases.count - hidden.count > 1 { parts }  // one alone is no choice
                     section
                 }
             }
@@ -95,8 +98,18 @@ struct DeskView: View {
         .panel(edge: Ion.amber, padding: 10)
     }
 
+    /// Sections with nothing in them wait in the More menu. Asking Jarvis for one opens it as well.
+    private var hidden: [Part] {
+        let h = desk.health, filled: [Part: Bool] = [
+            .messages: !desk.inbox.sources.array.isEmpty || !desk.inbox.latest.array.isEmpty, .news: desk.news.feeds.int > 0,
+            .memos: !desk.memos.items.array.isEmpty || desk.memos.recording.bool,
+            .health: !(h.today.entries + h.last_night.entries).isEmpty || h.sources.array.contains { $0.connected.bool && $0.kind != "manual" },
+            .traffic: desk.traffic.configured.bool, .widgets: !desk.widgets.array.isEmpty, .connections: false]
+        return desk.isNull ? [] : Part.allCases.filter { $0 != part && filled[$0] == false }
+    }
+
     private var parts: some View {
-        let shown = Part.allCases.filter { $0 != .widgets || part == .widgets || !desk.widgets.array.isEmpty }
+        let shown = Part.allCases.filter { !hidden.contains($0) }
         let picker = Picker("Section", selection: $part) { ForEach(shown) { Text($0.title).tag($0) } }.labelsHidden().controlSize(.large).fixedSize()
         return ViewThatFits(in: .horizontal) { picker.tabs(); picker.pickerStyle(.menu) }
     }

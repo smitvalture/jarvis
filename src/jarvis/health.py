@@ -1305,7 +1305,7 @@ class GoogleFit(Connector):
 CONNECTORS: tuple[Connector, ...] = (Oura(), Fitbit(), Whoop(), Withings(), Ultrahuman(), Polar(), Strava(), GoogleFit())
 
 _PUSH_STEPS = ("On the phone: open the watch's own app and turn on sharing with Health Connect; in Jarvis open "
-               "Desk → You → Connections, turn on phone access and create a health token; then set an automation "
+               "Desk → More → Connections, turn on phone access and create a health token; then set an automation "
                "app that can read Health Connect to post the readings to the address shown, with the token as a "
                "Bearer header. Ask Jarvis 'what should the phone send' for the exact format.")
 
