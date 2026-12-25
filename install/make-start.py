@@ -51,7 +51,7 @@ def version() -> str:
 
 
 def signer() -> str:
-    """The certificate for the app on this Mac: `git config jarvis.sign <fingerprint>`, kept in .git and never in the project.
+    """The certificate for the app: `git config jarvis.sign <fingerprint>`, kept in .git and never in the project.
     With it macOS knows the next build as the same app and keeps its permissions. "-" is a signature without a name."""
     found = subprocess.run(["git", "config", "jarvis.sign"], cwd=ROOT, capture_output=True, text=True, check=False)
     return found.stdout.strip() or "-"
@@ -82,7 +82,7 @@ def mac(folder: Path, carry: list[str] | None = None) -> Path:
         if carry:  # uv installs Python and the packages on the first start
             (contents / "Helpers").mkdir()
             shutil.copy2(ROOT / ".tools/uv", contents / "Helpers/uv")
-            subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", str(contents / "Helpers/uv")], check=True)
+            subprocess.run(["/usr/bin/codesign", "--force", "--sign", signer(), str(contents / "Helpers/uv")], check=True)
     elif carry:
         raise SystemExit("The app to download can only be built with Apple's developer tools.")
     else:
@@ -114,8 +114,8 @@ def mac(folder: Path, carry: list[str] | None = None) -> Path:
             "NSDocumentsFolderUsageDescription": "Jarvis finds and sorts files when you ask for it.",
             "NSDownloadsFolderUsageDescription": "Jarvis finds and sorts files when you ask for it.",
         }, f)
-    # The download is for others too, so it never carries a personal certificate.
-    subprocess.run(["/usr/bin/codesign", "--force", "--timestamp=none", "--sign", "-" if carry else signer(), str(app)], check=True)
+    # The owner's name can be read in the signature, also in the download. In return macOS keeps the permissions after an update.
+    subprocess.run(["/usr/bin/codesign", "--force", "--timestamp=none", "--sign", signer(), str(app)], check=True)
     return app
 
 
