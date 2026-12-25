@@ -76,6 +76,9 @@ from .wake import WakeListener
 log = logging.getLogger(__name__)
 
 HOTKEYS = host.HOTKEYS
+ANSWER_S = 20.0  # how long "yes" to a question of Jarvis counts without the name
+FINISH_S = 5.0  # what was begun in that time may be finished
+NEVER = float("-inf")
 _SETTINGS_KEYS = {"work", "game_rest", "clipboard_history", "onboarding_complete", "assistant_name", "privacy_mode", "routing", "models", "voice",
                   "max_steps", "autonomy", "email", "mcp_servers", "custom_providers", "integrations",
                   "theme", "persona", "response_style", "background", "tool_selection", "location", "desk", "phone"}
@@ -429,6 +432,7 @@ class Hub:
         self.wake.on_stop, self.wake.engaged = lambda: self.call_soon(self.rest), lambda: self._conversing
         self._converse = True  # the setting
         self._conversing = False  # Jarvis listens again after every answer, until "stop"
+        self._asked = NEVER  # when Jarvis had finished asking "Should I?"; 0 = still asking
         self._handed_over = 0.0  # when a spoken request went to the window, which sends it back as a message
         self.quit_for_update: Callable[[], None] | None = None  # set by the entry point (Windows)
         self._release: dict[str, Any] | None = None  # the newer version that was found
@@ -644,6 +648,8 @@ class Hub:
     def _track_reply(self, message: dict[str, Any]) -> None:
         """Speak the answer to a request that was made by voice, or every answer when that is switched on."""
         kind = message.get("type")
+        if kind == "approval.request":
+            self._asked = 0.0 if self._speak_reply else NEVER
         if kind == "user.echo":
             self._reply_turn = speech.stop()  # a new request: the old answer has been heard enough
             self._leave_talk()
@@ -1170,9 +1176,16 @@ class Hub:
         if self._conversing or not self._converse or not (self.wake.capturing or time.monotonic() - self._handed_over < 5):
             return  # it is on already, not wanted, or was ended before it began
         self._conversing = True
+        if not self._asked and not speech.talking():
+            self._asked = NEVER  # asked while nobody listened, so nobody knows how long ago
         while self._conversing and self._converse and self.wake.state == "listening":
-            # Only a question that was asked aloud may be answered without the name.
-            at_work = self.orchestrator.busy and not (self._speak_reply and self.orchestrator.pending_approvals())
+            # Only a question that was asked aloud may be answered without the name, and only for a moment: an "okay"
+            # minutes later is meant for somebody else.
+            if not self._asked and not speech.talking():
+                self._asked = time.monotonic()
+            at_work = self.orchestrator.busy and not (self._speak_reply and self.orchestrator.pending_approvals()
+                                                      and time.monotonic() - self._asked
+                                                      < ANSWER_S + (FINISH_S if self.wake.answering else 0))
             on_its_way = time.monotonic() - self._handed_over < 5
             if self.wake.capturing:
                 if self.wake.following and (at_work or speech.talking()) and self.wake.hush(unless_heard=True):

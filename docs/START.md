@@ -40,7 +40,8 @@ The same page has the voice Jarvis speaks with. The natural voices also run on t
 
 After an answer Jarvis listens again without its name, so you can simply go on. Say "stop" (or click the globe) to end it;
 then it waits for "Hey Jarvis" again. It also ends after five minutes without a word. While it listens like this, it takes
-everything said in the room for a request. "Keep the conversation going" on the same page switches this off.
+everything said in the room for a request. These follow-ups are always understood on this computer, even if you chose a cloud
+service for hearing; only what follows the name or a click goes there. "Keep the conversation going" on the same page switches this off.
 
 Gold rings that follow your voice: it hears you. Blue waves going out from the globe: it speaks.
 
@@ -65,7 +66,8 @@ windows and type), Screen Recording (only to look at the screen). macOS may ask 
 
 ## When it asks
 - **Blue, no card:** reading, opening, playing, everyday scripts. It just does it.
-- **Gold card, "May I?":** smaller things such as closing an app or a commit. A click, or say "yes".
+- **Gold card, "May I?":** smaller things such as closing an app or a commit. A click, or say "yes"
+  within 20 seconds after the question. Later: "Hey Jarvis, yes".
 - **Red card, "Needs your click":** Claude Code changing files, git push, deploy, release and prod scripts, new packages, moving
   many files, deleting (always to the bin). Only a click counts, never a voice. On a Mac it has to be a click of a real mouse or
   trackpad: clicks made by a program or through screen sharing do not count.

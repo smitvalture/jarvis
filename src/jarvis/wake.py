@@ -459,7 +459,8 @@ class WakeListener:
         self._capture_until = 0.0  # when the listening window closes; 0 = not listening for a request
         self._capture_parts: list[str] = []  # everything said since the name, one entry per utterance
         self.following = False  # this window was opened by a conversation, not by the name
-        self._restart = False  # the microphone thread is to forget the sound so far: it was Jarvis talking
+        self._restart = False  # the microphone thread is to forget the sound so far: it was not meant for Jarvis
+        self._mid_sentence = False  # somebody is talking right now
         self._capture_closing = False  # a "close" marker is already queued behind the pending utterances
         self.on_level: Callable[[float], None] | None = None  # microphone level while listening for a request
         self.near_misses: deque[str] = deque(maxlen=6)  # phrases the wake model half-recognised (memory only)
@@ -654,12 +655,17 @@ class WakeListener:
                 return False
             if follow and (self.speech != "ready" or self._utterances.unfinished_tasks):
                 return False  # what was heard before is still being written down: it must not count as the request
-            self._restart = follow or bool(self.spoken())  # before the window opens: the sound so far was Jarvis
+            self._restart = True  # before the window opens: the sound so far was Jarvis, or talk in the room
             self._open_capture(time.monotonic())
             if follow:
                 self.following = True
                 self._capture_until += FOLLOW_WINDOW_S - self.listen_window
             return True
+
+    @property
+    def answering(self) -> bool:
+        """Something said in a follow-up is not finished or not written down yet."""
+        return self.capturing and self.following and (self._mid_sentence or self._utterances.unfinished_tasks > 0)
 
     def hush(self, unless_heard: bool = False) -> bool:
         """Close the listening window and drop what was said. `unless_heard`: only if nothing was said yet."""
@@ -738,9 +744,10 @@ class WakeListener:
 
     _close_capture = _finish_capture  # kept for callers that close a window that gathered nothing
 
-    def _hear_request(self, stt: Any, pcm: Any) -> tuple[str, str]:
-        """What was asked, as well as this computer can hear it: (the text, what the hinted model wrote)."""
-        if self.request_stt is not None:
+    def _hear_request(self, stt: Any, pcm: Any, called: bool = True) -> tuple[str, str]:
+        """What was asked, as well as this computer can hear it: (the text, what the hinted model wrote).
+        Not `called`: a follow-up without the name, which can be anybody in the room, so it stays on this computer."""
+        if self.request_stt is not None and called:
             try:
                 return self.request_stt(pcm), ""  # the user has addressed Jarvis: use the engine they chose
             except Exception as exc:  # noqa: BLE001 - offline, bad key, rate limit: fall back to local
@@ -821,8 +828,10 @@ class WakeListener:
                         so_far = " ".join([*self._capture_parts, (rest if woke else text).strip()]).strip()
                         self._deliver(0.0, so_far, "partial")
                     continue
+                if kind == "follow" and self.capturing and not self.following:
+                    continue  # said before the name or a click opened this window: not part of what is asked now
                 asked = self.capturing and training is None and self._calibration is None
-                text, other = self._hear_request(stt, pcm) if asked else (transcribe(stt, pcm), "")
+                text, other = self._hear_request(stt, pcm, called=kind != "follow") if asked else (transcribe(stt, pcm), "")
                 self.utterances += 1
                 if training is not None:
                     training(pcm, text)  # a training run is reading: nothing wakes, nothing is corrected
@@ -884,6 +893,8 @@ class WakeListener:
             self._finish_capture()  # the transcriber is stuck: close directly rather than listen forever
 
     def _queue(self, kind: str, pcm: Any, hint: float) -> None:
+        if kind == "final" and self.capturing and self.following:
+            kind = "follow"  # noted now: when it is written down, the name or a click may have opened another window
         try:
             self._utterances.put_nowait((kind, pcm, hint, self.spoken()))
         except queue.Full:
@@ -998,6 +1009,7 @@ class WakeListener:
                     if utterance is not None:
                         self._queue("final", utterance, max(utt_peak, score))
                         utt_peak, peeked, partial_at = 0.0, False, 0
+                    self._mid_sentence = segmenter.active  # after the queue has it, so that `answering` has no gap
         except Exception as exc:  # noqa: BLE001 - audio and model errors are surfaced as a status
             if not stop.is_set():
                 log.warning("wake word stopped: %s", exc)

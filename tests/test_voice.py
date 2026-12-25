@@ -133,6 +133,47 @@ def test_a_follow_up_starts_clean_and_waits_for_what_is_still_being_written_down
     assert not w.hush(unless_heard=True) and w.hush() and not w.capturing
 
 
+def test_only_what_is_said_after_the_name_goes_to_a_cloud_engine(monkeypatch):
+    import threading
+
+    from jarvis import wake
+
+    def hear(text):
+        w._queue("final", text, 0.0)
+        write_down()
+
+    sent = []
+    monkeypatch.setattr(wake, "load_stt", lambda name: None)
+    monkeypatch.setattr(wake, "transcribe", lambda stt, pcm, hint="": pcm)
+    monkeypatch.setattr(ears, "load", lambda: None)
+    w = WakeListener(lambda *a: None)
+    w.state, w.request_stt = "listening", lambda pcm: sent.append(pcm) or pcm
+
+    def write_down():
+        stop, line = threading.Event(), w._utterances
+        thread = threading.Thread(target=w._run_stt, args=(stop, line))
+        thread.start()
+        line.join()
+        stop.set()
+        thread.join(5)
+
+    w.speech = "ready"
+    assert w.listen(follow=True)
+    hear("my bank code is on the table")
+    assert not sent and w._capture_parts == ["my bank code is on the table"]  # understood here, sent nowhere
+    w.hush()
+    assert w.listen()
+    hear("what is the weather")
+    assert sent == ["what is the weather"]
+    w.hush()
+    assert w.listen(follow=True)
+    w._queue("final", "the doctor said it is serious", 0.0)  # still waiting when a click opens another window
+    w.hush()
+    assert w.listen() and w._restart                         # and a sentence that is not finished is dropped
+    write_down()
+    assert sent == ["what is the weather"] and not w._capture_parts
+
+
 def test_what_is_said_into_jarvis_own_voice():
     spoken = "Currently thirty one degrees with light rain and the wind is low."
     assert hearing.stops_over("light rain and the wind stop", spoken)
@@ -166,6 +207,7 @@ async def test_jarvis_listens_again_after_every_answer_until_stop(store, monkeyp
     hub.loop = asyncio.get_running_loop()
     sent, talking, busy = [], [False], [False]
     monkeypatch.setattr(speech, "talking", lambda: talking[0])
+    monkeypatch.setattr(speech, "say", lambda *a, **k: None)
     monkeypatch.setattr(ack, "chime", lambda: None)
     monkeypatch.setattr(type(hub.orchestrator), "busy", property(lambda self: busy[0]))
 
@@ -226,9 +268,34 @@ async def test_jarvis_listens_again_after_every_answer_until_stop(store, monkeyp
     monkeypatch.setattr(hub.orchestrator, "pending_approvals", lambda: [object()])
     await asyncio.sleep(0.5)
     assert not hub.wake.capturing
-    hub._speak_reply = True
+    hub._speak_reply = True                                # something else was said by voice since: still not asked aloud
+    await asyncio.sleep(0.5)
+    assert not hub.wake.capturing
+    question = {"type": "approval.request", "summary": "Close Discord", "tier": 2, "can_remember": True}
+    hub._track_reply(question)
     await asyncio.sleep(0.5)
     assert hub.wake.capturing                              # "Should I?"
+    hub.wake._mid_sentence = True                          # a "yes" just before the end is still being said
+    monkeypatch.setattr(gateway, "ANSWER_S", 0.1)
+    await asyncio.sleep(0.3)
+    assert hub.wake.capturing
+    hub.wake._mid_sentence = False
+    monkeypatch.setattr(gateway, "ANSWER_S", 0.1)
+    await asyncio.sleep(0.3)
+    assert not hub.wake.capturing and hub._conversing      # an "okay" minutes later is meant for somebody else
+    monkeypatch.setattr(gateway, "ANSWER_S", 20.0)
+    hub._track_reply(question)
+    await asyncio.sleep(0.5)
+    assert hub.wake.capturing                              # the next question has its own time
+    hub._conversing = False                                # the second click; Jarvis asks while nobody listens
+    await asyncio.sleep(0.3)
+    hub._track_reply(question)
+    hub.wake._last_fire = 0.0
+    hub.wake._fire_early(0.9, "speech")                    # only the name, much later
+    await asyncio.sleep(0.05)
+    hub.wake.hush()
+    await asyncio.sleep(0.5)
+    assert hub._conversing and not hub.wake.capturing
     hub.wake.on_stop()
     await asyncio.sleep(0.3)
 
