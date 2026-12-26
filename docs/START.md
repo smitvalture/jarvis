@@ -80,17 +80,20 @@ Settings still look on: press "Allow…" once more.
 - **Blue, no card:** reading, opening, playing, everyday scripts. It just does it.
 - **Gold card, "May I?":** smaller things such as closing an app or a commit. A click, or say "yes"
   within 20 seconds after the question. Later: "Hey Jarvis, yes".
-- **Red card, "Needs your click":** Claude Code changing files, git push, deploy, release and prod scripts, new packages, moving
-  many files, deleting (always to the bin). Only a click counts, never a voice. On a Mac it has to be a click of a real mouse or
-  trackpad: clicks made by a program or through screen sharing do not count.
+- **Red card, "Are you sure?":** Claude Code changing files, git push, deploy, release and prod scripts, new packages, moving
+  many files, deleting (always to the bin). Click "Yes, do it", or say "yes, go ahead". A single "yes" or "okay" is not enough
+  here, because Jarvis could overhear it. The Enter key does not count either, and on a Mac the click has to come from a real
+  mouse or trackpad, not from a program or through screen sharing.
+- **"Always today":** say "yes, always". Red cards ask every time.
+- **From the phone or Telegram** no card can be answered.
 - **Never:** passwords, payments, administrator rights, keys and `.env` files.
 
 Ctrl+Alt+Backspace (Mac: Ctrl+Option+Delete) stops everything at once.
 
 ## When something in Jarvis breaks
 It first tries another way to do what you asked. Then it looks for the cause in its own code, prepares a repair and shows you a
-card with the change. Allow tries it on a copy, puts it in, and your request goes on. Without that click nothing in Jarvis changes, and
-nothing the AI wrote runs. The AI on this computer
+card with the change. With your click, or "yes, go ahead", it is tried on a copy and put in, and your request goes on. Without that yes
+nothing in Jarvis changes, and nothing the AI wrote runs. The AI on this computer
 does this. If it finds nothing, Jarvis asks whether Claude may look. All faults, Roll Back and the switch are on the Repair page.
 
 ## Games

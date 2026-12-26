@@ -289,15 +289,12 @@ The HUD is built with React 19, TypeScript, and Zustand, rendered in a pywebview
 
 ### Android Companion App
 
-A Kotlin + Jetpack Compose mobile app that connects to your JARVIS instance over Wi-Fi, Tailscale, or localhost.
+The same Desk as the web app above, with its own icon: your day, to-dos, and asking Jarvis by text or voice.
 
-- **Tile-based home screen**: weather, news feeds, quick actions and settings as native Material 3 tiles
-- **LAN + Tailscale connectivity**: the app tries Tailscale IP → LAN IP → localhost, so it stays connected on mobile data via Tailscale or on the same Wi-Fi
-- **News sources management**: browse and toggle the 165 curated RSS feeds from the phone
-- Auto-reconnect with exponential backoff
-- Send commands and receive responses
-- Real-time status updates
-- The APK is on the [release page of the original project](https://github.com/ankitjha67/JARVIS/releases/latest); it is not part of the releases here
+- On the computer, open the Desk, find "Phone on your Wi-Fi", turn it on and press "Pair a phone"
+- In the app, type the address shown there, then the eight-digit code. The phone stays paired for 180 days
+- It opens only an address on your home network, and approvals stay on the computer, as in the web app
+- Not part of the downloads yet: build it as described under [Android Build](#android-build)
 
 ### Safety Model
 
@@ -317,9 +314,9 @@ Once untrusted content was read (a file, the clipboard, command output), every a
 ### It repairs itself
 
 A service that stops is started again. When a tool breaks, Jarvis first tries another way to do what you asked. Then it looks
-for the cause in its own code with the AI on this computer, prepares a repair, and shows you the change on a card. One click on
-Allow tries it on a copy, puts it in, and your request goes on. Without that click its own code never changes, and nothing the AI
-wrote runs. A repair that did not help can be taken back on the Repair page. When the AI on this computer finds nothing, Jarvis asks before it sends the fault to Claude.
+for the cause in its own code with the AI on this computer, prepares a repair, and shows you the change on a card. A click on
+"Yes, do it", or saying "yes, go ahead", tries it on a copy, puts it in, and your request goes on. Without that yes its own code
+never changes, and nothing the AI wrote runs. A repair that did not help can be taken back on the Repair page. When the AI on this computer finds nothing, Jarvis asks before it sends the fault to Claude.
 It waits while a game runs. Switch it off under Repair.
 
 ## Providers by category
@@ -538,11 +535,8 @@ JARVIS
 |   |-- Themes, blue with gold by default
 |   +-- Responsive layout
 |
-+-- Android App (Kotlin + Jetpack Compose)
-    |-- WebSocket client with auto-reconnect (Tailscale / LAN / localhost)
-    |-- Tile-based home: weather, feeds, quick actions, settings
-    |-- News sources management (165 curated feeds)
-    +-- Material 3 UI
++-- Android App (Kotlin)
+    +-- The paired phone page in a WebView, plus the phone's speech recognition
 ```
 
 ## Quick Start
@@ -678,7 +672,7 @@ cd android
 | Backend | Python 3.12, FastAPI, uvicorn, SQLite (WAL mode) |
 | Frontend | React 19, TypeScript, Zustand, Vite |
 | Desktop Shell | pywebview with WebView2 (Windows) or WKWebView (macOS) |
-| Android | Kotlin, Jetpack Compose, OkHttp WebSocket |
+| Android | Kotlin, WebView, no libraries |
 | Browser Automation | Playwright (Edge/Chrome) |
 | Speech | Wispr Flow, faster-whisper, NVIDIA Parakeet (gRPC), VoiceStudio, Fish Audio, pyttsx3, Edge TTS |
 | Package Manager | uv (Python), npm (Node) |
