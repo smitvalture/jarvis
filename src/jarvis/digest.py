@@ -60,7 +60,7 @@ async def build_digest(hub: Any) -> str:
         try:
             pending = hub.memory.review_pending(limit=5)
             if pending:
-                lines = [f"- {m.get('text', '')[:80]}" for m in pending]
+                lines = [f"- {m['content'][:80]}" for m in pending]
                 d.add("Memory Review Queue", "\n".join(lines))
         except Exception:
             log.debug("digest: memory review unavailable")
