@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from . import crash  # first, so that an error while the rest is loaded is written down too
+
+# isort: split
 import argparse
 import logging
 import logging.handlers
@@ -72,15 +75,18 @@ def main() -> None:
     if args.sentinel:
         sys.exit(sentinel.main())
     if not args.no_window and tray.summon_running_copy():
-        return  # Jarvis is already running, perhaps hidden: its window has been asked to come forward
+        crash.write("INFO", "Jarvis is already running: its window, perhaps hidden, has been asked to come forward")
+        return
     try:
         sentinel.signal_stop()  # the listener that runs while Jarvis is closed steps aside: Jarvis listens itself
     except Exception:  # noqa: BLE001 - never a reason not to start
         pass
     _setup_logging(args.verbose)
-    if not args.no_window and _setup_takes_over(hidden=args.background, install=not args.woke):
-        return
     log = logging.getLogger("jarvis")
+    log.info("Jarvis %s starts as process %d%s", __version__, os.getpid(), ", in the background" if args.background else "")
+    if not args.no_window and _setup_takes_over(hidden=args.background, install=not args.woke):
+        log.info("the setup is at work and starts Jarvis when it is done")
+        return
 
     # A fixed token is honoured only for development so the Vite dev server can reconnect across restarts.
     token = os.environ.get("JARVIS_TOKEN") or pysecrets.token_urlsafe(32)
