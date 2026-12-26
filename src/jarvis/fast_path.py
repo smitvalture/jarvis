@@ -121,7 +121,7 @@ def _build_args(pattern_args: dict[str, Any] | None, tool: str, groups: tuple[st
 
 def _build_spoken(template: str, groups: tuple[str, ...]) -> str:
     try:
-        return template.format(*groups) if groups else template
+        return template.format(*(g and g.rstrip(" .!?") for g in groups)) if groups else template  # "Close Notepad." has its own full stop
     except (IndexError, KeyError):
         return template
 

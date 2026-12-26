@@ -453,6 +453,7 @@ def test_show_me_requests_skip_the_model():
     from jarvis import fast_path
 
     assert fast_path.match("show me my health data").args == {"card": "health"}
+    assert fast_path.match("Close Notepad.").spoken == "Okay, closing Notepad."
     assert fast_path.match("Show my to-do list").args == {"card": "todo"}
     assert fast_path.match("show me the calendar").args == {"card": "agenda"}
     assert fast_path.match("open chrome").tool == "apps_open"
