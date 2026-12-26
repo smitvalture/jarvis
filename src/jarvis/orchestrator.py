@@ -17,7 +17,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from . import hearing, host, secrets, steady, tools, work
-from .config import APPROVAL_TIMEOUT_S, HISTORY_WINDOW, TOOL_TIMEOUT_S
+from .config import APPROVAL_TIMEOUT_S, HISTORY_WINDOW, PROVIDER_BY_ID, TOOL_TIMEOUT_S
 from .policy import Decision, Tier, canonical, decide, is_sensitive_path
 from .protocol import msg
 from .providers import Completion, ProviderError, Router, TextDelta, ToolCall, selector
@@ -109,6 +109,8 @@ speech recognition, so names can be misspelled.
 - Act at once when a request is clear: call the tool first and talk after its result. Saying "I'll do it" does \
 nothing; only a tool call does. Use as few calls as possible. If several things are asked, do all of them.
 - Pass the name of an app, game or project on as you heard it; the tools find the right one. Don't list things first.
+- To go on inside a page or an app that is open: ui_snapshot, then ui_click or ui_type with a ref from it. Go on until \
+everything that was asked is done.
 - Coding work goes to claude_task (Claude Code), which works in the background. Write the task out in full.
 - The system itself asks the user before anything risky. Never ask for permission yourself, and never say that something \
 was done when a tool said otherwise.
@@ -141,6 +143,8 @@ class Run:
     autonomy: str = "guarded"
     denied: bool = False  # the user said no: stop acting and let the model explain
     said: list[str] = field(default_factory=list)  # what the user added while this runs; the model has not read it yet
+    held: int = -1  # the last step that was only a promise and is held to it, see _only_promised
+    steps: int = 0
 
 
 @dataclass
@@ -578,6 +582,9 @@ class Orchestrator:
             if completion.stop == "max_tokens":
                 await self._broadcast(msg("notice", level="warn", message="The reply was cut off at the length limit."))
                 return
+            if not completion.tool_calls and run.held == run.steps:
+                messages.append({"role": "user", "content": _HOLD_TO_IT})  # for this run only: the user never said it
+                continue
             if not completion.tool_calls:
                 return  # _run_guarded goes on with what the user has added
 
@@ -588,8 +595,10 @@ class Orchestrator:
                                                 is_error=True)
                 else:
                     result = await self._execute(run, call)
-                _add_result(messages, result)
                 await self._db(self.store.add_message, run.conversation_id, result)
+                if step == 0 and call is completion.tool_calls[-1] and PROVIDER_BY_ID[route.provider].local:
+                    result = {**result, "content": result["content"] + _still_open(text, completion)}
+                _add_result(messages, result)
             if run.said:
                 added = {"role": "user", "content": "\n".join(run.said)}
                 run.said.clear()
@@ -618,8 +627,11 @@ class Orchestrator:
                 completion = event
         if completion is None or route is None:
             raise ProviderError("The model returned nothing.", retryable=False)
+        run.steps += 1
+        if offered and run.held != run.steps - 1 and not run.said and PROVIDER_BY_ID[route.provider].local and _only_promised(completion):
+            run.held = run.steps
         await self._broadcast(msg("assistant.done", run_id=run.id, cancelled=False,
-                                  has_tools=bool(completion.tool_calls or run.said),  # more is to come
+                                  has_tools=bool(completion.tool_calls or run.said or run.held == run.steps),  # more is to come
                                   input_tokens=completion.input_tokens, output_tokens=completion.output_tokens))
         return completion, route
 
@@ -807,6 +819,27 @@ def _safe_args(tool: Any, args: Any) -> dict[str, Any]:
 _COMPLEX = re.compile(
     r"(?i)\b(and then|after that|then|why|explain|analy[sz]e|compare|summari[sz]e|write|draft|plan|debug|fix|"
     r"review|research|step by step|figure out|investigate|refactor|how (do|can|would|should))\b")
+
+
+# A small model likes to say "I'll open it now" and leave it at that. "I'll remind you at five" and questions are answers.
+_DOING = "open|search|look|see|check|find|start|launch|close|play|pick|click|go|get|run|show|read|type|pull|grab|try|do|set|turn|mute"
+_PROMISE = re.compile(rf"(?i)\b(?:I'll|I will|I'm going to|I need to|let me|now I)\s+(?:just |quickly |now |go and )*(?:{_DOING})\b"
+                      r"|(?:^|[.!,]\s+)(?:open|search|look|check|find|start|launch|clos|play|pick|click|pull|sett|turn|mut)ing\b")
+_HOLD_TO_IT = ("(Not from the user: saying it does nothing, and nobody will do it for you. Call the tool for it now. If it is already done, "
+               "say so in a few words.)")
+
+
+def _still_open(text: str, done: Completion) -> str:
+    """After the first step of a request with several parts. A small model does the first and says that all of it is done."""
+    if len(done.tool_calls) > 1 or not re.search(r"(?i)\b(?:and|then|also)\b|,", text):
+        return ""
+    return (f"\n(Only {done.tool_calls[0].name} has run. The user asked: {json.dumps(text[:400], ensure_ascii=False)}. Whatever else is in there "
+            "has NOT been done yet: call the tool for it now. Answer only when nothing is left.)")
+
+
+def _only_promised(done: Completion) -> bool:
+    text = done.text.replace("’", "'").strip()
+    return not done.tool_calls and "?" not in text and not re.search(r"(?i)\b(?:if|when|once|whenever)\b", text) and bool(_PROMISE.search(text))
 
 
 def _widen(call: ToolCall, lean: bool = False) -> set[str]:

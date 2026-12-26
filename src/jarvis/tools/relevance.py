@@ -42,7 +42,7 @@ LEAN_CORE: frozenset[str] = frozenset({
     "job_output", "job_stop", "project_list", "package_add", "app_reload", "device_list", "device_start", "ping_check",
     "files_sort", "files_rename_many", "files_undo_moves", "music_play", "youtube_play", "todo_add", "power_action",
     "brightness_set", "window_focus", "time_now", "todo_list", "calendar_events", "inbox_list", "files_delete",
-    "clipboard_read", "screen_look",
+    "clipboard_read", "screen_look", "ui_snapshot", "ui_click", "ui_type",
 })
 LEAN_EXTRAS = 5
 LEAN_CLEAR = 6.0  # two words of the request are in the tool's name
@@ -177,7 +177,8 @@ def select(text: str, messages: list[dict[str, Any]] | None = None, mode: str = 
         # Within a conversation the list only grows: a tool that left again would cost as long a wait as one that came.
         offered = {n for n in LEAN_CORE | _used_in(messages or []) if n in REGISTRY}
         for asked in [text, *(str(m.get("content") or "") for m in messages or [] if m.get("role") == "user")]:
-            clear = [t.name for value, t in score(asked) if value >= LEAN_CLEAR and t.name not in LEAN_CORE | LEAN_HIDDEN]
+            clear = [t.name for value, t in score(asked) if value >= LEAN_CLEAR and t.name not in LEAN_CORE | LEAN_HIDDEN
+                     and not t.name.startswith("browser_")]  # Jarvis's own browser: a small model takes it for the user's
             offered |= set(clear[:LEAN_EXTRAS])
         return offered
     chosen = {n for n in CORE if n in REGISTRY}

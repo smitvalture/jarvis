@@ -16,7 +16,7 @@ from starlette.websockets import WebSocketDisconnect
 from jarvis import protocol, tools
 from jarvis.config import PORT, PROVIDER_BY_ID, ProviderSpec
 from jarvis.gateway import Hub, create_app, validate_settings_patch
-from jarvis.orchestrator import Orchestrator, _trim_to_valid
+from jarvis.orchestrator import Orchestrator, _only_promised, _trim_to_valid
 from jarvis.policy import Tier
 from jarvis.providers import Completion, ProviderError, Router, TextDelta, ToolCall
 from jarvis.store import Store
@@ -220,7 +220,46 @@ async def test_claude_gets_the_tools_for_the_screen_and_a_local_model_its_short_
     await h.run("click the button for me")
     assert claude.calls == 1 and local.calls == 0 and screen <= claude.names
     await h.run("click the button for me")  # the plan is used up: the local model answers this one
-    assert local.calls == 1 and not screen & local.names and len(local.names) < len(claude.names)
+    assert local.calls == 1 and screen & local.names == {"ui_snapshot", "ui_click", "ui_type"} and len(local.names) < len(claude.names)
+    from jarvis.tools import relevance
+    assert not any(n.startswith("browser_") for n in relevance.select("what tabs are open in my browser", mode="lean"))
+
+
+async def test_a_local_model_is_reminded_of_the_second_part(store, test_tools):
+    for text, reminded in (("open it and make it loud", True), ("open it", False)):
+        h = Harness(store, [Completion("", [call("t_read")]), Completion("Done.")])
+        await h.run(text)
+        assert ("Only t_read has run" in h.provider.seen[1][-1]["content"]) is reminded
+        assert not any("has run. The user asked" in str(m["content"]) for m in store.get_messages(store.current_conversation(), 20))
+
+
+def test_a_page_opens_in_the_browser_that_was_named(monkeypatch):
+    from types import SimpleNamespace
+
+    from jarvis.tools import desktop
+    ran, default = [], []
+    monkeypatch.setattr(desktop.webbrowser, "open", lambda url: default.append(url) or True)
+    monkeypatch.setattr(desktop.subprocess, "run", lambda args, **_: ran.append(args) or SimpleNamespace(returncode=0 if "Google Chrome" in args else 1))
+    monkeypatch.setattr(desktop.os, "startfile", lambda *a: ran.append(list(a)), raising=False)
+    for mac in (True, False):
+        monkeypatch.setattr(desktop.host, "IS_MAC", mac)
+        monkeypatch.setattr(desktop.host, "IS_WINDOWS", not mac)
+        assert desktop._open_page("https://a.b", "Google Chrome") and desktop._open_page("https://a.b", "") and not default[1:]
+        default.clear()
+    assert ran == [["/usr/bin/open", "-a", "Google Chrome", "https://a.b"], ["chrome.exe", "open", "https://a.b"]]
+    monkeypatch.setattr(desktop.host, "IS_MAC", True)
+    assert desktop._open_page("https://a.b", "firefox") and default == ["https://a.b"]  # not installed
+
+
+async def test_a_local_model_is_held_to_what_it_promises(store, test_tools):
+    h = Harness(store, [Completion("Opening it in the browser."), Completion("", [call("t_read")]), Completion("There it is. Clicking it now."), Completion("Clicking it now.")])
+    await h.run("go to github")
+    assert h.provider.calls == 4 and h.provider.seen[1][-1]["content"].startswith("(Not from the user")
+    assert [e["has_tools"] for e in h.events if e["type"] == "assistant.done"] == [True, True, True, False]  # twice in a row: give up
+    assert not any("Not from the user" in str(m["content"]) for m in store.get_messages(store.current_conversation(), 10))
+    for text, promise in (("Chrome's open. I’ll look for tasks now.", True), ("Let me check that.", True), ("I'll remind you at five.", False),
+                          ("Want me to open it? I'll do it now.", False), ("I'll open it when you're ready.", False), ("I'm good, thanks.", False)):
+        assert _only_promised(Completion(text)) is promise, text
 
 
 def test_what_is_said_a_few_times_on_purpose_is_an_answer():
