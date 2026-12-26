@@ -110,7 +110,7 @@ class OcrArgs(SeeingArgs):
 
 @tool("screen_ocr", "Read only the letters on the whole screen, on this computer. screen_look sees more and is usually better.",
       OcrArgs, Tier.T2, taints=True, sensitive=True,
-      classify=lambda a: ask_before_it_leaves(a, "The text stays in this conversation, like any answer."),
+      classify=lambda a: ask_before_it_leaves(a, "The text stays in this conversation, so any service that answers in it later gets it too."),
       summary=lambda a: "Read the text on the screen" + (f" and send it to {_who(a)}" if a._away else ""))
 async def screen_ocr(a: OcrArgs) -> dict:
     from ..vision import capture_screen, ocr_local
