@@ -1047,16 +1047,23 @@ class Hub:
     async def _mend(self, fault_id: str) -> None:
         """Something in Jarvis's own code broke: find the cause, prepare a repair, ask once, and go on with the request."""
         wanted = (await asyncio.to_thread(self.store.get_settings))["background"].get("self_repair", True)
-        if not wanted or self.game or not self.healer.due(fault_id):
+        useless = (self.faults.faults.get(fault_id) or {}).get("no_help")
+        due = self.healer.due(fault_id)
+        if not wanted or self.game or not (due or useless):
             return
         stopped = self.orchestrator.current() if self.orchestrator.busy else None
         async with self._one_repair:
             fault = self.faults.faults.get(fault_id) or {}
             tool = re.match(r"tool (\w+) crashed", fault.get("message", ""))
             what = tool[1] if tool else fault.get("file", "")
-            if fault.get("no_help"):  # the last repair changed nothing: away with it, then look again
+            if fault.get("no_help"):  # the last repair changed nothing: away with it, then look again, once
                 await asyncio.to_thread(self.healer.rollback, fault_id)
                 self.healer.load(fault_id)
+            if not due:
+                if useless:
+                    await self.broadcast(msg("notice", level="warn", message=f"{what} still doesn't work after the repair, so I "
+                                             "took the repair back. The Repair page shows what I tried."))
+                return
             fault = await self.healer.propose(fault_id, alone=True) or {}
             if fault.get("status") == "open" and fault.get("note", "").startswith("No repair") and "claude" not in self.router.away():
                 fault = await self._mend_with_claude(fault_id, what) or fault
