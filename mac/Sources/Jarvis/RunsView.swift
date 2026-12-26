@@ -96,7 +96,7 @@ struct RunsView: View {
                 .disabled(!store.online)
                 if scheduling == flow.id.str {
                     HStack(spacing: 10) {
-                        TextField("Schedule", text: $schedule, prompt: Text("every 2h, or daily 09:00 (UTC)")).textFieldStyle(.roundedBorder).controlSize(.large).onSubmit { plan(flow.id) }
+                        TextField("Schedule", text: $schedule, prompt: Text("every 2h, or daily 09:00")).textFieldStyle(.roundedBorder).controlSize(.large).onSubmit { plan(flow.id) }
                         Button("Schedule") { plan(flow.id) }.buttonStyle(.ion(.primary)).disabled(!store.online || schedule.allSatisfy(\.isWhitespace))
                         Button("Close") { scheduling = nil }.buttonStyle(.ion)
                     }

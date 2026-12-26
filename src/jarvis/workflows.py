@@ -167,9 +167,9 @@ def handle_request(
         }
     schedule = request.schedule.strip().lower()
     if not re.fullmatch(r"(?:every [1-9][0-9]{0,3}[smhd]|daily [0-9]{2}:[0-9]{2})", schedule):
-        raise ValueError("Use an interval such as 'every 2h' or a UTC time such as 'daily 09:00'.")
+        raise ValueError("Use an interval such as 'every 2h' or a time of day such as 'daily 09:00'.")
     if _parse_schedule(schedule) is None:
-        raise ValueError("Enter a valid UTC schedule.")
+        raise ValueError("Enter a valid time, such as 'daily 09:00'.")
     schedule_id = scheduler.add(
         saved["name"], "routine", schedule,
         payload={"routine_type": ROUTINE_TYPE, "config": {"inputs": inputs.model_dump()}},

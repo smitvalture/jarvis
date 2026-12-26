@@ -8,8 +8,10 @@ the orchestrator or Telegram at the scheduled time.
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
+
+from .scheduler import in_local_time
 
 log = logging.getLogger(__name__)
 
@@ -27,7 +29,7 @@ class DigestBuilder:
     def render(self) -> str:
         if not self._sections:
             return "Nothing notable to report."
-        now = datetime.now(UTC).strftime("%A, %B %d %Y")
+        now = datetime.now().strftime("%A, %B %d %Y")
         parts = [f"# Morning Digest — {now}\n"]
         for title, body in self._sections:
             parts.append(f"## {title}\n{body}\n")
@@ -49,7 +51,7 @@ async def build_digest(hub: Any) -> str:
             if upcoming:
                 lines = []
                 for t in upcoming:
-                    lines.append(f"- **{t['name']}** — next: {t.get('next_run_at', '?')}")
+                    lines.append(f"- **{t['name']}** — next: {in_local_time(t)['next_run_at'][:16].replace('T', ' ')}")
                 d.add("Upcoming Tasks", "\n".join(lines))
         except Exception:
             log.debug("digest: scheduler unavailable")

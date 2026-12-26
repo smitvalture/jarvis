@@ -77,7 +77,7 @@ export function RunsView() {
       <section aria-labelledby="saved-heading">
         <h2 id="saved-heading">Saved workflows</h2>
         {page?.saved.length === 0 && <p>Save a completed comparison from its run details.</p>}
-        {!!page?.saved.length && <label>Schedule (UTC) <input value={schedule} onChange={(e) => setSchedule(e.target.value)} placeholder="every 2h or daily 09:00" /></label>}
+        {!!page?.saved.length && <label>Schedule <input value={schedule} onChange={(e) => setSchedule(e.target.value)} placeholder="every 2h or daily 09:00" /></label>}
         {page?.saved.map((item) => <div key={item.id} className="run-center__row">
           <strong>{item.name} (v{item.version})</strong>
           <button onClick={() => {

@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import sqlite3
 import threading
 import uuid
@@ -54,66 +55,41 @@ CREATE INDEX IF NOT EXISTS idx_runs_task ON task_runs(task_id, started_at DESC);
 """
 
 
+def _stamp(moment: datetime) -> str:
+    return moment.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
 def _now() -> str:
-    return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    return _stamp(datetime.now(UTC))
 
 
-def _parse_dt(s: str) -> datetime:
-    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+def in_local_time(task: dict[str, Any]) -> dict[str, Any]:
+    """The task with its times on this computer's clock, so those are the ones Jarvis says."""
+    return task | {k: datetime.fromisoformat(task[k]).astimezone().isoformat(timespec="minutes")
+                   for k in ("next_run_at", "last_run_at") if task.get(k)}
+
+
+_SPAN = re.compile(r"(\d+)\s*(s|m|h|d)(?:ec(?:ond)?|in(?:ute)?|r|our|ay)?s?(?![a-z])")
+_UNITS = {"s": "seconds", "m": "minutes", "h": "hours", "d": "days"}
+HOW = "'in 5m', 'at 09:00' (once), 'every 30m' or 'daily 09:00', in the user's local time on a 24-hour clock"
 
 
 def _parse_schedule(schedule: str, from_time: datetime | None = None) -> datetime | None:
-    """Parse simple schedule strings: 'in 5m', 'in 2h', 'at 09:00', 'every 30m', 'daily 09:00', cron-ish."""
+    """When a schedule is due next, or None if it cannot be read. A time of day goes by this computer's clock."""
     now = from_time or datetime.now(UTC)
-    s = schedule.strip().lower()
-
-    if s.startswith("in "):
-        parts = s[3:].strip()
-        total = timedelta()
-        import re
-        for match in re.finditer(r"(\d+)\s*(s|sec|m|min|h|hr|d|day)", parts):
-            n = int(match.group(1))
-            u = match.group(2)[0]
-            if u == "s": total += timedelta(seconds=n)
-            elif u == "m": total += timedelta(minutes=n)
-            elif u == "h": total += timedelta(hours=n)
-            elif u == "d": total += timedelta(days=n)
-        return now + total if total else None
-
-    if s.startswith("at "):
-        time_str = s[3:].strip()
-        try:
-            h, m = map(int, time_str.split(":"))
-            target = now.replace(hour=h, minute=m, second=0, microsecond=0)
-            if target <= now:
-                target += timedelta(days=1)
-            return target
-        except (ValueError, TypeError):
-            return None
-
-    if s.startswith("every "):
-        parts = s[6:].strip()
-        import re
-        match = re.match(r"(\d+)\s*(s|sec|m|min|h|hr|d|day)", parts)
-        if match:
-            n = int(match.group(1))
-            u = match.group(2)[0]
-            delta = {"s": timedelta(seconds=n), "m": timedelta(minutes=n),
-                     "h": timedelta(hours=n), "d": timedelta(days=n)}.get(u, timedelta(minutes=n))
-            return now + delta
-        return None
-
-    if s.startswith("daily "):
-        time_str = s[6:].strip()
-        try:
-            h, m = map(int, time_str.split(":"))
-            target = now.replace(hour=h, minute=m, second=0, microsecond=0)
-            if target <= now:
-                target += timedelta(days=1)
-            return target
-        except (ValueError, TypeError):
-            return None
-
+    kind, _, rest = schedule.strip().lower().partition(" ")
+    try:
+        if kind in ("in", "every"):
+            span = sum((timedelta(**{_UNITS[u]: int(n)}) for n, u in _SPAN.findall(rest)), timedelta())
+            return now + span if span else None
+        if kind in ("at", "daily"):
+            clock = datetime.strptime(rest.strip(), "%H:%M").time()
+            today = now.astimezone().date()
+            # From the date and the clock each time, not 24 hours on: the clocks may change in between.
+            days = (datetime.combine(day, clock).astimezone(UTC) for day in (today, today + timedelta(days=1)))
+            return next((due for due in days if due > now), None)
+    except (ValueError, OverflowError):
+        pass
     return None
 
 
@@ -147,9 +123,11 @@ class Scheduler:
         tid = uuid.uuid4().hex[:16]
         ts = _now()
         next_run = _parse_schedule(schedule)
-        next_at = next_run.isoformat(timespec="milliseconds").replace("+00:00", "Z") if next_run else None
-        if type_ == "timer" and max_runs is None:
-            max_runs = 1
+        if next_run is None:
+            raise ValueError(f"The schedule {schedule!r} could not be read. Write {HOW}.")
+        next_at = _stamp(next_run)
+        if max_runs is None and schedule.strip().lower().startswith(("in ", "at ")):
+            max_runs = 1  # only "every" and "daily" come back
         with self._lock:
             self._db.execute(
                 "INSERT INTO scheduled_tasks(id, type, name, description, schedule, payload_json, "
@@ -172,9 +150,12 @@ class Scheduler:
         return cur.rowcount > 0
 
     def resume(self, task_id: str) -> bool:
+        """Go on from the next time that is due: what was missed in the pause is not made up for."""
         with self._lock:
-            cur = self._db.execute("UPDATE scheduled_tasks SET status = 'active', updated_at = ? WHERE id = ?",
-                                   (_now(), task_id))
+            row = self._db.execute("SELECT schedule FROM scheduled_tasks WHERE id = ?", (task_id,)).fetchone()
+            due = _parse_schedule(row["schedule"]) if row else None
+            cur = self._db.execute("UPDATE scheduled_tasks SET status = 'active', next_run_at = ?, updated_at = ? WHERE id = ?",
+                                   (_stamp(due) if due else None, _now(), task_id))
         return cur.rowcount > 0
 
     def list_tasks(self, type_: str | None = None, status: str = "active", limit: int = 50) -> list[dict[str, Any]]:
@@ -250,7 +231,7 @@ class Scheduler:
                                  "updated_at = ? WHERE id = ?", (new_count, ts, _now(), tid))
             else:
                 next_run = _parse_schedule(task["schedule"])
-                next_at = next_run.isoformat(timespec="milliseconds").replace("+00:00", "Z") if next_run else None
+                next_at = _stamp(next_run) if next_run else None
                 self._db.execute("UPDATE scheduled_tasks SET run_count = ?, last_run_at = ?, next_run_at = ?, "
                                  "updated_at = ? WHERE id = ?", (new_count, ts, next_at, _now(), tid))
 

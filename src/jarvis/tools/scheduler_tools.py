@@ -2,27 +2,33 @@
 
 from __future__ import annotations
 
+from typing import Literal
 
 from pydantic import Field
 
 from ..policy import Tier
+from ..scheduler import HOW, _parse_schedule, in_local_time
 from .registry import Args, ToolError, tool
 
 
 class ScheduleArgs(Args):
-    description: str = Field(..., min_length=1, max_length=500)
+    description: str = Field(..., min_length=1, max_length=500, description="What Jarvis says when it is due")
     schedule: str = Field(..., min_length=1, max_length=100,
-                          description="e.g. 'in 5m', 'at 09:00', 'every 30m', 'daily 09:00'")
-    type: str = Field("reminder", description="timer, reminder, recurring, monitor")
+                          description=HOW)
+    type: Literal["timer", "reminder", "recurring"] = "reminder"
 
 
-@tool("schedule_create", "Create a timer, reminder, or recurring task.",
+@tool("schedule_create", "A reminder that comes back: remind the user daily, every day at a time, or every so many minutes or hours. "
+      "reminder_set is for once.",
       ScheduleArgs, Tier.T0, summary=lambda a: f"Schedule: {a.description[:60]}")
 async def schedule_create(a: ScheduleArgs) -> dict:
     from . import context
     hub = context._hub  # type: ignore[attr-defined]
-    tid = hub.scheduler.add(name=a.description, type_=a.type, schedule=a.schedule)
-    return {"created": True, "task_id": tid}
+    try:
+        tid = hub.scheduler.add(name=a.description, type_=a.type, schedule=a.schedule)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    return {"created": True, "task_id": tid, "next_run": _parse_schedule(a.schedule).astimezone().isoformat(timespec="minutes")}
 
 
 class ScheduleListArgs(Args):
@@ -34,7 +40,7 @@ class ScheduleListArgs(Args):
 async def schedule_list(a: ScheduleListArgs) -> dict:
     from . import context
     hub = context._hub  # type: ignore[attr-defined]
-    tasks = hub.scheduler.list_tasks(status=a.status)
+    tasks = [in_local_time(t) for t in hub.scheduler.list_tasks(status=a.status)]
     return {"tasks": tasks, "count": len(tasks)}
 
 

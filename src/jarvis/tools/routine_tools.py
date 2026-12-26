@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from ..policy import Tier
+from ..scheduler import in_local_time
 from .registry import Args, ToolError, tool
 
 
@@ -19,7 +20,7 @@ class RoutineCreateArgs(Args):
     "routine_create",
     "Create a scheduled routine: morning_briefing (daily summary), eod_recap (end-of-day wrap-up), "
     "health_check (system monitoring), or condition_monitor (watch for a condition). "
-    "Schedule examples: 'daily 08:00', 'every 30m', 'daily 18:00'.",
+    "Schedule examples: 'daily 08:00', 'every 30m', 'daily 18:00', in the user's local time.",
     RoutineCreateArgs, Tier.T1,
     summary=lambda a: f"Create {a.routine_type} routine '{a.name}' on schedule '{a.schedule}'",
 )
@@ -54,7 +55,7 @@ async def routine_list(args: RoutineListArgs) -> dict[str, Any]:
     engine = getattr(_hub, "routines", None)
     if engine is None:
         raise ToolError("Routine engine not initialized.")
-    routines = engine.list_routines()
+    routines = [in_local_time(r) for r in engine.list_routines()]
     return {"routines": routines, "count": len(routines)}
 
 
