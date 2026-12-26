@@ -344,6 +344,14 @@ def test_real_tool_policy_classification():
         sh.classify_call(sh.args_model(command="Start-Process x -Verb RunAs"))
     with pytest.raises(tools.ToolError):
         reg["web_open"].classify_call(reg["web_open"].args_model(url="file:///c:/windows"))
+    from jarvis.tools.desktop import _normalise_url
+    for bad in ("javascript:alert(1)", r"C:\Windows", "/etc/passwd", "~/x", "data:text/html,x"):
+        with pytest.raises(tools.ToolError):
+            _normalise_url(bad)
+    google = "https://www.google.com/search?q="
+    for said, opened in (("github.com", "https://github.com"), ("localhost:3000", "https://localhost:3000"), ("http://a.b/c?d=e", "http://a.b/c?d=e"),
+                         ("jira", google + "jira"), ("best pizza in pune", google + "best+pizza+in+pune"), ("node.js 22", google + "node.js+22")):
+        assert _normalise_url(said) == opened
     fo = reg["files_open"]
     assert fo.classify_call(fo.args_model(path=r"E:\nope\a.pdf"))[0] == Tier.T1
     with pytest.raises(tools.ToolError):

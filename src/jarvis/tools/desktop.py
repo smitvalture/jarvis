@@ -6,9 +6,12 @@ import asyncio
 import ctypes
 import difflib
 import json
+import os
+import re
 import subprocess
 import time
 import webbrowser
+from urllib.parse import quote_plus
 
 import psutil
 from pydantic import Field
@@ -244,14 +247,44 @@ async def window_close(a: WindowArgs) -> dict:
 # ---------------------------------------------------------------------------------------------
 
 class UrlArgs(Args):
-    url: str = Field(..., min_length=4, max_length=2000, description="http(s) URL. A bare domain is treated as https.")
+    url: str = Field(..., min_length=2, max_length=2000,
+                     description="An address like github.com, or the words to search the web for")
+    browser: str = Field("", max_length=40, description="Only if the user named one, e.g. 'chrome'")
+
+
+# name -> (the app on a Mac, the program on Windows)
+_BROWSERS = {"chrome": ("Google Chrome", "chrome.exe"), "edge": ("Microsoft Edge", "msedge.exe"), "firefox": ("Firefox", "firefox.exe"),
+             "brave": ("Brave Browser", "brave.exe"), "safari": ("Safari", "")}
 
 
 def _normalise_url(raw: str) -> str:
-    url = normalise_web_url(raw)
-    if url is None:
-        raise ToolError("Only plain http and https URLs can be opened.")
-    return url
+    """As in the address bar of a browser: what is no address is searched for."""
+    raw = raw.strip()
+    if re.fullmatch(r"[^\s.:/\\]+", raw) and raw.lower() != "localhost":
+        url = None  # a single word
+    else:
+        url = normalise_web_url(raw)
+        if url is None and re.match(r"[a-zA-Z][\w+.-]*:\S|[/\\~]", raw):  # file:, javascript:, a path
+            raise ToolError("Only plain http and https URLs can be opened.")
+    return url or "https://www.google.com/search?q=" + quote_plus(raw)
+
+
+# Without this a small model tells what is on the page, and makes it up.
+SEEN_NOTHING = "You have not seen this page and know nothing about what is on it. If the user wants more than to have it open, call ui_snapshot now."
+
+
+def _open_page(url: str, browser: str) -> bool:
+    app, program = next((b for name, b in _BROWSERS.items() if name in browser.lower()), ("", ""))
+    try:
+        if host.IS_MAC and app:
+            return subprocess.run(["/usr/bin/open", "-a", app, url], capture_output=True, timeout=15, check=False).returncode == 0 \
+                or webbrowser.open(url)
+        if host.IS_WINDOWS and program:
+            os.startfile(program, "open", url)  # type: ignore[attr-defined]
+            return True
+    except (OSError, subprocess.SubprocessError):  # not installed
+        pass
+    return webbrowser.open(url)
 
 
 def _classify_url(a: UrlArgs) -> tuple[Tier, str]:
@@ -259,13 +292,13 @@ def _classify_url(a: UrlArgs) -> tuple[Tier, str]:
     return Tier.T1, ""
 
 
-@tool("web_open", "Open a web page in the default browser.", UrlArgs, Tier.T1,
+@tool("web_open", "Open a website in the user's browser, or search the web (Google) for something. Starts the browser itself.", UrlArgs, Tier.T1,
       summary=lambda a: f"Open {a.url}", classify=_classify_url)
 async def web_open(a: UrlArgs) -> dict:
     url = _normalise_url(a.url)
-    if not await asyncio.to_thread(webbrowser.open, url):
+    if not await asyncio.to_thread(_open_page, url, a.browser):
         raise ToolError("No browser could be opened.")
-    return {"opened": url}
+    return {"opened": url, "note": SEEN_NOTHING}
 
 
 # ---------------------------------------------------------------------------------------------
