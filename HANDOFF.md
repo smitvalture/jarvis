@@ -38,6 +38,10 @@ The Mac app, also the download, is signed with the certificate named in `git con
 read in it. It is valid until 2027-11-29. A build without it is signed ad hoc, and then permissions are lost with the update.
 It is not notarized; that needs a paid Apple Developer account and would end the "Open Anyway" step.
 
+The Android app is made apart, with `install/make-apk.py`, and goes only into the release of `smitvalture/jarvis`. Its key is in the same
+Keychain, item "Jarvis Android signing". It does not update itself. The app only shows the phone page of the computer, so it needs a new
+version only when `android/` changes; a release without that carries the last APK along, or the link in the README finds none.
+
 Updates are signed (Ed25519). The key is in the Keychain of the Mac that makes the releases, item "Jarvis update signing"
 (`install/signing.py`); it is never in the project or on GitHub. `PUBLIC_KEY` in `updates.py` is its public half. The signature covers
 the file name with its version and the fingerprint. It is checked before the download is offered, and on Windows again right before the
