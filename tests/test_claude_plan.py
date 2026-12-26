@@ -58,7 +58,8 @@ async def test_claude_only_writes_and_its_tool_call_comes_back_to_jarvis(stand_i
     done = events[-1]
     assert isinstance(done, Completion) and done.stop == "tool_use" and (done.input_tokens, done.output_tokens) == (12, 3)
     assert [(c.name, c.args, c.parse_error) for c in done.tool_calls] == [("ping_check", {"host": "x"}, None)]
-    given = json.loads((told / "given").read_text())
+    given, end = json.JSONDecoder().raw_decode(whole := (told / "given").read_text())
+    assert whole[end:].strip().startswith("Answer the last entry now") and f"<{TAG}>" in whole[end:]
     assert [m["role"] for m in given] == ["user", "assistant", "tool"] and given[2]["content"] == evil  # a result can't add an entry
     said, *earlier = given[1]["content"].partition("\n")[::2]  # what it did before looks the way it has to write it now
     assert said == "Wait." and [(c.name, c.args) for c in claude_code._calls(earlier[0], TAG, {"page_read", "ping_check"})] == [
@@ -67,6 +68,8 @@ async def test_claude_only_writes_and_its_tool_call_comes_back_to_jarvis(stand_i
     assert args[args.index("--tools") + 1] == "" and "--safe-mode" in args and "--strict-mcp-config" in args
     assert "ping?" not in " ".join(args) and "ping_check" in (told / "system").read_text()
     assert not list((told / "claude-folder").iterdir())
+    await _ask([{"role": "user", "content": "hi"}])  # without tools there is nothing to remind of
+    assert json.loads((told / "given").read_text()) == [{"role": "user", "content": "hi"}]
 
 
 @pytest.mark.parametrize("body", ['{"name": "x", "args": [1]}</t>', '{"name": "x"', "[]</t>", '{"args": {}}</t>', '{"name": ["x"]}</t>',
