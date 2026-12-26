@@ -125,6 +125,11 @@ async def act(hub, action, name=""):
     return [m for m in hub.said if m["type"] == "models"][-1]
 
 
+def notice(hub):
+    """The last one; the list of models may still arrive after it."""
+    return [m["message"] for m in hub.said if m["type"] == "notice"][-1]
+
+
 async def test_a_download_shows_how_far_it_is_and_is_used_when_it_is_done(hub):
     seen = await act(hub, "pull", "new:2b")
     assert seen["pull"]["name"] == "new:2b" and not any("cloud" in m["name"] for m in seen["models"])
@@ -150,7 +155,7 @@ async def test_a_model_that_cannot_use_tools_is_not_chosen(hub):
     Ollama.hold.set()
     await act(hub, "pull", "chat:2b")
     await hub._pull
-    assert "cannot use tools" in hub.said[-1]["message"] and not hub.store.get_settings()["models"].get("ollama")
+    assert "cannot use tools" in notice(hub) and not hub.store.get_settings()["models"].get("ollama")
 
 
 async def test_deleting_the_model_in_use_frees_the_choice(hub):
@@ -171,11 +176,11 @@ async def test_reset_goes_back_to_the_recommended_model(hub):
 async def test_unknown_names_a_full_disk_and_no_ollama_are_said_plainly(hub, monkeypatch):
     await act(hub, "pull", "nothing:1b")
     await hub._pull
-    assert "ollama.com has no model called nothing:1b" in hub.said[-1]["message"]
+    assert "ollama.com has no model called nothing:1b" in notice(hub)
     monkeypatch.setattr(local_models, "computer", lambda: pc(24, shared=True, free=4.0))
     await act(hub, "pull", "gpt-oss:20b")
     await hub._pull
-    assert "not enough room" in hub.said[-1]["message"]
+    assert "not enough room" in notice(hub)
     monkeypatch.setitem(PROVIDER_BY_ID, "ollama", replace(PROVIDER_BY_ID["ollama"], base_url="http://127.0.0.1:9/v1"))
     assert "not running" in (await act(hub, "pull", "new:2b"))["error"]
     monkeypatch.setattr(local_models.ollama_native, "_program", lambda: None)
