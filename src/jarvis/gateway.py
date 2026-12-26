@@ -1483,8 +1483,8 @@ class Hub:
                 have = await local_models.installed()
                 if have is None:
                     raise local_models.ModelError("Ollama is not running. It is the free program that runs the models.")
-                if name in have:
-                    await self._use_model(name)
+                if mine := local_models.here(name, have):
+                    await self._use_model(mine)
                 elif self._pull and not self._pull.done():
                     raise local_models.ModelError("One model is being downloaded already.")
                 else:

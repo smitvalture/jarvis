@@ -286,7 +286,7 @@ The HUD is built with React 19, TypeScript, and Zustand, rendered in a pywebview
 - **Approval Cards**: exact action details with Allow/Deny controls, keyboard operable
 - **Colours**: a blue globe with gold accents, or gold with blue; Windows has more themes
 - **Navigation**: Console (Chat on the Mac), Desk and Settings. Weather, Runs, Audit and Repair have shortcuts and show in the bar only while they are open or need you
-- **Local model**: Settings → Models lists open models for Ollama, recommends one for this computer, and downloads, switches or deletes them
+- **Local model**: Settings → Models lists open models for Ollama, recommends one for this computer, and downloads, switches or deletes them. A model you already have in Ollama is used as it is, not downloaded again
 
 ### Android Companion App
 

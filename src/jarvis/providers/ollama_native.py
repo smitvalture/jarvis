@@ -11,10 +11,13 @@ import asyncio
 import json
 import logging
 import os
+import shutil
+import sqlite3
 import subprocess
 import time
 import uuid
 from collections.abc import AsyncIterator
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -36,7 +39,21 @@ def _program() -> str | None:
     else:
         places = [Path("/Applications/Ollama.app/Contents/Resources/ollama"), Path("/opt/homebrew/bin/ollama"),
                   Path("/usr/local/bin/ollama")]
-    return next((str(p) for p in places if p.is_file()), None)
+    return next((str(p) for p in places if p.is_file()), None) or shutil.which("ollama")
+
+
+def models_folder() -> str | None:
+    """Where the models are if the owner moved them. Ollama's app keeps "Model location" in a file of its own and tells
+    only the server it starts itself, so a server started by Jarvis would see none of them."""
+    home = Path(os.environ.get("LOCALAPPDATA", "")) if host.IS_WINDOWS else Path.home() / "Library/Application Support"
+    try:
+        with closing(sqlite3.connect(f"{(home / 'Ollama/db.sqlite').as_uri()}?mode=ro", uri=True, timeout=1)) as db:
+            moved = db.execute("SELECT models FROM settings").fetchone()[0]
+        if moved and Path(moved).is_dir():
+            return str(moved)
+    except (sqlite3.Error, OSError, ValueError, TypeError):  # no app, or another version of it
+        pass
+    return os.environ.get("OLLAMA_MODELS")
 
 
 class Server:
@@ -62,6 +79,8 @@ class Server:
                     'kill $c', program, str(os.getpid())]
         env = {**os.environ, "OLLAMA_HOST": "127.0.0.1:11434", "OLLAMA_FLASH_ATTENTION": "1",
                "OLLAMA_NO_CLOUD": "1"}  # Ollama can also send requests to its own servers; this one never does
+        if folder := models_folder():
+            env["OLLAMA_MODELS"] = folder
         try:
             self._process = subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL,
                                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **host.child_kwargs())

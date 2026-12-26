@@ -143,7 +143,7 @@ struct LocalModelPicker: View {
         }
         .onAppear { store.model("list") }
         .onChange(of: state.models, initial: true) {
-            if choice.isEmpty { choice = state.used.string ?? fits.first { $0.best.bool }?.name.str ?? "" }
+            if choice.isEmpty { choice = state.used.string ?? (fits.first { $0.installed.bool && !$0.maker.str.isEmpty } ?? fits.first { $0.best.bool })?.name.str ?? "" }
         }
     }
 }

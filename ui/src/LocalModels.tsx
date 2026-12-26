@@ -12,6 +12,9 @@ export function LocalModels({ setup = false }: { setup?: boolean }) {
   const online = useHud((s) => s.conn === 'online');
   const [other, setOther] = useState('');
   useEffect(() => { if (online) act('list'); }, [online]);
+  // First start: one that is here already is taken, instead of asking for a download
+  const mine = setup && state && !state.used && !state.pull ? state.models.find((m) => m.installed && m.maker && m.fit !== 'no')?.name : undefined;
+  useEffect(() => { if (mine) act('pull', mine); }, [mine]);
   if (!state) return <p className="muted" role="status">Looking at this computer…</p>;
   if (state.ollama !== 'ok') return <OllamaMissing missing={state.ollama === 'missing'} />;
 

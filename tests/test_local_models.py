@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sqlite3
 import threading
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -179,3 +180,44 @@ async def test_unknown_names_a_full_disk_and_no_ollama_are_said_plainly(hub, mon
     assert "not running" in (await act(hub, "pull", "new:2b"))["error"]
     monkeypatch.setattr(local_models.ollama_native, "_program", lambda: None)
     assert (await act(hub, "list"))["ollama"] == "missing"
+
+
+@pytest.mark.parametrize("called, size", [("qwen3.5:latest", 6.59), ("qwen3.5:latest", 7.64), ("qwen3.5:9b-q4_K_M", 6.59), ("qwen3.5:9b", 6.6)])
+async def test_a_model_that_is_here_under_another_name_is_not_downloaded_again(hub, called, size):
+    Ollama.have = {called: size * 1e9}
+    seen = await act(hub, "pull", "qwen3.5:9b")
+    assert seen["pull"] is None and seen["used"] == called == hub.store.get_settings()["models"]["ollama"]
+    rows = [m for m in seen["models"] if m["installed"]]
+    assert [(m["name"], m["title"], m["best"]) for m in rows] == [(called, "Qwen 3.5 9B", True)]
+
+
+async def test_another_size_of_the_family_and_a_model_for_searching_do_not_count(hub, monkeypatch):
+    assert local_models.here("qwen3.5:9b", {"qwen3.5:latest": 3.4, "qwen3.5:4b": 3.4, "qwen3.5:9bis": 6.6}) is None
+    tags = {"models": [{"name": "nomic-embed-text:latest", "size": 3e8, "capabilities": ["embedding"]}, {"name": "old:1b", "size": 1e9}]}
+    monkeypatch.setattr(Ollama, "do_GET", lambda self: self._json(tags | {"data": []}))
+    assert await local_models.installed() == {"old:1b": 1.0}
+
+
+def test_models_moved_in_ollamas_own_app_are_found(monkeypatch, tmp_path):
+    native = local_models.ollama_native
+    home = tmp_path if host.IS_WINDOWS else tmp_path / "Library/Application Support"
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(native.Path, "home", lambda: tmp_path)
+    monkeypatch.setenv("OLLAMA_MODELS", "from-the-system")
+    assert native.models_folder() == "from-the-system"  # Ollama's app was never opened
+    (home / "Ollama").mkdir(parents=True)
+    moved = tmp_path / "big disk"
+    db = sqlite3.connect(home / "Ollama/db.sqlite")
+    db.execute("PRAGMA journal_mode=WAL")
+    db.execute("CREATE TABLE settings (models TEXT NOT NULL DEFAULT '')")
+    db.execute("INSERT INTO settings VALUES (?)", (str(moved),))
+    db.commit()
+    assert native.models_folder() == "from-the-system"  # that disk is not connected: the same as Ollama's app does
+    moved.mkdir()
+    assert native.models_folder() == str(moved)
+    started = []
+    monkeypatch.setattr(native, "_program", lambda: "ollama")
+    monkeypatch.setattr(native.subprocess, "Popen", lambda argv, env, **kw: started.append(env) or type("P", (), {"pid": 1})())
+    monkeypatch.setattr(native.Server, "_bind_to_us", lambda *a: None)
+    assert native.Server().start() and started[0]["OLLAMA_MODELS"] == str(moved)
+    db.close()

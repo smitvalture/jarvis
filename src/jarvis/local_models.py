@@ -7,7 +7,6 @@ from ollama.com, December 2026). Any other name from there works too.
 from __future__ import annotations
 
 import json
-import os
 import platform
 import re
 import shutil
@@ -79,7 +78,7 @@ def computer() -> dict[str, Any]:
 
 
 def _folder() -> Path:
-    place = Path(os.environ.get("OLLAMA_MODELS") or Path.home() / ".ollama")
+    place = Path(ollama_native.models_folder() or Path.home() / ".ollama")
     return place if place.exists() else Path.home()
 
 
@@ -109,12 +108,30 @@ def title(name: str) -> str:
     return next((r[1] for r in CATALOGUE if r[0] == name), name)
 
 
+def here(name: str, installed: dict[str, float]) -> str | None:
+    """What this model is called on this computer, if it is here. The same one has several names: "ollama pull qwen3.5"
+    saves qwen3.5:latest, which is qwen3.5:9b, and qwen3.5:9b-q4_K_M is that too."""
+    if name in installed:
+        return name
+    row = next((r for r in CATALOGUE if r[0] == name), None)
+    if row is None:
+        return None
+    latest = f"{name.partition(':')[0]}:latest"
+    if any(abs(installed.get(latest, 0) - size) < size * 0.03 for size in row[3:5]):
+        return latest
+    return next((n for n in installed if n.startswith(f"{name}-")), None)
+
+
 def listing(installed: dict[str, float], pc: dict[str, Any], used: str | None = None) -> list[dict[str, Any]]:
     """In the order to show them: in use, recommended, here already, then what fits, the most capable first."""
     best = recommended(pc)
-    rows = [{"name": r[0], "title": r[1], "maker": r[2], "size": installed.get(r[0], size_of(r)), "about": r[5],
-             "fit": fit(size_of(r), pc), "best": r[0] == best, "installed": r[0] in installed} for r in CATALOGUE]
-    known = {r[0] for r in CATALOGUE}
+    rows = []
+    for r in CATALOGUE:
+        mine = here(r[0], installed)
+        size = installed[mine] if mine else size_of(r)
+        rows.append({"name": mine or r[0], "title": r[1], "maker": r[2], "size": size, "about": r[5],
+                     "fit": fit(size, pc), "best": r[0] == best, "installed": mine is not None})
+    known = {m["name"] for m in rows}
     rows += [{"name": n, "title": n, "maker": "", "size": s, "about": "", "fit": fit(s, pc),
               "best": False, "installed": True} for n, s in installed.items() if n not in known]
     return sorted(rows, key=lambda m: (m["name"] != used, not m["best"], not m["installed"], ("good", "tight", "no").index(m["fit"]), -m["size"]))
@@ -133,7 +150,8 @@ async def installed() -> dict[str, float] | None:
         await ollama_native.OllamaProvider(PROVIDER_BY_ID["ollama"], None).list_models()
         async with httpx.AsyncClient(timeout=10) as http:
             answer = await http.get(f"{_root()}/api/tags")
-            return {m["name"]: m.get("size", 0) / 1e9 for m in answer.json()["models"] if not m.get("remote_host")}
+            return {m["name"]: m.get("size", 0) / 1e9 for m in answer.json()["models"] if not m.get("remote_host")
+                    and "completion" in (m.get("capabilities") or ["completion"])}  # one for searching cannot answer
     except (ProviderError, httpx.HTTPError, ValueError, KeyError):
         return None
 
