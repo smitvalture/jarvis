@@ -1,4 +1,4 @@
-"""Agent tools: background tasks and plan mode (ideas 64-65)."""
+"""Agent tools: background tasks and plan mode."""
 
 from __future__ import annotations
 
@@ -91,7 +91,6 @@ class AgentHandoffArgs(Args):
 @tool("agent_handoff", "Delegate work to a background sub-agent. Can optionally wait for completion.",
       AgentHandoffArgs, Tier.T1, summary=lambda a: f"Handoff: {a.name[:40]}", taints=True)
 async def agent_handoff(a: AgentHandoffArgs) -> dict:
-    import asyncio
     from . import context
     hub = context._hub  # type: ignore[attr-defined]
     tid = hub.agents.create(a.name, a.goal)

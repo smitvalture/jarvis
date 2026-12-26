@@ -1,4 +1,4 @@
-"""WhatsApp tools: write a message, manage auto-reply rules.
+"""WhatsApp tools: write a message.
 
 A message is prepared in the user's own WhatsApp app, chat and text filled in, and the user presses Send there. That
 needs no account with Meta and no keys. (Sending without the app takes a WhatsApp Business account; Jarvis has no place
@@ -8,23 +8,14 @@ to set one up.)
 from __future__ import annotations
 
 import asyncio
-import json
-import logging
 import re
-import time
-from typing import Any
 from urllib.parse import quote
 
 from pydantic import Field
 
 from .. import host
-from ..config import DATA_DIR
 from ..policy import Tier
 from .registry import Args, ToolError, tool
-
-log = logging.getLogger(__name__)
-
-_AUTOREPLY_FILE = DATA_DIR / "whatsapp_autoreply.json"
 
 
 async def _prepare(to: str, text: str) -> dict:
@@ -64,78 +55,6 @@ class WhatsAppDocArgs(Args):
       summary=lambda a: f"WhatsApp link → {a.to or 'you pick the chat'}: {a.document_url[:60]}")
 async def whatsapp_send_document(a: WhatsAppDocArgs) -> dict:
     return await _prepare(a.to, f"{a.caption}\n{a.document_url}".strip())
-
-
-# ---------------------------------------------------------------------------
-# Auto-reply configuration
-# ---------------------------------------------------------------------------
-
-def _load_autoreply() -> dict[str, Any]:
-    if _AUTOREPLY_FILE.exists():
-        try:
-            return json.loads(_AUTOREPLY_FILE.read_text("utf-8"))
-        except Exception:
-            return {"enabled": False, "rules": [], "schedule": None, "whitelist": []}
-    return {"enabled": False, "rules": [], "schedule": None, "whitelist": []}
-
-
-def _save_autoreply(cfg: dict[str, Any]) -> None:
-    _AUTOREPLY_FILE.parent.mkdir(parents=True, exist_ok=True)
-    _AUTOREPLY_FILE.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), "utf-8")
-
-
-class AutoReplySetArgs(Args):
-    enabled: bool = Field(..., description="Enable or disable auto-reply")
-    default_message: str = Field(
-        "I'm currently unavailable. I'll get back to you shortly.",
-        max_length=1024,
-        description="Default auto-reply message",
-    )
-    schedule_start: str | None = Field(None, description="Start time HH:MM (auto-reply active from)")
-    schedule_end: str | None = Field(None, description="End time HH:MM (auto-reply active until)")
-    whitelist: list[str] = Field(default_factory=list, description="Phone numbers that bypass auto-reply (VIPs)")
-
-
-@tool("whatsapp_autoreply_set", "Configure WhatsApp auto-reply: schedule, default message, and VIP whitelist.",
-      AutoReplySetArgs, Tier.T2, sensitive=True,
-      summary=lambda a: f"Auto-reply {'on' if a.enabled else 'off'}")
-async def whatsapp_autoreply_set(a: AutoReplySetArgs) -> dict:
-    cfg = _load_autoreply()
-    cfg["enabled"] = a.enabled
-    cfg["default_message"] = a.default_message
-    if a.schedule_start and a.schedule_end:
-        cfg["schedule"] = {"start": a.schedule_start, "end": a.schedule_end}
-    cfg["whitelist"] = a.whitelist
-    _save_autoreply(cfg)
-    return {"auto_reply": cfg}
-
-
-class AutoReplyRuleArgs(Args):
-    keyword: str = Field(..., min_length=1, max_length=100, description="Keyword or phrase to match in incoming messages")
-    response: str = Field(..., min_length=1, max_length=1024, description="Auto-reply for messages matching this keyword")
-
-
-@tool("whatsapp_autoreply_rule", "Add a context-aware auto-reply rule that triggers on specific keywords.",
-      AutoReplyRuleArgs, Tier.T2, sensitive=True,
-      summary=lambda a: f"Auto-reply rule: '{a.keyword}'")
-async def whatsapp_autoreply_rule(a: AutoReplyRuleArgs) -> dict:
-    cfg = _load_autoreply()
-    rule = {"keyword": a.keyword.lower(), "response": a.response,
-            "created": time.strftime("%Y-%m-%d %H:%M:%S")}
-    cfg.setdefault("rules", []).append(rule)
-    _save_autoreply(cfg)
-    return {"added": rule, "total_rules": len(cfg["rules"])}
-
-
-class AutoReplyStatusArgs(Args):
-    pass
-
-
-@tool("whatsapp_autoreply_status", "Show current WhatsApp auto-reply configuration.",
-      AutoReplyStatusArgs, Tier.T0,
-      summary=lambda a: "Auto-reply status")
-async def whatsapp_autoreply_status(a: AutoReplyStatusArgs) -> dict:
-    return _load_autoreply()
 
 
 # ---------------------------------------------------------------------------

@@ -1,11 +1,9 @@
 """Message channels that feed the unified inbox.
 
 Slack, Discord, Microsoft Teams, Matrix, Mattermost, Rocket.Chat and Zulip are pulled with a token the user
-stores in Settings → Keys ("sync"). WhatsApp, SMS / RCS, LINE, Signal, Messenger, Instagram and Viber cannot be
-pulled: they only push messages to a public web address or live on the phone. For those there is a parser that
-turns the service's own payload into inbox rows, ready for a relay to call ("webhook"). Services with no route
-at all (iMessage, WeChat, KakaoTalk, JioChat, Google Chat) are listed as a "slot" that says so plainly instead
-of pretending to sync.
+stores in Settings → Keys ("sync"). The others (WhatsApp, SMS, LINE, Signal, Messenger, Instagram, Viber, Google Chat,
+iMessage, WeChat, KakaoTalk, JioChat) only push messages to a public web address, live on the phone or have no way in.
+They are listed as a "slot" that says so plainly instead of pretending to sync.
 
 None of these could be exercised against a real account when they were written. `verified` records whether
 the request and response shapes were checked against the service's published reference at the time.
@@ -14,7 +12,6 @@ Message text is outside content: it is stored for the inbox and never treated as
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import os
@@ -93,12 +90,11 @@ class Connector:
     key_names: tuple[str, ...] = ()
     needs = ""
     verified = False
-    pulls = False  # False: a slot that only receives what a relay hands it
-    relay = False  # True: there is a parser for the service's own payload, ready for a relay or bridge to call
+    pulls = False  # False: a slot that only says why it can't be synced
 
     @property
     def kind(self) -> str:
-        return "sync" if self.pulls else "webhook" if self.relay else "slot"
+        return "sync" if self.pulls else "slot"
 
     def configured(self) -> bool:
         return self.pulls and bool(self.key_names) and all(secrets.get_key(k) for k in self.key_names)
@@ -637,35 +633,30 @@ class ZulipConnector(_Pull):
 
 
 class WhatsAppSlot(Connector):
-    id, label, relay = "whatsapp", "WhatsApp", True
+    id, label = "whatsapp", "WhatsApp"
     needs = ("WhatsApp only delivers incoming messages to a public https address (a webhook), which Jarvis does "
-             "not have, so it cannot be synced from this computer. Sending still works. A relay that receives "
-             "the webhook can hand each payload to Jarvis and the messages will appear here.")
+             "not have, so it cannot be synced from this computer. Writing a message still works.")
 
 
 class SmsSlot(Connector):
-    id, label, relay = "sms", "SMS / RCS", True
-    needs = ("Text and RCS messages live on the phone. They appear here when the phone forwards them to Jarvis "
-             "(the phone push route) or when a connected tool files them.")
+    id, label = "sms", "SMS / RCS"
+    needs = ("Text and RCS messages live on the phone. They appear here only when a connected tool files them.")
 
 
 class LineSlot(Connector):
-    id, label, relay = "line", "LINE", True
+    id, label = "line", "LINE"
     needs = ("LINE only delivers messages to a public https address (a webhook) for an Official Account, which "
-             "Jarvis does not have, so it cannot be synced from this computer. A relay that receives the "
-             "webhook can hand each payload to Jarvis.")
+             "Jarvis does not have, so it cannot be synced from this computer.")
 
 
 class SignalSlot(Connector):
-    id, label, relay = "signal", "Signal", True
-    needs = ("Signal has no official API. If you run the self-hosted signal-cli-rest-api bridge, a relay can hand "
-             "each message it receives to Jarvis and it will appear here; otherwise Signal stays on the phone.")
+    id, label = "signal", "Signal"
+    needs = "Signal has no official API, so it cannot be synced. It stays on the phone."
 
 
 class MetaSlot(Connector):
-    relay = True
     needs = ("Meta only delivers these messages to a public https address (a webhook) for a Page or professional "
-             "account, which Jarvis does not have. A relay that receives the webhook can hand each payload to Jarvis.")
+             "account, which Jarvis does not have, so they cannot be synced.")
 
 
 class MessengerSlot(MetaSlot):
@@ -677,9 +668,9 @@ class InstagramSlot(MetaSlot):
 
 
 class ViberSlot(Connector):
-    id, label, relay = "viber", "Viber", True
-    needs = ("Viber delivers messages only to a bot's public https webhook, which Jarvis does not have. A relay "
-             "that receives the webhook can hand each payload to Jarvis.")
+    id, label = "viber", "Viber"
+    needs = ("Viber delivers messages only to a bot's public https webhook, which Jarvis does not have, "
+             "so it cannot be synced.")
 
 
 class GoogleChatSlot(Connector):
@@ -745,7 +736,7 @@ def connectors() -> list[dict[str, Any]]:
                     "needs": c.needs,
                     "last_sync": datetime.fromtimestamp(at).isoformat(timespec="seconds") if at else None,
                     "error": str(mine.get("error", ""))})
-    rank = {"sync": 0, "webhook": 1, "slot": 2}
+    rank = {"sync": 0, "slot": 1}
     out.sort(key=lambda row: (not row["configured"], rank[row["kind"]]))  # stable: each group keeps the order above
     return out
 
@@ -763,139 +754,6 @@ def sync_configured(limit: int = 30) -> list[Result]:
                 log.warning("%s sync failed: %s", c.id, type(exc).__name__)
                 results.append(_result(c.id, False, error=_safe(exc)))
     return results
-
-
-# -- parsers for push-only services -------------------------------------------------------------------
-
-def ingest_whatsapp_webhook(payload: dict[str, Any]) -> int:
-    """File the messages of one WhatsApp Cloud API webhook delivery. Returns how many were new.
-
-    Shape (Meta's "messages" webhook reference; not re-read when this was written): entry[].changes[].value with
-    `contacts[{wa_id, profile.name}]` and `messages[{id, from, timestamp, type, text.body | <type>.caption}]`.
-    """
-    new = 0
-    for entry in payload.get("entry") or []:
-        for change in (entry or {}).get("changes") or []:
-            value = (change or {}).get("value") or {}
-            names = {str(c.get("wa_id")): str((c.get("profile") or {}).get("name") or "")
-                     for c in value.get("contacts") or [] if isinstance(c, dict)}
-            for message in value.get("messages") or []:
-                if not isinstance(message, dict) or not message.get("id"):
-                    continue
-                kind = str(message.get("type", "text"))
-                body = message.get(kind) if isinstance(message.get(kind), dict) else {}
-                text = str(body.get("body") or body.get("caption") or (f"[{kind}]" if kind != "text" else ""))
-                sender = str(message.get("from", ""))
-                try:
-                    ts = float(message.get("timestamp"))
-                except (TypeError, ValueError):
-                    ts = time.time()
-                _, created = inbox_tools.upsert("whatsapp", names.get(sender) or f"+{sender}", "", text,
-                                                external_id=str(message["id"]), ts=ts, meta={"from": sender, "type": kind})
-                new += created
-    return new
-
-
-def ingest_line_webhook(payload: dict[str, Any]) -> int:
-    """File the message events of one LINE Messaging API webhook delivery. Returns how many were new.
-
-    Shape (LINE Messaging API reference, webhook event objects; the event fields were not re-read when this was
-    written): events[{type: "message", timestamp(ms), source.userId, message{id, type, text}}].
-    """
-    new = 0
-    for event in payload.get("events") or []:
-        if not isinstance(event, dict) or event.get("type") != "message":
-            continue
-        message = event.get("message") or {}
-        if not message.get("id"):
-            continue
-        kind = str(message.get("type", "text"))
-        text = str(message.get("text") or f"[{kind}]")
-        source = event.get("source") or {}
-        sender = str(source.get("userId") or source.get("groupId") or "LINE")
-        try:
-            ts = float(event.get("timestamp")) / 1000
-        except (TypeError, ValueError):
-            ts = time.time()
-        _, created = inbox_tools.upsert("line", sender, "", text, external_id=str(message["id"]), ts=ts,
-                                        meta={"type": kind})
-        new += created
-    return new
-
-
-def ingest_sms(sender: str, text: str, ts: float | None = None) -> tuple[str, bool]:
-    """File one text message forwarded from the phone. Returns (inbox id, whether it is new)."""
-    when = ts or time.time()
-    # The same text from the same sender in the same minute is one message forwarded twice.
-    digest = hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()[:12]  # noqa: S324 - a dedupe key
-    external = f"{sender}|{int(when // 60)}|{digest}"
-    return inbox_tools.upsert("sms", sender.strip()[:200] or "Unknown", "", text, external_id=external, ts=when)
-
-
-def _ms(value: Any) -> float:
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return time.time()
-    return number / 1000 if number > 1e11 else number
-
-
-def ingest_signal_cli(payload: dict[str, Any]) -> int:
-    """File one message received by the signal-cli-rest-api bridge. Returns 1 if it was new.
-
-    Shape (the bridge's /v1/receive JSON; written from its README, not re-read): {"envelope": {"source",
-    "sourceName", "sourceNumber", "timestamp"(ms), "dataMessage": {"message", "timestamp", "groupInfo"}}}.
-    Receipts, typing notices and the user's own synced messages carry no dataMessage and are skipped.
-    """
-    envelope = payload.get("envelope") if isinstance(payload.get("envelope"), dict) else {}
-    data = envelope.get("dataMessage") if isinstance(envelope.get("dataMessage"), dict) else None
-    if not data or not (data.get("message") or data.get("attachments")):
-        return 0
-    source = str(envelope.get("sourceNumber") or envelope.get("source") or "")
-    stamp = data.get("timestamp") or envelope.get("timestamp")
-    text = str(data.get("message") or "[attachment]")
-    where = "group" if data.get("groupInfo") else ""
-    _, created = inbox_tools.upsert("signal", str(envelope.get("sourceName") or source or "Signal"), where, text,
-                                    external_id=f"{source}:{stamp}", ts=_ms(stamp), meta={"from": source})
-    return int(created)
-
-
-def ingest_meta_webhook(payload: dict[str, Any]) -> int:
-    """File the messages of one Messenger or Instagram webhook delivery. Returns how many were new.
-
-    Shape (Meta's Messenger Platform webhook reference; not re-read when this was written): {"object": "page" |
-    "instagram", "entry": [{"messaging": [{"sender": {"id"}, "timestamp"(ms), "message": {"mid", "text",
-    "is_echo", "attachments"}}]}]}. Echoes of the account's own messages are skipped.
-    """
-    channel = "instagram" if payload.get("object") == "instagram" else "messenger"
-    new = 0
-    for entry in payload.get("entry") or []:
-        for event in (entry or {}).get("messaging") or []:
-            message = (event or {}).get("message") or {}
-            if not message.get("mid") or message.get("is_echo"):
-                continue
-            sender = str((event.get("sender") or {}).get("id") or "")
-            text = str(message.get("text") or ("[attachment]" if message.get("attachments") else ""))
-            _, created = inbox_tools.upsert(channel, sender or channel.title(), "", text, external_id=str(message["mid"]),
-                                            ts=_ms(event.get("timestamp")), meta={"from": sender})
-            new += created
-    return new
-
-
-def ingest_viber_webhook(payload: dict[str, Any]) -> int:
-    """File one Viber bot webhook callback. Returns 1 if it was a new message.
-
-    Shape (Viber REST Bot API, "message" callback; not re-read when this was written): {"event": "message",
-    "timestamp"(ms), "message_token", "sender": {"id", "name"}, "message": {"type", "text"}}.
-    """
-    if payload.get("event") != "message" or not payload.get("message_token"):
-        return 0
-    sender, message = payload.get("sender") or {}, payload.get("message") or {}
-    kind = str(message.get("type", "text"))
-    _, created = inbox_tools.upsert("viber", str(sender.get("name") or sender.get("id") or "Viber"), "",
-                                    str(message.get("text") or f"[{kind}]"), external_id=str(payload["message_token"]),
-                                    ts=_ms(payload.get("timestamp")), meta={"type": kind})
-    return int(created)
 
 
 def state_path() -> Path:

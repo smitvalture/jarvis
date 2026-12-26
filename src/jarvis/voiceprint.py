@@ -1,4 +1,4 @@
-"""The owner's own "Jarvis", matched by sound instead of spelling (FR-V7).
+"""The owner's own "Jarvis", matched by sound instead of spelling.
 
 Speech-to-text writes some voices' "hey Jarvis" as other words entirely ("Here's our list"), and no amount of
 spelling tolerance recovers that. This module skips the words: the user says the name a few times, each

@@ -1,4 +1,4 @@
-"""Automatic model selection (FR-P8): ranking, live tests, persistence, pinning."""
+"""Automatic model selection: ranking, live tests, persistence, pinning."""
 
 from __future__ import annotations
 

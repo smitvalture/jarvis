@@ -1,4 +1,4 @@
-"""Home Assistant bridge: lights, plugs, AC, scenes (idea 75).
+"""Home Assistant bridge: lights, plugs, AC, scenes.
 
 Connects to Home Assistant's REST API. The HA URL and long-lived access token
 are stored in settings.integrations.homeassistant.
@@ -84,12 +84,3 @@ class HomeAssistant:
 
     def media_players(self) -> list[dict[str, Any]]:
         return [s for s in self.states() if s.get("entity_id", "").startswith("media_player.")]
-
-    def fire_event(self, event_type: str, data: dict[str, Any] | None = None) -> Any:
-        return self._post(f"/api/events/{event_type}", data)
-
-    def automations(self) -> list[dict[str, Any]]:
-        return [s for s in self.states() if s.get("entity_id", "").startswith("automation.")]
-
-    def trigger_automation(self, entity_id: str) -> Any:
-        return self.call_service("automation", "trigger", entity_id)

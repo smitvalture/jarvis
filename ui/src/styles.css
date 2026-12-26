@@ -1,4 +1,4 @@
-/* "Ion" design system v2 — PRD §9. A dark instrument room: full-bleed navy, electric azure light,
+/* "Ion" design system v2. A dark instrument room: full-bleed navy, electric azure light,
    no boxed panels. Components use tokens only; no raw hex below :root. */
 :root {
   --void: #020611;

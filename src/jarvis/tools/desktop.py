@@ -1,4 +1,4 @@
-"""Apps, windows, browser, clipboard, lock (FR-T2, T3, T8, T9, T10)."""
+"""Apps, windows, browser, clipboard, lock."""
 
 from __future__ import annotations
 
@@ -94,7 +94,7 @@ def _open_app(a: AppQuery) -> dict:
     if not matches:
         raise ToolError(f"No installed app matches “{a.name}”.")
     best = matches[0]
-    # app_id comes from our own index, never from the model; passed as a single argv item (SEC-7).
+    # app_id comes from our own index, never from the model; passed as a single argv item.
     if host.IS_MAC:
         host.mac.launch_app(best["app_id"])
         return {"opened": best["name"], "other_matches": [m["name"] for m in matches[1:]]}

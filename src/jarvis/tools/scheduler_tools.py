@@ -1,4 +1,4 @@
-"""Scheduler tools: timers, reminders, recurring tasks (ideas 9-17)."""
+"""Scheduler tools: timers, reminders, recurring tasks."""
 
 from __future__ import annotations
 

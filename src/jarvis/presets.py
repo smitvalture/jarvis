@@ -52,10 +52,6 @@ def list_presets() -> list[dict[str, str]]:
             for k, v in BUILT_IN.items()]
 
 
-def get_preset(preset_id: str) -> dict[str, Any] | None:
-    return BUILT_IN.get(preset_id)
-
-
 def apply_preset(settings_store: Any, preset_id: str) -> dict[str, Any]:
     """Apply a preset's settings to the settings store. Returns the applied patch."""
     preset = BUILT_IN.get(preset_id)

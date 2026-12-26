@@ -1,4 +1,4 @@
-"""Telegram tools: send messages via the Telegram bot (idea 76)."""
+"""Telegram tools: send messages via the Telegram bot."""
 
 from __future__ import annotations
 

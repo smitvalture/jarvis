@@ -1,4 +1,4 @@
-"""MCP server catalogue: browse and enable popular MCP servers (idea 67)."""
+"""MCP server catalogue: browse and enable popular MCP servers."""
 
 from __future__ import annotations
 

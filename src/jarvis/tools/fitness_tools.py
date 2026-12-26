@@ -17,7 +17,7 @@ from ..config import DATA_DIR
 from pydantic import Field
 
 from ..policy import Tier
-from .registry import Args, ToolError, tool
+from .registry import Args, tool
 
 _REMINDER_TYPES = ("hydration", "posture", "eye_break", "stretch", "walk", "breathe", "custom")
 

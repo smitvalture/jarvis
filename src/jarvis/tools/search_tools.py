@@ -1,4 +1,4 @@
-"""Instant file and content search (idea 56)."""
+"""Instant file and content search."""
 
 from __future__ import annotations
 

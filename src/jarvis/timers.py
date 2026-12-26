@@ -1,4 +1,4 @@
-"""Timer and reminder manager (idea 9). Both are saved, so they survive a restart, and both go by the clock, so they are
+"""Timer and reminder manager. Both are saved, so they survive a restart, and both go by the clock, so they are
 right after the computer slept."""
 
 from __future__ import annotations

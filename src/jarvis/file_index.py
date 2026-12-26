@@ -1,4 +1,4 @@
-"""Index chosen folders and answer with citations (idea 55). Full-text file search using SQLite FTS5.
+"""Index chosen folders and answer with citations. Full-text file search using SQLite FTS5.
 
 Also covers: instant filename search (56), drop-a-file summarise (58), web clipper (59),
 YouTube/podcast summariser (60), automatic daily note (61).
@@ -176,7 +176,7 @@ class FileIndex:
                       self._db.execute("SELECT ext, COUNT(*) as n FROM indexed_files GROUP BY ext ORDER BY n DESC LIMIT 20").fetchall()}
         return {"total_files": total, "by_extension": by_ext}
 
-    # -- web clips (idea 59) ----------------------------------------------------------------
+    # -- web clips ----------------------------------------------------------------
 
     def clip_web(self, url: str, title: str, content: str, tags: list[str] | None = None) -> int:
         with self._lock:
@@ -184,23 +184,7 @@ class FileIndex:
                                    (url, title, content[:50000], str(tags or []), _now()))
             return int(cur.lastrowid or 0)
 
-    def search_clips(self, query: str, limit: int = 20) -> list[dict[str, Any]]:
-        safe = self._safe_fts(query)
-        if not safe:
-            return []
-        with self._lock:
-            try:
-                rows = self._db.execute(
-                    'SELECT w.*, snippet(clip_fts, 1, ">>>", "<<<", "...", 40) as snippet '
-                    'FROM web_clips w JOIN clip_fts ON clip_fts.rowid = w.rowid '
-                    'WHERE clip_fts MATCH ? ORDER BY rank LIMIT ?',
-                    (f'"{safe}"', limit),
-                ).fetchall()
-                return [dict(r) for r in rows]
-            except sqlite3.OperationalError:
-                return []
-
-    # -- daily notes (idea 61) ---------------------------------------------------------------
+    # -- daily notes ---------------------------------------------------------------
 
     def daily_note(self, content: str, date: str | None = None) -> None:
         d = date or datetime.now().strftime("%Y-%m-%d")  # the user's day
@@ -212,8 +196,3 @@ class FileIndex:
             else:
                 self._db.execute("INSERT INTO daily_notes(date, content, created_at) VALUES(?,?,?)",
                                  (d, content, _now()))
-
-    def get_daily_notes(self, limit: int = 7) -> list[dict[str, Any]]:
-        with self._lock:
-            return [dict(r) for r in self._db.execute(
-                "SELECT * FROM daily_notes ORDER BY date DESC LIMIT ?", (limit,)).fetchall()]

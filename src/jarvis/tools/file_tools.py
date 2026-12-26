@@ -1,4 +1,4 @@
-"""File knowledge tools: index, search, web clips, daily notes (ideas 55-61)."""
+"""File knowledge tools: index, search, web clips, daily notes."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Quick system settings toggles (idea 52)."""
+"""Quick system settings toggles."""
 
 from __future__ import annotations
 

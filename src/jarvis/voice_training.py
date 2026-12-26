@@ -1,4 +1,4 @@
-"""Voice training (FR-V7): learn one user's pronunciation from a passage read aloud.
+"""Voice training: learn one user's pronunciation from a passage read aloud.
 
 The speech model itself is not retrained — that needs hours of audio and a GPU. Three things are adapted
 instead, all from comparing what was read with what was heard:

@@ -1,4 +1,4 @@
-"""Timers, reminders, scheduled and recurring tasks (ideas 9-17).
+"""Timers, reminders, scheduled and recurring tasks.
 
 Uses asyncio-native scheduling with persistence in SQLite. Supports:
 - One-shot timers and alarms
@@ -175,13 +175,6 @@ class Scheduler:
                 "ORDER BY created_at DESC LIMIT 100", (routine_type,),
             ).fetchall()
         return [dict(row) for row in rows]
-
-    def task_runs(self, task_id: str, limit: int = 20) -> list[dict[str, Any]]:
-        with self._lock:
-            return [dict(r) for r in self._db.execute(
-                "SELECT * FROM task_runs WHERE task_id = ? ORDER BY started_at DESC LIMIT ?",
-                (task_id, limit),
-            ).fetchall()]
 
     async def tick(self) -> int:
         """Check for tasks due and fire them. Returns the number of tasks fired."""

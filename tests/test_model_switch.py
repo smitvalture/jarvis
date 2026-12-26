@@ -1,4 +1,4 @@
-"""Choosing models by use, recency and speed across providers, and switching by name or by leaning (FR-P9)."""
+"""Choosing models by use, recency and speed across providers, and switching by name or by leaning."""
 
 from __future__ import annotations
 

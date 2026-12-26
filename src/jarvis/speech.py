@@ -1,4 +1,4 @@
-"""Speech engines with universal fallback chains (FR-V8, expanded).
+"""Speech engines with universal fallback chains.
 
 Every STT and TTS engine falls back to the next in the chain if it fails. Free engines (edge-tts,
 Groq free tier, Google Cloud free tier, Azure free tier) are preferred over paid ones.

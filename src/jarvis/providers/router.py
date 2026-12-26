@@ -1,4 +1,4 @@
-"""Provider selection, health probing, privacy enforcement, model auto-selection and fallback (FR-P4 … FR-P8)."""
+"""Provider selection, health probing, privacy enforcement, model auto-selection and fallback."""
 
 from __future__ import annotations
 

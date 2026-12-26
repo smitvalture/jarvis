@@ -1,4 +1,4 @@
-"""Background task management tools (Mark-LVII)."""
+"""Background task management tools."""
 
 from __future__ import annotations
 

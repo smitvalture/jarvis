@@ -22,7 +22,6 @@ from .config import PROVIDER_BY_ID
 from .providers import ollama_native
 from .providers.base import ProviderError
 
-DOWNLOAD_PAGE = "https://ollama.com/download"
 WORK_GB = 0.9  # what a model needs on top of its own size while it works; measured with qwen3.5:4b: 4.2 GB in all
 SPARE_GB = 3.0  # stays free on the disk
 

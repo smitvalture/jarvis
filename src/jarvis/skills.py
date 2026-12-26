@@ -1,11 +1,11 @@
-"""Skills as folders with a SKILL.md, loaded when relevant (idea 62).
+"""Skills as folders with a SKILL.md, loaded when relevant.
 
 A skill is a folder under data/skills/ containing:
 - SKILL.md: name, description, trigger patterns, the instructions the model follows
 - Optionally: example files, templates, scripts
 
 Skills are matched by keyword/intent and injected into the system prompt when relevant.
-The model can also create new skills from recorded macros (idea 63).
+The model can also create new skills from recorded macros.
 """
 
 from __future__ import annotations

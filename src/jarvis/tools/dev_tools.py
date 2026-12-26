@@ -1,4 +1,4 @@
-"""Developer tools: git status, error explain, project launcher (ideas 70-74)."""
+"""Developer tools: git status, error explain, project launcher."""
 
 from __future__ import annotations
 

@@ -25,10 +25,6 @@ log = logging.getLogger(__name__)
 _recent: dict[str, str] = {}  # call id → provider id, so a later status check goes to the right service
 
 
-def _twilio_configured() -> bool:
-    return call_providers.PROVIDERS["twilio"].configured()
-
-
 def _escape_xml(text: str) -> str:
     return call_providers.escape_xml(text)
 

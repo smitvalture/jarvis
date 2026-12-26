@@ -1,4 +1,4 @@
-"""Skill tools: list, create, get (ideas 62-63)."""
+"""Skill tools: list, create, get."""
 
 from __future__ import annotations
 

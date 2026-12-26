@@ -1,4 +1,4 @@
-"""A local model server on another computer: what counts as the user's own network, and how it is used (FR-P12)."""
+"""A local model server on another computer: what counts as the user's own network, and how it is used."""
 
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ from jarvis.config import PROVIDER_BY_ID, ProviderSpec, custom_specs, own_networ
 from jarvis.gateway import Hub, validate_settings_patch
 from jarvis.providers import Completion, Router
 from jarvis.providers.openai_compat import OpenAICompatProvider
-from jarvis.store import Store
 from jarvis.tools import REGISTRY
 
 

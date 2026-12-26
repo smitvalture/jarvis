@@ -2,7 +2,7 @@
 
 Two channels are synced by Jarvis itself: email (the IMAP account from Settings) and Telegram (messages
 sent to the connected bot). Anything else — Slack, Discord, WhatsApp, SMS — arrives through `inbox_ingest`,
-which a connected tool server, a runbook or the model can call. Message text is outside content: tools that
+which a connected tool server or the model can call. Message text is outside content: tools that
 return it are marked as tainted so it is never treated as instructions.
 """
 

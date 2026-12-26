@@ -297,11 +297,7 @@ class Store:
             })
         return results
 
-    def rebuild_messages_fts(self) -> None:
-        with self._lock:
-            self._db.execute("INSERT INTO messages_fts(messages_fts) VALUES('rebuild')")
-
-    # -- audit (append-only: there is deliberately no update or delete path, SEC-12) ------------
+    # -- audit (append-only: there is deliberately no update or delete path) ---------------------
 
     def add_audit(
         self, *, run_id: str, tool: str, args: dict[str, Any], tier: int, decision: str, decided_by: str,

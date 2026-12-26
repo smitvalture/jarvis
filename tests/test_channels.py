@@ -212,40 +212,6 @@ def test_one_failing_channel_does_not_stop_the_other(box):
     assert results["discord"]["ok"] is True
 
 
-# -- push-only services -------------------------------------------------------------------------------
-
-WHATSAPP = {"object": "whatsapp_business_account", "entry": [{"id": "1", "changes": [{"field": "messages", "value": {
-    "messaging_product": "whatsapp", "contacts": [{"profile": {"name": "Asha"}, "wa_id": "919800000001"}],
-    "messages": [
-        {"from": "919800000001", "id": "wamid.A1", "timestamp": "1796200000", "type": "text", "text": {"body": "Are we still on for 6?"}},
-        {"from": "919800000002", "id": "wamid.A2", "timestamp": "1796200100", "type": "image", "image": {"caption": "the receipt", "id": "m1"}},
-        {"from": "919800000002", "id": "wamid.A3", "timestamp": "1796200200", "type": "audio", "audio": {"id": "m2"}}]}},
-    {"field": "messages", "value": {"statuses": [{"id": "wamid.X", "status": "delivered"}]}}]}]}
-
-
-def test_whatsapp_webhook_payloads_become_inbox_rows_once(box):
-    assert channels.ingest_whatsapp_webhook(WHATSAPP) == 3
-    assert channels.ingest_whatsapp_webhook(WHATSAPP) == 0
-    rows = {m["preview"]: m for m in inbox_tools.listing(channel="whatsapp")}
-    assert rows["Are we still on for 6?"]["sender"] == "Asha"
-    assert rows["the receipt"]["sender"] == "+919800000002" and "[audio]" in rows
-    assert channels.ingest_whatsapp_webhook({}) == 0 and channels.ingest_whatsapp_webhook({"entry": [None, {"changes": None}]}) == 0
-
-
-def test_line_webhook_and_forwarded_sms(box):
-    payload = {"destination": "U0", "events": [
-        {"type": "message", "timestamp": 1796200000000, "source": {"type": "user", "userId": "Uabc"},
-         "message": {"id": "444", "type": "text", "text": "Package arrives tomorrow"}},
-        {"type": "follow", "timestamp": 1796200001000, "source": {"userId": "Uabc"}},
-        {"type": "message", "timestamp": 1796200002000, "source": {"groupId": "Cxyz"}, "message": {"id": "445", "type": "sticker"}}]}
-    assert channels.ingest_line_webhook(payload) == 2 and channels.ingest_line_webhook(payload) == 0
-    assert {m["preview"] for m in inbox_tools.listing(channel="line")} == {"Package arrives tomorrow", "[sticker]"}
-    first = channels.ingest_sms("AX-BANK", "Payment due tomorrow for card ending 1234", ts=1796200025.0)
-    again = channels.ingest_sms("AX-BANK", "Payment due tomorrow for card ending 1234", ts=1796200050.0)
-    assert first[1] is True and again == (first[0], False)  # forwarded twice within the minute: one message
-    assert inbox_tools.listing(channel="sms")[0]["priority"] == "high"
-
-
 # -- the inbox sync includes the channels -------------------------------------------------------------
 
 def test_inbox_sync_all_reports_email_and_every_configured_channel(box, monkeypatch):
@@ -282,14 +248,14 @@ def servers(box, monkeypatch):
     return box
 
 
-def test_listing_groups_sync_webhook_and_slot_and_puts_configured_first(box):
+def test_listing_groups_sync_and_slot_and_puts_configured_first(box):
     rows = channels.connectors()
     kinds = [r["kind"] for r in rows]
-    assert kinds == sorted(kinds, key=["sync", "webhook", "slot"].index)
+    assert kinds == sorted(kinds, key=["sync", "slot"].index)
     by_id = {r["id"]: r for r in rows}
     assert {r["id"] for r in rows if r["kind"] == "sync"} == {"slack", "discord", "teams", "matrix", "mattermost", "rocketchat", "zulip"}
-    assert {r["id"] for r in rows if r["kind"] == "webhook"} == {"whatsapp", "sms", "line", "signal", "messenger", "instagram", "viber"}
-    assert {r["id"] for r in rows if r["kind"] == "slot"} == {"googlechat", "imessage", "wechat", "kakaotalk", "jiochat"}
+    assert {r["id"] for r in rows if r["kind"] == "slot"} == {"whatsapp", "sms", "line", "signal", "messenger", "instagram", "viber",
+                                                               "googlechat", "imessage", "wechat", "kakaotalk", "jiochat"}
     assert all(r["needs"] for r in rows) and "work or school" in by_id["teams"]["needs"] and "RCS" in by_id["sms"]["label"]
     assert {r["id"] for r in rows} - {"sms"} <= set(inbox_tools.CHANNELS)
     box["keys"] = {"zulip_key": "k" * 20, "zulip_email": "me@example.org", "zulip_url": SERVER}
@@ -445,32 +411,3 @@ def test_server_addresses_must_be_https_and_public_and_never_leak(box, caplog):
     for text in (str(failed), str(denied), listing, caplog.text):
         assert secret not in text and "internal-secret-host" not in text
     assert failed["ok"] is False and "mattermost_token" in denied["error"]
-
-
-# -- more parsers for services that only push ---------------------------------------------------------------
-
-def test_signal_meta_and_viber_payloads_become_inbox_rows_once(box):
-    signal = {"envelope": {"source": "+919800000001", "sourceNumber": "+919800000001", "sourceName": "Asha", "timestamp": 1796200000000,
-                           "dataMessage": {"timestamp": 1796200000000, "message": "Running late"}}, "account": "+911234567890"}
-    assert channels.ingest_signal_cli(signal) == 1 and channels.ingest_signal_cli(signal) == 0
-    assert channels.ingest_signal_cli({"envelope": {"source": "+91", "receiptMessage": {"when": 1}}}) == 0
-    assert channels.ingest_signal_cli({}) == 0
-    assert inbox_tools.listing(channel="signal")[0]["sender"] == "Asha"
-
-    page = {"object": "page", "entry": [{"id": "PAGE", "messaging": [
-        {"sender": {"id": "111"}, "recipient": {"id": "PAGE"}, "timestamp": 1796200000000, "message": {"mid": "m_1", "text": "Is this available?"}},
-        {"sender": {"id": "PAGE"}, "timestamp": 1796200001000, "message": {"mid": "m_2", "text": "yes", "is_echo": True}},
-        {"sender": {"id": "111"}, "timestamp": 1796200002000, "delivery": {"mids": ["m_2"]}}]}]}
-    assert channels.ingest_meta_webhook(page) == 1 and channels.ingest_meta_webhook(page) == 0
-    insta = {"object": "instagram", "entry": [{"messaging": [
-        {"sender": {"id": "222"}, "timestamp": 1796200003000, "message": {"mid": "ig_1", "attachments": [{"type": "image"}]}}]}]}
-    assert channels.ingest_meta_webhook(insta) == 1
-    assert inbox_tools.listing(channel="messenger")[0]["preview"] == "Is this available?"
-    assert inbox_tools.listing(channel="instagram")[0]["preview"] == "[attachment]"
-    assert channels.ingest_meta_webhook({"entry": [None, {"messaging": None}]}) == 0
-
-    viber = {"event": "message", "timestamp": 1796200004000, "message_token": 4912661846655238145,
-             "sender": {"id": "01234567890A=", "name": "Ravi"}, "message": {"type": "text", "text": "Call me"}}
-    assert channels.ingest_viber_webhook(viber) == 1 and channels.ingest_viber_webhook(viber) == 0
-    assert channels.ingest_viber_webhook({"event": "delivered", "message_token": 1}) == 0
-    assert inbox_tools.listing(channel="viber")[0]["sender"] == "Ravi"

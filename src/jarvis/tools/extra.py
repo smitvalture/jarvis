@@ -1,4 +1,4 @@
-"""File management beyond read/write, and power actions (FR-T5, FR-T10)."""
+"""File management beyond read/write, and power actions."""
 
 from __future__ import annotations
 

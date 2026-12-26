@@ -1,4 +1,4 @@
-"""Browser sign-in (OAuth 2.1) for remote MCP connectors (FR-X4).
+"""Browser sign-in (OAuth 2.1) for remote MCP connectors.
 
 Some connectors (Wispr Flow Notetaker, Notion, Linear, …) give you a URL and then ask you to approve access in
 the browser instead of handing you a key. The MCP library runs the protocol; this module supplies the three

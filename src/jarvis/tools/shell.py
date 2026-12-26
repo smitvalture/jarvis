@@ -1,4 +1,4 @@
-"""Shell execution (FR-T6): PowerShell on Windows, zsh on macOS. Never elevated, always approved, bounded."""
+"""Shell execution: PowerShell on Windows, zsh on macOS. Never elevated, always approved, bounded."""
 
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ async def shell_run(a: ShellArgs) -> dict:
         await _kill_tree(proc.pid)
         raise ToolError(f"The command was stopped after {a.timeout_s} s.") from exc
     except asyncio.CancelledError:
-        await asyncio.shield(_kill_tree(proc.pid))  # kill switch must not leave children behind (SEC-8)
+        await asyncio.shield(_kill_tree(proc.pid))  # kill switch must not leave children behind
         raise
     stdout = out.decode("utf-8", errors="replace")
     stderr = err.decode("utf-8", errors="replace")

@@ -1,4 +1,4 @@
-"""Background task engine with checkpointing (Mark-LVII).
+"""Background task engine with checkpointing.
 
 Persistent background tasks that survive restarts. Each step checkpoints
 intermediate state to SQLite so a crashed task can resume from the last
@@ -294,11 +294,7 @@ class TaskRunner:
         self._on_update = on_update
         self._running: dict[str, asyncio.Task[None]] = {}
         self._runners: dict[str, RunnerFn] = {}
-        self._default_runner: RunnerFn | None = None
         self._active = False
-
-    def set_runner(self, runner: RunnerFn) -> None:
-        self._default_runner = runner
 
     def register_runner(self, goal: str, runner: RunnerFn) -> None:
         self._runners[goal] = runner
@@ -309,7 +305,7 @@ class TaskRunner:
         task = self.engine.get_task(task_id)
         if not task or task["status"] != "queued":
             return False
-        fn = runner or self._runners.get(task["goal"]) or self._default_runner
+        fn = runner or self._runners.get(task["goal"])
         if not fn:
             log.warning("no runner for bg task %s", task_id)
             return False
@@ -359,8 +355,7 @@ class TaskRunner:
         self._active = True
         while self._active:
             try:
-                goals = None if self._default_runner else tuple(self._runners)
-                queued = await asyncio.to_thread(self.engine.queued_ids, goals)
+                queued = await asyncio.to_thread(self.engine.queued_ids, tuple(self._runners))
                 for tid in queued:
                     if tid not in self._running:
                         await self.submit(tid)

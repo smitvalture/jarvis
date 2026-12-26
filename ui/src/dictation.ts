@@ -1,4 +1,4 @@
-// Auto-send after dictation (FR-V2). Wispr Flow inserts a whole utterance at once, which looks like a
+// Auto-send after dictation. Wispr Flow inserts a whole utterance at once, which looks like a
 // burst of characters arriving in a single input event; typing arrives one character at a time.
 
 export const BURST_MIN_CHARS = 8;

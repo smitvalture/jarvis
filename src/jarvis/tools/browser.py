@@ -1,4 +1,4 @@
-"""Web browser control (FR-T13) through Playwright driving the installed Microsoft Edge (or Chrome).
+"""Web browser control through Playwright driving the installed Microsoft Edge (or Chrome).
 
 Jarvis uses its own browser window with its own profile under data/browser, so sign-ins persist between
 sessions and the user's everyday browser profile is never touched. Pages are read as a list of interactive
@@ -60,7 +60,7 @@ _SNAPSHOT_JS = r"""
 }
 """
 
-# SEC-11: fields Jarvis refuses to fill.
+# Fields Jarvis refuses to fill.
 _FIELD_CHECK_JS = r"""
 (el) => {
   const blob = [el.type, el.name, el.id, el.autocomplete, el.getAttribute('aria-label'), el.placeholder]

@@ -1,4 +1,4 @@
-"""Home Assistant tools: smart home control (idea 75)."""
+"""Home Assistant tools: smart home control."""
 
 from __future__ import annotations
 

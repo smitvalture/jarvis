@@ -1,4 +1,4 @@
-"""Memory tools: remember, recall, forget, search, review (ideas 1-8)."""
+"""Memory tools: remember, recall, forget, search, review."""
 
 from __future__ import annotations
 

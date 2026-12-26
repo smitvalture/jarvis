@@ -1,4 +1,4 @@
-"""FastAPI gateway: loopback WebSocket with token + Origin checks, static HUD, telemetry push (SEC-2)."""
+"""FastAPI gateway: loopback WebSocket with token + Origin checks, static HUD, telemetry push."""
 
 from __future__ import annotations
 
@@ -32,7 +32,6 @@ from . import wake as wake_mod
 from .agents import AgentManager, PlanManager
 from .background_tasks import BackgroundTaskEngine, TaskRunner
 from .clipboard import ClipboardHistory
-from .confirmation import ConfirmationGate, UndoStack
 from .config import own_network
 from .config import (
     DATA_DIR,
@@ -51,8 +50,6 @@ from .config import (
 )
 from .file_index import FileIndex
 from .memory import MemoryStore
-from .model_ladder import ModelLadder
-from .outcome_verify import OutcomeVerifier
 from .scheduler import Scheduler
 from .skills import SkillRegistry
 from .timers import TimerManager
@@ -398,14 +395,9 @@ class Hub:
         self.plans = PlanManager()
         self.timers = TimerManager(DATA_DIR / "reminders.db", on_fire=self._on_timer_fire)
 
-        # Mark-LVII systems
         self.bg_engine = BackgroundTaskEngine(DATA_DIR / "bg_tasks.db")
         self.bg_runner = TaskRunner(self.bg_engine, on_update=self._on_bg_update)
         self.bg_runner.register_runner(workflows.WORKFLOW_GOAL, workflows.run_task)
-        self.undo_stack = UndoStack()
-        self.confirm_gate = ConfirmationGate()
-        self.ladder = ModelLadder()
-        self.verifier = OutcomeVerifier()
 
         self.ha = None
         self.telegram = None

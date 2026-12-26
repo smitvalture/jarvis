@@ -2,7 +2,7 @@
 
 Built on tools that ship with macOS (osascript, pbcopy, afplay, say, open, pmset, networksetup, mdfind,
 launchctl, log) and on PyObjC, which pywebview already installs. Scripts are fed to osascript on stdin and
-receive every model- or user-supplied value as an argument, never interpolated into the script text (SEC-7).
+receive every model- or user-supplied value as an argument, never interpolated into the script text.
 
 Controlling other apps needs the user's consent in System Settings → Privacy & Security; when macOS
 refuses, the error says exactly which switch to turn on.
@@ -551,7 +551,7 @@ end run
 
 
 def type_text(text: str, *, clear: bool = False, enter: bool = False) -> str:
-    """Type at the cursor of the frontmost app. Returns the app's name. Refuses password fields (SEC-11)."""
+    """Type at the cursor of the frontmost app. Returns the app's name. Refuses password fields."""
     _require_accessibility()
     # Keystrokes can only produce characters on the current keyboard layout, and are slow for long text:
     # anything else goes through the clipboard, which is put back afterwards.

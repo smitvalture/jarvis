@@ -1,4 +1,4 @@
-"""Global hotkeys (FR-U8): summon and kill switch.
+"""Global hotkeys: summon and kill switch.
 
 Windows: Win32 RegisterHotKey on a dedicated message-loop thread.
 macOS: Carbon RegisterEventHotKey, which needs no Accessibility permission. Its events arrive on the

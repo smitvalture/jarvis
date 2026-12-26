@@ -1,4 +1,4 @@
-"""Fast-path intent matcher: skip the LLM for simple, unambiguous commands (FR-A7)."""
+"""Fast-path intent matcher: skip the LLM for simple, unambiguous commands."""
 
 from __future__ import annotations
 

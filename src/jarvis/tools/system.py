@@ -1,4 +1,4 @@
-"""System observation and process control (FR-T1, FR-T2)."""
+"""System observation and process control."""
 
 from __future__ import annotations
 

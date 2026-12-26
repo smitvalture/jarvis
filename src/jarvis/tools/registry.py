@@ -31,7 +31,7 @@ class Tool:
     tier: Tier
     handler: Callable[[Any], Awaitable[Any]]
     summary: Callable[[Any], str]
-    taints: bool = False  # result is untrusted content (SEC-1)
+    taints: bool = False  # result is untrusted content
     classify: Classifier | None = None  # argument-dependent tier/refusal
     sensitive: bool = False  # acts outside the machine or cannot be undone: always needs approval
     raw_schema: dict[str, Any] | None = None  # JSON Schema for tools defined elsewhere (MCP servers)

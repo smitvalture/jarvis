@@ -1,4 +1,4 @@
-"""Desktop control through the accessibility tree (FR-T12): Windows UI Automation, macOS Accessibility.
+"""Desktop control through the accessibility tree: Windows UI Automation, macOS Accessibility.
 
 The model sees the foreground window as a list of controls with short refs (`ui_snapshot`) and acts on a
 control by ref (`ui_click`, `ui_type`). This works with any text model — no screenshots or vision needed —
@@ -554,7 +554,7 @@ def _type(a: TypeArgs) -> dict:
         raise host.unsupported("Typing into other apps")
     target = _resolve(a.ref) if a.ref else _uia.GetFocusedControl()
     if target is not None and _is_password(target):
-        # SEC-11: Jarvis never enters credentials.
+        # Jarvis never enters credentials.
         raise ToolError("That is a password field. Jarvis does not type passwords — enter it yourself.")
     if a.ref:
         try:

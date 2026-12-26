@@ -1,4 +1,4 @@
-"""File tools (FR-T4, FR-T5). Sensitive paths are refused for every operation (SEC-6)."""
+"""File tools. Sensitive paths are refused for every operation."""
 
 from __future__ import annotations
 

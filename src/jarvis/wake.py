@@ -1,4 +1,4 @@
-"""Wake word: say "Jarvis" and the HUD comes forward (FR-V5), optionally with a command ("Jarvis, open Chrome").
+"""Wake word: say "Jarvis" and the HUD comes forward, optionally with a command ("Jarvis, open Chrome").
 
 Two local stages listen to the default microphone. Nothing is recorded to disk or sent anywhere.
 

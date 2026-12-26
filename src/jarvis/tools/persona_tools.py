@@ -1,15 +1,14 @@
-"""Editable persona and standing instructions (idea 5)."""
+"""Editable persona and standing instructions."""
 
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
 
 from pydantic import Field
 
 from ..config import DATA_DIR
 from ..policy import Tier
-from .registry import Args, ToolError, tool
+from .registry import Args, tool
 
 _PERSONA_FILE = DATA_DIR / "persona.md"
 

@@ -1,9 +1,9 @@
-"""Background sub-agents with a task board (idea 64, 65).
+"""Background sub-agents with a task board.
 
 An agent is a long-running background task that uses the model and tools to accomplish a goal.
 Agents run as asyncio tasks, report progress, and can be paused/cancelled.
 
-Also covers plan mode (idea 65): show a plan, let the user edit, then execute.
+Also covers plan mode: show a plan, let the user edit, then execute.
 """
 
 from __future__ import annotations
@@ -129,7 +129,7 @@ class AgentManager:
 
 @dataclass
 class Plan:
-    """A plan the user can review and edit before execution (idea 65)."""
+    """A plan the user can review and edit before execution."""
     id: str
     title: str
     steps: list[dict[str, Any]]
@@ -174,6 +174,3 @@ class PlanManager:
     def get(self, plan_id: str) -> dict[str, Any] | None:
         plan = self._plans.get(plan_id)
         return plan.to_json() if plan else None
-
-    def list_plans(self) -> list[dict[str, Any]]:
-        return [p.to_json() for p in self._plans.values()]

@@ -35,10 +35,6 @@ class DigestBuilder:
             parts.append(f"## {title}\n{body}\n")
         return "\n".join(parts)
 
-    @property
-    def empty(self) -> bool:
-        return len(self._sections) == 0
-
 
 async def build_digest(hub: Any) -> str:
     """Build a morning digest from all available sources on the Hub."""

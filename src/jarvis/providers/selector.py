@@ -1,4 +1,4 @@
-"""Automatic model selection for cloud providers (FR-P8).
+"""Automatic model selection for cloud providers.
 
 Provider model lists cannot be trusted on their own: they include embedding, safety and retired models,
 and many chat models reject tool calls. So each candidate is *probed* with a real one-tool request, and the
@@ -175,7 +175,7 @@ def choose(results: list[Bench]) -> tuple[str | None, str | None]:
 
 
 # ---------------------------------------------------------------------------------------------
-# Choosing by what the request is for (FR-P9)
+# Choosing by what the request is for
 # ---------------------------------------------------------------------------------------------
 
 USE_CASES = ("agent", "quick", "code", "reasoning", "vision", "long")

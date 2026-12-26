@@ -1,4 +1,4 @@
-"""Deep research tools: multi-step research with source verification (Mark-LVII)."""
+"""Deep research tools: multi-step research with source verification."""
 
 from __future__ import annotations
 

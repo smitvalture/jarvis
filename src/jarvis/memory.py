@@ -1,4 +1,4 @@
-"""Long-term memory: facts, preferences, entities, corrections, automatic extraction (FR-M3, ideas 1-8).
+"""Long-term memory: facts, preferences, entities, corrections, automatic extraction.
 
 Uses SQLite FTS5 for full-text search over stored facts. Memory is local, encrypted at rest via
 the SQLite WAL on the existing database, and searchable from tools and the model.
@@ -188,16 +188,8 @@ class MemoryStore:
             if not approve:
                 self._db.execute("DELETE FROM memories WHERE id = ?", (row["memory_id"],))
 
-    def habits(self) -> list[dict[str, Any]]:
-        return self.recall("habit", 20)
-
     def corrections(self) -> list[dict[str, Any]]:
         return self.recall("correction", 50)
-
-    def entities(self, query: str = "") -> list[dict[str, Any]]:
-        if query:
-            return self.search(query, "entity", 20)
-        return self.recall("entity", 50)
 
     def context_for_model(self, query: str = "", limit: int = 10) -> str:
         """Build a memory context block for the system prompt."""
@@ -209,23 +201,6 @@ class MemoryStore:
         if relevant:
             parts.append("Remembered facts:\n" + "\n".join(f"- {m['content']}" for m in relevant))
         return "\n\n".join(parts)
-
-    def extract_memories(self, conversation: list[dict[str, Any]]) -> list[str]:
-        """Auto-extract potential memories from a conversation for the review queue."""
-        extracted = []
-        for msg in conversation:
-            text = str(msg.get("content", ""))
-            lower = text.lower()
-            if any(kw in lower for kw in ("remember that", "remember:", "don't forget", "keep in mind",
-                                           "my name is", "i prefer", "i always", "i never",
-                                           "i work at", "i'm a", "i am a")):
-                mid = self.remember(text[:500], "fact", source="auto", review=True, importance=0.6)
-                extracted.append(mid)
-            if any(kw in lower for kw in ("never do that", "don't do that", "stop doing", "always use",
-                                           "wrong way", "right way", "not like that")):
-                mid = self.remember(text[:500], "correction", source="auto", review=True, importance=0.8)
-                extracted.append(mid)
-        return extracted
 
     def stats(self) -> dict[str, Any]:
         with self._lock:

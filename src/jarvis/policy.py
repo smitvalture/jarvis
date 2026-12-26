@@ -1,6 +1,6 @@
 """Authorisation policy: risk tiers, argument-based escalation, taint, sensitive paths.
 
-The decision is made here, in the core — never by the model and never by the UI (PRD §10).
+The decision is made here, in the core — never by the model and never by the UI.
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ def decide(tool_name: str, tier: Tier, reason: str, *, tainted: bool, session_gr
            autonomy: str = "guarded", sensitive: bool = False) -> Decision:
     """Map a classified tool call to allow / ask.
 
-    Guarded (default): T0 always runs. T1 runs unless the run has ingested untrusted content (SEC-1).
+    Guarded (default): T0 always runs. T1 runs unless the run has ingested untrusted content.
     T2 asks unless granted for the session and the run is clean. T3 always asks.
 
     Trusted (the user's explicit choice in Settings, for hands-off desktop and browser work): T1 and
@@ -77,7 +77,7 @@ def decide(tool_name: str, tier: Tier, reason: str, *, tainted: bool, session_gr
 
 
 # ---------------------------------------------------------------------------------------------
-# Sensitive paths (SEC-6): tools may not read or write these.
+# Sensitive paths: tools may not read or write these.
 # ---------------------------------------------------------------------------------------------
 
 _SENSITIVE_DIR_PARTS = {
@@ -104,7 +104,7 @@ _AUTOSTART = str(Path(os.environ.get("APPDATA") or Path.home() / "AppData/Roamin
 
 
 def canonical(path: str) -> Path:
-    """Expand and resolve a user/model supplied path before any policy check (SEC-7)."""
+    """Expand and resolve a user/model supplied path before any policy check."""
     expanded = os.path.expandvars(os.path.expanduser(path.strip().strip('"')))
     return _disk_name(Path(expanded).resolve(strict=False))
 
@@ -174,7 +174,7 @@ def is_system_path(path: Path) -> bool:
 
 
 # ---------------------------------------------------------------------------------------------
-# Shell classification (SEC-3, SEC-4, SEC-9)
+# Shell classification
 # ---------------------------------------------------------------------------------------------
 
 _SHELL_REFUSE: list[tuple[re.Pattern[str], str]] = [
@@ -290,7 +290,7 @@ def is_executable_file(path: Path) -> bool:
 
 
 # ---------------------------------------------------------------------------------------------
-# Web URLs (SEC-7): only plain http(s) with a real host name
+# Web URLs: only plain http(s) with a real host name
 # ---------------------------------------------------------------------------------------------
 
 _HOST_RE = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$")

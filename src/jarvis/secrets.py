@@ -1,4 +1,4 @@
-"""API keys live in Windows Credential Manager via keyring (SEC-5, FR-P10)."""
+"""API keys live in Windows Credential Manager via keyring."""
 
 from __future__ import annotations
 

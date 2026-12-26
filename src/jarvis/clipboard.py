@@ -1,7 +1,7 @@
-"""Clipboard history with search and transforms (idea 47).
+"""Clipboard history with search and transforms.
 
 Monitors the clipboard in a background thread, stores text entries in SQLite with FTS5 search.
-Transforms: rewrite, shorten, translate, explain selected text (idea 48).
+Transforms: rewrite, shorten, translate, explain selected text.
 """
 
 from __future__ import annotations

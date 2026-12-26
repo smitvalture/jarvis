@@ -1,4 +1,4 @@
-"""Clipboard tools: history search, get, paste (idea 47)."""
+"""Clipboard tools: history search, get, paste."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Deep research pipeline with source verification (Mark-LVII).
+"""Deep research pipeline with source verification.
 
 Multi-step research: decompose question -> search multiple sources ->
 cross-reference claims -> synthesize report with citations and confidence.
@@ -17,7 +17,6 @@ from datetime import UTC, datetime
 from typing import Any
 
 from .providers import Completion
-from .providers.router import Route
 
 log = logging.getLogger(__name__)
 

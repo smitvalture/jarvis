@@ -1,4 +1,4 @@
-"""Volume and media transport (FR-T7)."""
+"""Volume and media transport."""
 
 from __future__ import annotations
 

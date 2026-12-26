@@ -16,7 +16,7 @@ from jarvis.tools import (dashboard_tools, fitness_tools, inbox_tools, relevance
 from jarvis.tools.registry import ToolError
 
 
-# -- tool selection (FR-A8) ---------------------------------------------------------------------------
+# -- tool selection ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("request_text, expected", [
     ("send a whatsapp to mom saying hi", "whatsapp_send"),

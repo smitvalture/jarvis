@@ -150,10 +150,6 @@ def city() -> str:
     return get().get("city", "")
 
 
-def display() -> str:
-    return get().get("display", "")
-
-
 def known_display() -> str:
     """The place as far as it is known. Never asks the network, not even in the background."""
     return _known()[0].get("display", "")

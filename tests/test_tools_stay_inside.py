@@ -7,7 +7,7 @@ import subprocess
 import pytest
 
 from jarvis import work
-from jarvis.tools import REGISTRY, ToolError, invoice_tools, runbook_tools, search_tools, work_tools
+from jarvis.tools import REGISTRY, ToolError, invoice_tools, search_tools, work_tools
 
 
 async def call(tool_name, /, **args):
@@ -16,17 +16,8 @@ async def call(tool_name, /, **args):
 
 
 async def test_names_stay_in_their_folder(monkeypatch, tmp_path):
-    monkeypatch.setattr(runbook_tools, "_RUNBOOKS_DIR", tmp_path / "runbooks")
     monkeypatch.setattr(invoice_tools, "_INVOICES_DIR", tmp_path / "invoices")
     (victim := tmp_path / "settings.json").write_text("{}")
-    made = await call("runbook_create", name="../settings", steps=[{"title": "x"}])
-    assert made["slug"] == "settings" and (tmp_path / "runbooks/settings.json").exists()
-    await call("runbook_create", name="Déploy v1.2 & go", steps=[{"title": "x"}])
-    assert (tmp_path / "runbooks/déploy-v1.2-&-go.json").exists()  # as earlier versions named it
-    assert (await call("runbook_get", name="déploy v1.2 & go"))["name"] == "Déploy v1.2 & go"
-    await call("runbook_delete", name="../settings")
-    with pytest.raises(ToolError):
-        await call("runbook_create", name="../..", steps=[{"title": "x"}])
     for tool, args in (("invoice_get", {}), ("invoice_update_status", {"status": "paid"})):
         with pytest.raises(ValueError):
             await call(tool, invoice_number="../settings", **args)

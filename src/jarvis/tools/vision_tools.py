@@ -117,19 +117,3 @@ async def screen_ocr(a: OcrArgs) -> dict:
     img = await asyncio.to_thread(capture_screen)
     text = await asyncio.to_thread(ocr_local, img)
     return {"text": text[:5000], "truncated": len(text) > 5000}
-
-
-class ScreenSearchArgs(Args):
-    query: str = Field(..., min_length=1, max_length=200)
-    limit: int = Field(5, ge=1, le=20)
-
-
-@tool("screen_search", "Search through screen capture history (OCR text).",
-      ScreenSearchArgs, Tier.T0, taints=True, summary=lambda a: f"Search screens: {a.query[:40]}")
-async def screen_search(a: ScreenSearchArgs) -> dict:
-    from . import context
-    hub = context._hub  # type: ignore[attr-defined]
-    if not hasattr(hub, 'screen_history') or hub.screen_history is None:
-        return {"results": [], "note": "Screen history not running"}
-    results = hub.screen_history.search(a.query, limit=a.limit)
-    return {"results": results, "count": len(results)}

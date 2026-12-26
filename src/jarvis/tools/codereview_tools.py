@@ -110,7 +110,7 @@ class LogArgs(Args):
       LogArgs, Tier.T0, summary=lambda a: f"Git log (last {a.count})")
 async def codereview_log(a: LogArgs) -> dict:
     cwd = _resolve_cwd(a.directory)
-    cmd = ["log", f"--oneline", f"-n{a.count}", "--format=%h %as %an | %s"]
+    cmd = ["log", "--oneline", f"-n{a.count}", "--format=%h %as %an | %s"]
     if a.author:
         cmd.append(f"--author={a.author}")
     text = await _git(cmd, cwd)

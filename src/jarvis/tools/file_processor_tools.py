@@ -73,7 +73,7 @@ def _extract(path: Path) -> tuple[str, str]:
             rows = []
             for i, row in enumerate(reader):
                 if i >= 200:
-                    rows.append(f"... (truncated at 200 rows)")
+                    rows.append("... (truncated at 200 rows)")
                     break
                 rows.append("\t".join(row))
         return "csv", "\n".join(rows)

@@ -1,4 +1,4 @@
-"""Telegram bot: remote access to Jarvis from the phone (idea 76).
+"""Telegram bot: remote access to Jarvis from the phone.
 
 Uses python-telegram-bot (async, polling mode — no public URL needed).
 The bot accepts commands and messages from the owner only (by Telegram user ID or username).

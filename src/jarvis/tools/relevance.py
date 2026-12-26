@@ -1,4 +1,4 @@
-"""Offer the model only the tools a request is likely to need (FR-A8).
+"""Offer the model only the tools a request is likely to need.
 
 Sending every tool definition with every request costs about 27 000 tokens per model call, which is most of
 the wait before a reply starts. A request is matched against tool names and descriptions; the matches, their

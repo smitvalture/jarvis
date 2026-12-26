@@ -1,4 +1,4 @@
-"""Runs, the agent loop, the state machine and approvals (PRD §7)."""
+"""Runs, the agent loop, the state machine and approvals."""
 
 from __future__ import annotations
 
@@ -254,7 +254,7 @@ class Orchestrator:
         log.info("the model is ready")
 
     async def cancel(self, reason: str = "Cancelled.") -> bool:
-        """Kill switch (SEC-8): deny pending approvals, cancel the run and its child processes."""
+        """Kill switch: deny pending approvals, cancel the run and its child processes."""
         for pending in list(self._pending.values()):
             if not pending.future.done():
                 pending.future.set_result(("deny", False))
@@ -352,7 +352,7 @@ class Orchestrator:
             self._escape_task = asyncio.create_task(look())
 
     async def _fault(self, detail: str) -> None:
-        """ERROR is shown briefly, then the machine returns to IDLE on its own (PRD §7.1)."""
+        """ERROR is shown briefly, then the machine returns to IDLE on its own."""
         await self._set_state("error", detail)
 
         async def recover() -> None:
@@ -498,7 +498,7 @@ class Orchestrator:
         if not echoed:
             await self._broadcast(msg("user.echo", text=text, run_id=run.id))
 
-        # Fast-path: skip the LLM for simple unambiguous commands (FR-A7)
+        # Fast-path: skip the LLM for simple unambiguous commands
         from . import fast_path
         fp = fast_path.match(text)
         if fp:
@@ -833,7 +833,7 @@ class _Offered:
 
 
 def is_simple_request(text: str) -> bool:
-    """Short single-intent commands ("open notepad", "mute") can use the fast model (FR-P8)."""
+    """Short single-intent commands ("open notepad", "mute") can use the fast model."""
     return len(text.split()) <= 14 and "\n" not in text and not _COMPLEX.search(text)
 
 
