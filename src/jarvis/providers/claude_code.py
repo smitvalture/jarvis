@@ -39,13 +39,15 @@ def _system(system: str, tools: list[ToolSchema], tag: str) -> str:
     return system + _HOW + (_TOOLS.replace("{tag}", tag) + rows if tools else "You have no tools for this one.")
 
 
-def _conversation(messages: list[Message]) -> str:
-    """As JSON, so that nothing inside a result can pass itself off as the next entry."""
+def _conversation(messages: list[Message], tag: str) -> str:
+    """As JSON, so that nothing inside a result can pass itself off as the next entry. Earlier tool calls look the way new
+    ones have to be written: shown in another form, the small model copied that form or wrote "_call_placeholder" for ever."""
     out = []
     for m in messages:
         entry = {k: m[k] for k in ("role", "name", "content") if m.get(k)}
         if m.get("tool_calls"):
-            entry["tool_calls"] = [{"name": c["name"], "args": c["args"]} for c in m["tool_calls"]]
+            calls = (json.dumps({"name": c["name"], "args": c["args"]}, ensure_ascii=False) for c in m["tool_calls"])
+            entry["content"] = "\n".join(filter(None, [m.get("content"), "".join(f"<{tag}>{call}</{tag}>" for call in calls)]))
         if m.get("is_error"):
             entry["failed"] = True
         out.append(entry)
@@ -135,7 +137,7 @@ class ClaudeCodeProvider:
                 "--no-session-persistence", "--effort", "low", "--output-format", "stream-json", "--include-partial-messages", "--verbose",
                 cwd=FOLDER, env=work.child_env(for_claude=True), limit=1 << 23, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT, **host.child_kwargs())
-            process.stdin.write(_conversation(messages).encode())
+            process.stdin.write(_conversation(messages, tag).encode())
             process.stdin.close()
             other = []
             async for line in process.stdout:

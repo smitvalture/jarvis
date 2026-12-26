@@ -473,6 +473,11 @@ async def test_ask_text_returns_the_reply_and_reports_a_needed_approval():
         assert await hub.ask_text("hello, how are you doing today my friend") == "Hi there."
         assert hub._reply_capture is None
 
+        broke_off = fake("lmstudio", [Completion("_call_placeholder")])  # what a phone gets is only the answer that counts
+        hub3 = Hub("t" * 32, store=store, router=make_router(store, {"lmstudio": broke_off, "ollama": fake("ollama", [Completion("It is done.")])}))
+        await hub3.router.probe()
+        assert await hub3.ask_text("hello, how are you doing today my friend") == "It is done." and broke_off.calls == 1
+
         call = ToolCall("c1", "shell_run", {"command": "Remove-Item C:\\x -Recurse"})
         hub2 = Hub("t" * 32, store=store, router=make_router(store, {"ollama": fake("ollama", [Completion("", [call])])}))
         await hub2.router.probe()

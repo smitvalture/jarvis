@@ -447,6 +447,7 @@ class Hub:
         self.phone = phone_mod.PhoneServer(self, ask=self.ask_text)  # listens only while the user has it on
         self._pairing_code = ""  # shown in the HUD while a phone is being paired; never stored
         self._reply_capture: tuple[list[str], asyncio.Event] | None = None  # see ask_text
+        self._reply_kept = 0  # how many of its parts belong to finished answers
         # A hub given its own store (tests) must not write faults into the real data folder.
         self.faults = faults or selfheal.FaultLog(None if store is None else Path(tempfile.mkdtemp()) / "faults.json")
         self.faults.on_change = lambda: self.call_soon(self.broadcast_selfheal)
@@ -595,6 +596,7 @@ class Hub:
         parts: list[str] = []
         done = asyncio.Event()
         self._reply_capture = (parts, done)
+        self._reply_kept = 0
         try:
             await self.orchestrator.submit(text)
             await asyncio.wait_for(done.wait(), timeout=120)
@@ -611,7 +613,9 @@ class Hub:
             return
         parts, done = capture
         kind = message.get("type")
-        if kind == "assistant.delta":
+        if kind == "assistant.start":
+            del parts[self._reply_kept:]  # of an answer that broke off: another model starts it again
+        elif kind == "assistant.delta":
             parts.append(str(message.get("text", "")))
         elif kind == "approval.request":
             parts.append("\n[This needs your approval on the computer: " + str(message.get("summary", ""))[:160] + "]")
@@ -619,8 +623,10 @@ class Hub:
         elif kind == "error":
             parts.append(f"Error: {message.get('message', 'unknown')}")
             done.set()
-        elif kind == "assistant.done" and not message.get("has_tools"):
-            done.set()
+        elif kind == "assistant.done":
+            self._reply_kept = len(parts)
+            if not message.get("has_tools"):
+                done.set()
 
     async def stop(self) -> None:
         await self.orchestrator.cancel("Jarvis is shutting down.")

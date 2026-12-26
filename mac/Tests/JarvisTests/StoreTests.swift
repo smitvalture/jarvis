@@ -32,6 +32,17 @@ private func online(_ extra: [String: JSON] = [:]) -> (Store, () -> [JSON], () -
     #expect(effects() == [.notify(id: "reply", title: "Jarvis", body: "Hello")])  // the core speaks, with its own voice
 }
 
+@Test func anAnswerThatBrokeOffIsReplaced() {
+    let (s, _, _) = online()
+    s.apply(["type": "assistant.start"])
+    s.apply(["type": "assistant.delta", "text": "_call_placeholder"])
+    s.apply(["type": "assistant.start"])
+    s.apply(["type": "assistant.start"])
+    s.apply(["type": "assistant.delta", "text": "Done."])
+    s.apply(["type": "assistant.done", "cancelled": false])
+    #expect(s.messages.map(\.text) == ["Done."])
+}
+
 @Test func toolOnlyTurnLeavesNoBubbleAndErrorsEndTheStream() {
     let (s, _, effects) = online()
     s.apply(["type": "assistant.start"])

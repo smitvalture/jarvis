@@ -80,6 +80,13 @@ describe('store reducer', () => {
     expect(s.transcript[1]).toMatchObject({ text: 'Hello', streaming: false });
   });
 
+  it('replaces an answer that broke off', () => {
+    const start: ServerMessage = { type: 'assistant.start', run_id: 'r', provider: 'x', provider_label: 'X', model: 'm' };
+    const s = run([start, { type: 'assistant.delta', run_id: 'r', text: '_call_placeholder' }, start, start, { type: 'assistant.delta', run_id: 'r', text: 'Done.' },
+      { type: 'assistant.done', run_id: 'r', cancelled: false, has_tools: false }]);
+    expect(s.transcript.map((t) => t.text)).toEqual(['Done.']);
+  });
+
   it('keeps the current request in view when the connection comes back, and nothing older', () => {
     const past = [{ role: 'user', text: 'old', provider: null, model: null }, { role: 'assistant', text: 'older answer', provider: null, model: null }];
     const ready = (history: unknown[], busy: boolean) => ({ type: 'ready', history, busy, approvals: [] }) as unknown as ServerMessage;

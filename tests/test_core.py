@@ -165,6 +165,50 @@ async def test_plain_answer_streams_and_persists(store, test_tools):
     assert [m["role"] for m in hist] == ["user", "assistant"]
 
 
+@pytest.mark.parametrize("nonsense", ["_call_placeholder\n\n", "_RESPONSE_PLACEHOLDER\n\n", "I will look at it. ", "\n<invoke_tag>\n",
+                                      'name="ui_snapshot" args={}\n', '{"name": "ui_click", "args": {"ref": "e2"}}</tool_call_1>'])
+async def test_an_answer_that_only_repeats_itself_gives_way_to_the_next_model(store, nonsense):
+    class Loops(FakeProvider):
+        closed = 0
+
+        async def stream(self, model, system, messages, tools_):
+            try:
+                while True:
+                    self.calls += 1
+                    assert self.calls < 60, "nobody stopped it"
+                    yield TextDelta(nonsense)
+            finally:
+                self.closed += 1
+
+    h = Harness(store, [])
+    loops = Loops(PROVIDER_BY_ID["lmstudio"], [])
+    fakes = {"lmstudio": loops, "ollama": fake("ollama", [Completion("It is done.")])}
+    h.orch.router = make_router(store, fakes)
+    await h.orch.router.probe()
+    await h.run("press it")
+    shown = ""
+    for e in h.events:  # as both windows do it
+        shown = "" if e["type"] == "assistant.start" else shown + e["text"] if e["type"] == "assistant.delta" else shown
+    assert shown == "It is done." and loops.calls <= 12 and loops.closed == 1 and "error" not in h.types()
+    said = [m["content"] for m in store.get_messages(store.current_conversation(), 10) if m["role"] == "assistant"]
+    assert said == ["It is done."]  # the nonsense is not kept: the model would read it next time and go on with it
+
+    loops.calls = 0
+    h.orch.router = make_router(store, {"lmstudio": loops})  # nobody else is there
+    await h.orch.router.probe()
+    h.events.clear()
+    await h.run("press it")
+    assert [e["message"] for e in h.events if e["type"] == "error"] == [
+        "The answer got stuck repeating itself, so I stopped it. Please ask again."]
+    assert loops.calls <= 40 and [e["type"] for e in h.events if e["type"].startswith("assistant.")][-1] == "assistant.start"
+
+
+def test_what_is_said_a_few_times_on_purpose_is_an_answer():
+    from jarvis.providers.router import _repeats
+    for text in ("Hello! " * 11, "| --- " * 30, "=" * 200, "[" + "0, " * 60, "1. Milk\n2. Bread\n3. Eggs\n" * 3, "", "Use placeholder text."):
+        assert not _repeats(text, 12), text[:30]
+
+
 async def test_t1_runs_without_approval(store, test_tools):
     h = Harness(store, [Completion("", [call("t_soft")], "tool_use"), Completion("Done.")])
     await h.run()

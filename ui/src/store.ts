@@ -150,7 +150,8 @@ export function reduce(s: HudState, m: ServerMessage): Partial<HudState> {
       return { transcript: [...s.transcript, { kind: 'user', id: nid(), text: m.text }], busy: true, ...(m.added ? {} : { activity: [] }) };
     case 'assistant.start':
       return {
-        transcript: [...s.transcript,
+        // An answer that is still open broke off: this one replaces it.
+        transcript: [...s.transcript.filter((t) => t.kind !== 'assistant' || !t.streaming),
           { kind: 'assistant', id: nid(), text: '', streaming: true, provider: m.provider_label, model: m.model }],
       };
     case 'assistant.delta': {

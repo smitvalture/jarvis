@@ -198,6 +198,7 @@ import Observation
             if !m.added.bool { actions = [] }  // a word in between: the steps so far still belong to it
             if !busy { agent = "thinking" }
         case "assistant.start":
+            if let broken = streaming { messages.remove(at: broken) }  // it broke off: this one replaces it
             lastID += 1
             messages.append(Message(id: lastID, kind: .assistant, text: "", streaming: true, model: m.model.string))
         case "assistant.delta":

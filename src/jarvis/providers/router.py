@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import asdict, dataclass, field
@@ -74,6 +75,17 @@ def _default_factory(spec: ProviderSpec, key: str | None) -> Provider:
     if spec.kind == "claude":
         return ClaudeCodeProvider(spec)
     return AnthropicProvider(spec, key) if spec.kind == "anthropic" else OpenAICompatProvider(spec, key)
+
+
+# What Claude's small model wrote instead of an answer: "_call_placeholder" over and over, or a tool call as plain text.
+_NO_ANSWER = re.compile(r'\s*(?:_\w*placeholder|<(?:invoke|function_call|tool_call|parameter)|name="\w+" args=|{"name": ?"\w+", ?"args")',
+                        re.IGNORECASE)
+
+
+def _repeats(text: str, times: int) -> bool:
+    """Whether this is no answer: one of those, or it ends with the same few words this many times in a row."""
+    return bool(_NO_ANSWER.match(text)) or any(
+        text.endswith(piece * times) and any(c.isalpha() for c in piece) for piece in (text[-n:] for n in range(4, 81)))
 
 
 class Router:
@@ -326,7 +338,8 @@ class Router:
         self, system: str, messages: list[Message], tools: list[ToolSchema], role: Role = "smart",
         use_case: str | None = None,
     ) -> AsyncIterator[Route | StreamEvent]:
-        """Yield the chosen Route, then stream events. Falls back only before any output is produced."""
+        """Yield the chosen Route, then stream events. Falls back before any output is produced, and when an answer only
+        repeats itself: then another Route comes, and what came after the one before it is void."""
         routes = self.candidates(role, use_case)
         if not routes:
             await self.probe()
@@ -341,8 +354,9 @@ class Router:
             raise ProviderError("No model provider is available." + hint, retryable=False, kind="unreachable")
 
         errors: list[str] = []
+        stuck = False
         plan_failed = False  # a limit or a missing sign-in counts for all of Claude's models: go straight on
-        for route in routes:
+        for n, route in enumerate(routes, start=1):
             spec = self.spec(route.provider)
             if spec is None or (plan_failed and spec.kind == "claude"):
                 continue
@@ -363,14 +377,20 @@ class Router:
                     continue
                 produced = True
                 yield route
-                yield first
-                if isinstance(first, Completion):
-                    return
-                async for event in stream:
+                said, event = "", first
+                while event is not None:
+                    said += event.text if isinstance(event, TextDelta) or not said else ""
+                    if _repeats(said, 12 if n < len(routes) else 40):  # the last one may have been asked to repeat something
+                        break
                     yield event
                     if isinstance(event, Completion):
                         return
-                return
+                    event = await anext(stream, None)
+                else:
+                    return
+                log.warning("%s/%s only repeated itself; trying next", route.provider, route.model)
+                stuck, produced = True, False
+                yield route  # takes the nonsense off the screen at once
             except ProviderError as exc:
                 if produced or not exc.retryable:
                     raise
@@ -388,6 +408,8 @@ class Router:
                             await aclose()
                         except Exception:
                             log.debug("closing a stalled stream failed", exc_info=True)
+        if stuck and not errors:
+            raise ProviderError("The answer got stuck repeating itself, so I stopped it. Please ask again.", retryable=False)
         raise ProviderError("All providers failed. " + " ".join(dict.fromkeys(errors)), retryable=False,
                             kind="unreachable")
 
