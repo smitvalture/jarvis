@@ -13,7 +13,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/python-3.12-blue" alt="Python 3.12"/>
   <img src="https://img.shields.io/badge/react-19-61DAFB" alt="React 19"/>
-  <img src="https://img.shields.io/badge/kotlin-jetpack_compose-7F52FF" alt="Kotlin"/>
+  <img src="https://img.shields.io/badge/kotlin-android-7F52FF" alt="Kotlin"/>
   <img src="https://img.shields.io/badge/tools-323-green" alt="323 Tools"/>
   <img src="https://img.shields.io/badge/license-MIT-yellow" alt="MIT License"/>
 </p>
@@ -294,7 +294,7 @@ The same Desk as the web app above, with its own icon: your day, to-dos, and ask
 - On the computer, open the Desk, find "Phone on your Wi-Fi", turn it on and press "Pair a phone"
 - In the app, type the address shown there, then the eight-digit code. The phone stays paired for 180 days
 - It opens only an address on your home network, and approvals stay on the computer, as in the web app
-- Not part of the downloads yet: build it as described under [Android Build](#android-build)
+- Download the `-Android.apk` from the [latest release](https://github.com/smitvalture/jarvis/releases/latest) on the phone and open it. Android asks once whether the browser may install apps. It needs Android 8 or newer
 
 ### Safety Model
 
@@ -664,6 +664,8 @@ cd android
 ./gradlew assembleDebug
 # APK at android/app/build/outputs/apk/debug/app-debug.apk
 ```
+
+The signed APK of a release is made with `install/make-apk.py`.
 
 ## Tech Stack
 
