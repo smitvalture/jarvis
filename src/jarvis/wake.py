@@ -807,6 +807,8 @@ class WakeListener:
             self._capture_until = 0.0
             self._capture_parts = []
             self._capture_closing = False
+        if cut_in and not self.may_cut_in():
+            request = ""  # a question has come up meanwhile: a "go ahead" said before it is no answer to it
         if cut_in and not request:
             self._let_go()
         self._deliver(1.0 if request else 0.0, request, "final" if request else "nothing" if cut_in else "ended")

@@ -343,3 +343,12 @@ def test_what_was_just_stopped_cannot_be_put_on_hold(monkeypatch):
     assert speech.hold() and speech.hold()  # still waiting: longer
     speech.stop()
     assert not speech.hold() and not speech.waiting()
+
+
+def test_a_go_ahead_said_before_the_question_is_no_answer_to_it(monkeypatch):
+    e = Ears(monkeypatch)
+    e.hears("go ahead", over=False)
+    e.w._capture_parts = ["go ahead"]
+    e.w.may_cut_in = lambda: False  # "Should I?" has come up meanwhile
+    e.w._finish_capture()
+    assert e.told[-1] == ("nothing", "") and e.held == [False]
