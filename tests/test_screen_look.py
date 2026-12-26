@@ -163,7 +163,7 @@ async def test_how_a_picture_reaches_claude_and_ollama(stand_in):  # noqa: F811
 
 
 def test_reading_the_screen_asks_too(monkeypatch):
-    for name in ("screen_ocr",):
+    for name in ("screen_ocr", "chrome_screenshot"):
         t = REGISTRY[name]
         assert t.taints and t.sensitive
         _route(monkeypatch, "Claude")

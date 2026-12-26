@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 from typing import Any
 
 from pydantic import Field
 
 from ..policy import Tier
+from ..vision import for_model
 from .registry import Args, ToolError, Verbatim, tool
+from .vision_tools import SeeingArgs, ask_before_it_leaves, seeing, seen
 
 _CDP_PORT = 9222
 
@@ -83,17 +86,18 @@ async def chrome_get_content(a: ChromeGetContentArgs) -> dict:
     return {"text": text[:10000], "truncated": len(text) > 10000}
 
 
-class ChromeScreenshotArgs(Args):
+class ChromeScreenshotArgs(SeeingArgs):
     quality: int = Field(80, ge=10, le=100)
 
 
-@tool("chrome_screenshot", "Take a screenshot of the current Chrome tab.",
-      ChromeScreenshotArgs, Tier.T0, summary=lambda a: "Chrome screenshot")
+@tool("chrome_screenshot", "See the current Chrome tab as a picture.",
+      ChromeScreenshotArgs, Tier.T2, taints=True, sensitive=True, classify=ask_before_it_leaves,
+      summary=lambda a: seeing("Look at the Chrome tab", a))
 async def chrome_screenshot(a: ChromeScreenshotArgs) -> dict:
     result = await _cdp("Page.captureScreenshot", {
         "format": "jpeg", "quality": a.quality,
     })
-    return {"image_base64": result.get("data", ""), "format": "jpeg"}
+    return seen(await asyncio.to_thread(for_model, base64.b64decode(result.get("data", ""))), a)
 
 
 class ChromeRunJsArgs(Args):
