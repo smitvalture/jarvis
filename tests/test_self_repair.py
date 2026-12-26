@@ -34,7 +34,28 @@ def test_every_name_used_in_jarvis_exists():
     assert selfheal.unknown_names(selfheal.PACKAGE_DIR) == []
 
 
-async def test_a_broken_skill_is_repaired_and_the_request_goes_on(tmp_path, monkeypatch):
+def test_a_local_variable_is_not_a_name_that_the_hub_has(tmp_path):
+    (tmp_path / "gateway.py").write_text("class Hub:\n    def __init__(self):\n        settings = 1\n        self.store = settings\n")
+    (tmp_path / "a.py").write_text("def f(hub):\n    return hub.store, hub.settings\n")
+    assert selfheal.unknown_names(tmp_path) == ["a.py:2: hub.settings does not exist"]
+
+
+USELESS = """CAUSE: It gets nothing.
+FIXABLE: yes
+FILE: tools/mended_tools.py
+<<<<<<<
+async def mended(a):
+=======
+async def mended(a):
+    a = a or {}
+>>>>>>>"""
+RIGHT = REPAIR % ("setings", "settings")
+HIDDEN = 'getattr(context, "setings")()'  # only running it shows that the name is wrong
+
+
+@pytest.mark.parametrize("answers", [[REPAIR % ("setings", "all_settings"), "SEARCH def settings", RIGHT], [USELESS, RIGHT.replace("context.setings()", HIDDEN)]],
+                         ids=["wrong name first", "a repair that does not help"])
+async def test_a_broken_skill_is_repaired_and_the_request_goes_on(tmp_path, monkeypatch, answers):
     package = tmp_path / "jarvis"
     shutil.copytree(selfheal.PACKAGE_DIR, package, ignore=shutil.ignore_patterns("__pycache__"))
     (package / "tools" / "mended_tools.py").write_text(BROKEN, encoding="utf-8")

@@ -290,8 +290,9 @@ def unknown_names(root: Path, only: set[str] | None = None) -> list[str]:
                         if isinstance(n, ast.Import | ast.ImportFrom) for a in n.names}
 
     has = {rel: defined(tree) for rel, tree in trees.items()}
-    hub = {n for t in ast.walk(trees.get("gateway.py", ast.Module([], []))) if isinstance(t, ast.ClassDef) and t.name == "Hub"
-           for n in defined(t)}
+    hub = {getattr(n, "name", None) or getattr(n, "attr", "") for t in ast.walk(trees.get("gateway.py", ast.Module([], [])))
+           if isinstance(t, ast.ClassDef) and t.name == "Hub" for n in [*t.body, *ast.walk(t)]
+           if n in t.body or isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store)}
     wrong = []
     for rel, tree in trees.items():
         if only is not None and rel not in only:
