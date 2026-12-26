@@ -203,7 +203,7 @@ class FileIndex:
     # -- daily notes (idea 61) ---------------------------------------------------------------
 
     def daily_note(self, content: str, date: str | None = None) -> None:
-        d = date or datetime.now(UTC).strftime("%Y-%m-%d")
+        d = date or datetime.now().strftime("%Y-%m-%d")  # the user's day
         with self._lock:
             existing = self._db.execute("SELECT content FROM daily_notes WHERE date = ?", (d,)).fetchone()
             if existing:
