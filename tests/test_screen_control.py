@@ -267,11 +267,17 @@ def test_a_button_is_called_what_is_written_in_it(monkeypatch):
         return {"AXRole": role, "AXTitle": title, "AXDescription": None, "AXPlaceholderValue": None, "AXValue": value, "AXChildren": list(kids)}
 
     inside = el("AXButton", kids=[el("AXGroup", kids=[el("AXImage"), el("AXStaticText", value="Send"), el("AXStaticText", value="now")])])
-    for focus, default, found in ((inside, None, ("Send now", "")), (el("AXButton"), inside, (None, "Send now")),
+    half, many = el("AXButton", kids=[el("AXStaticText", value="Now"), "gone"]), el("AXButton", kids=[el("AXStaticText", value="x")] * 61)
+    for focus, default, found in ((half, many, (None, None)), ("gone", None, (None, "")), (-25204, -25212, (None, "")), (-25205, -25204, ("", None)),
+                                  (inside, None, ("Send now", "")), (el("AXButton"), inside, (None, "Send now")),
                                   (el("AXTextArea"), el("AXButton"), ("", None)), (el("AXLink", "Home"), None, ("Home", ""))):
         monkeypatch.setattr(host.mac, "_ax_window", lambda: ("app", "window", "x"))
-        monkeypatch.setattr(host.mac, "_ax_get", lambda e, name, f=focus, d=default: f if name == "AXFocusedUIElement" else d)
-        monkeypatch.setattr(host.mac, "_ax_read", lambda e: e)
+        def copy(_el, name, _out, f=focus, d=default):
+            got = f if name == "AXFocusedUIElement" else d
+            return (got, None) if isinstance(got, int) else (0, got)
+
+        monkeypatch.setattr(host.mac, "_ax_calls", {"AXUIElementCopyAttributeValue": copy})
+        monkeypatch.setattr(host.mac, "_ax_read", lambda e: None if e == "gone" else e)
         assert host.mac.key_targets() == found
 
 

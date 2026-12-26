@@ -662,6 +662,7 @@ _AX_READ = ("AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue", "AXEna
             "AXChildren", "AXPlaceholderValue", "AXSelected")
 _AX_POINT, _AX_SIZE = 1, 2  # kAXValueCGPointType, kAXValueCGSizeType
 _AX_CANNOT_COMPLETE = -25204  # the app did not answer in time, for example because the press opened a menu
+_AX_NONE = (-25212, -25205)  # it has no such thing: kAXErrorNoValue, kAXErrorAttributeUnsupported
 _ax_calls: dict[str, Any] = {}
 
 
@@ -844,13 +845,14 @@ def _ax_written_in(got: dict[str, Any]) -> str | None:
         return name
     words: list[str] = []
     waiting = list(reversed(got["AXChildren"]))
-    for _ in range(60):
-        if not waiting:
-            break
-        if part := _ax_read(waiting.pop()):
-            if part["AXRole"] == "AXStaticText":
-                words.append(_ax_text(part["AXValue"]) or _ax_text(part["AXTitle"]))
-            waiting.extend(reversed(part["AXChildren"]))
+    seen = 0
+    while waiting:
+        part, seen = _ax_read(waiting.pop()), seen + 1
+        if part is None or seen > 60:
+            return None  # half a name could leave out the word that matters
+        if part["AXRole"] == "AXStaticText":
+            words.append(_ax_text(part["AXValue"]) or _ax_text(part["AXTitle"]))
+        waiting.extend(reversed(part["AXChildren"]))
     return " ".join(filter(None, words)) or None
 
 
@@ -858,10 +860,17 @@ def key_targets() -> tuple[str | None, str | None]:
     """(the button that has the focus and that Space or Enter presses, the one that Enter presses anyway). "" when there
     is none, None when its name cannot be read."""
     app, window, _ = _ax_window()
-    focus, default = (_ax_read(el) if el is not None else None
-                      for el in (_ax_get(app, "AXFocusedUIElement"), _ax_get(window, "AXDefaultButton")))
-    pressed = focus is not None and _AX_KINDS.get(focus["AXRole"]) in ("button", "menuitem", "link")
-    return _ax_written_in(focus) if focus and pressed else "", _ax_written_in(default) if default else ""
+
+    def called(of: Any, which: str, *kinds: str) -> str | None:
+        err, el = _ax()["AXUIElementCopyAttributeValue"](of, which, None)
+        if err in _AX_NONE or (err == 0 and el is None):
+            return ""
+        got = _ax_read(el) if err == 0 else None
+        if got is None:
+            return None  # there may be one, but the app does not say
+        return _ax_written_in(got) if not kinds or _AX_KINDS.get(got["AXRole"]) in kinds else ""
+
+    return called(app, "AXFocusedUIElement", "button", "menuitem", "link"), called(window, "AXDefaultButton")
 
 
 def press(item: dict[str, Any]) -> bool:
