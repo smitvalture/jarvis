@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import re
 import tempfile
 import webbrowser
+from collections.abc import Iterator
+from typing import Any
 
 from pydantic import Field
 
@@ -14,15 +17,21 @@ from ..policy import Tier
 from .registry import Args, ToolError, tool
 
 
-def _search(query: str, max_results: int) -> list[dict]:
+@contextlib.contextmanager
+def _youtube(**options: Any) -> Iterator[Any]:
     import yt_dlp
 
-    opts = {
-        "quiet": True, "no_warnings": True, "skip_download": True,
-        "extract_flat": True, "default_search": f"ytsearch{max_results}",
-    }
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(query, download=False)
+    try:
+        with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "noprogress": True, "skip_download": True, **options}) as ydl:
+            yield ydl
+    except yt_dlp.utils.YoutubeDLError as exc:
+        reason = re.sub(r"\x1b\[[\d;]*m|^ERROR: ", "", str(exc)).split("\n")[0]
+        raise ToolError(f"YouTube did not give that out: {reason[:200]}") from exc
+
+
+def _search(query: str, max_results: int) -> list[dict]:
+    with _youtube(extract_flat=True) as ydl:
+        info = ydl.extract_info(f"ytsearch{max_results}:{query}", download=False)  # with the prefix a query is never taken for an address
     entries = info.get("entries") or [] if info else []
     results = []
     for e in entries:
@@ -61,7 +70,7 @@ class PlayArgs(Args):
 
 
 @tool("youtube_play", "Open a YouTube video in the default browser.",
-      PlayArgs, Tier.T1, sensitive=True, summary=lambda a: f"Play YouTube video")
+      PlayArgs, Tier.T1, sensitive=True, summary=lambda a: "Play YouTube video")
 async def youtube_play(a: PlayArgs) -> dict:
     if not re.match(r"https?://(www\.)?(youtube\.com|youtu\.be)/", a.url):
         raise ToolError("URL must be a YouTube link.")
@@ -70,17 +79,9 @@ async def youtube_play(a: PlayArgs) -> dict:
 
 
 def _get_transcript(url: str) -> str:
-    import yt_dlp
-
     with tempfile.TemporaryDirectory() as tmpdir:
-        opts = {
-            "quiet": True, "no_warnings": True, "skip_download": True,
-            "writesubtitles": True, "writeautomaticsub": True,
-            "subtitleslangs": ["en", "en-US", "en-GB"],
-            "subtitlesformat": "vtt",
-            "outtmpl": os.path.join(tmpdir, "%(id)s"),
-        }
-        with yt_dlp.YoutubeDL(opts) as ydl:
+        with _youtube(writesubtitles=True, writeautomaticsub=True, subtitleslangs=["en", "en-US", "en-GB"],
+                      subtitlesformat="vtt", outtmpl=os.path.join(tmpdir, "%(id)s")) as ydl:
             info = ydl.extract_info(url, download=False)
             if not info:
                 raise ToolError("Could not fetch video info.")
@@ -128,7 +129,6 @@ def _get_transcript(url: str) -> str:
     transcript = " ".join(lines)
     if not transcript:
         raise ToolError("Subtitles file was empty after parsing.")
-    title = info.get("title", "Unknown")
     return transcript[:15000]  # cap to avoid huge payloads
 
 

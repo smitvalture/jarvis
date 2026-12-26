@@ -10,38 +10,16 @@ from pydantic import Field
 
 from ..policy import Tier
 from .registry import Args, ToolError, tool
+from .youtube_tools import _search
 
 
 # ---------------------------------------------------------------------------
-# YouTube Music search (uses yt-dlp with ytmusic: prefix)
+# YouTube Music search (uses yt-dlp)
 # ---------------------------------------------------------------------------
 
 def _ytmusic_search(query: str, max_results: int, filter_type: str) -> list[dict]:
-    import yt_dlp
-
-    search_prefix = f"ytsearch{max_results}:{filter_type} {query}" if filter_type != "all" else f"ytsearch{max_results}:{query}"
-    opts = {
-        "quiet": True, "no_warnings": True, "skip_download": True,
-        "extract_flat": True, "default_search": f"ytsearch{max_results}",
-    }
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(f"{query} {filter_type}" if filter_type != "all" else query, download=False)
-    entries = info.get("entries") or [] if info else []
-    results = []
-    for e in entries:
-        duration = e.get("duration")
-        dur_str = None
-        if isinstance(duration, (int, float)) and duration > 0:
-            mins, secs = divmod(int(duration), 60)
-            dur_str = f"{mins}:{secs:02d}"
-        results.append({
-            "title": e.get("title", ""),
-            "url": e.get("url") or f"https://music.youtube.com/watch?v={e.get('id', '')}",
-            "artist": e.get("channel") or e.get("uploader") or e.get("artist") or "",
-            "duration": dur_str,
-            "view_count": e.get("view_count"),
-        })
-    return results
+    found = _search(query if filter_type == "all" else f"{query} {filter_type}", max_results)
+    return [{"artist" if key == "channel" else key: value for key, value in song.items()} for song in found]
 
 
 class MusicSearchArgs(Args):
@@ -119,6 +97,5 @@ class LyricsArgs(Args):
       LyricsArgs, Tier.T0, taints=True,
       summary=lambda a: f"Lyrics: {a.artist} — {a.title}")
 async def music_lyrics(a: LyricsArgs) -> dict:
-    import urllib.parse
     lyrics = await asyncio.to_thread(_fetch_lyrics, a.artist, a.title)
     return {"artist": a.artist, "title": a.title, "lyrics": lyrics}

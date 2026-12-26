@@ -21,10 +21,14 @@ async def _cdp(method: str, params: dict[str, Any] | None = None, timeout: float
     """Send a CDP command to Chrome's debugging port."""
     import httpx2 as httpx
 
-    async with httpx.AsyncClient(timeout=5.0) as client:
-        r = await client.get(f"http://127.0.0.1:{_CDP_PORT}/json")
-        r.raise_for_status()
-        targets = r.json()
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            r = await client.get(f"http://127.0.0.1:{_CDP_PORT}/json")
+            r.raise_for_status()
+            targets = r.json()
+    except httpx.HTTPError as exc:
+        raise ToolError("Chrome can't be reached. It has to be started with --remote-debugging-port=9222; "
+                        "the browser_ tools work without that.") from exc
 
     pages = [t for t in targets if t.get("type") == "page"]
     if not pages:
