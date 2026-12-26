@@ -8,4 +8,4 @@ import os as _os
 for _name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
     _os.environ.setdefault(_name, "1")
 
-__version__ = "1.8.14"
+__version__ = "1.8.15"
