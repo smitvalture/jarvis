@@ -277,7 +277,7 @@ def validate_settings_patch(patch: dict[str, Any]) -> dict[str, Any]:
                 raise ValueError("invalid integrations settings")
         elif key == "background":
             if not isinstance(value, dict) or not set(value) <= {"keep_running", "start_at_login", "floating_globe",
-                                                                 "wake_when_closed", "auto_update"} or not all(
+                                                                 "wake_when_closed", "auto_update", "self_repair"} or not all(
                     isinstance(v, bool) for v in value.values()):
                 raise ValueError("background settings must be true or false")
         elif key == "max_steps":
@@ -454,6 +454,9 @@ class Hub:
         self.faults = faults or selfheal.FaultLog(None if store is None else Path(tempfile.mkdtemp()) / "faults.json")
         self.faults.on_change = lambda: self.call_soon(self.broadcast_selfheal)
         self.healer = selfheal.Healer(self.faults, self._ask_model)
+        self._one_repair = asyncio.Lock()
+        if store is None:
+            self.faults.on_fault = lambda fault_id: self.call_soon(lambda: self._mend(fault_id))
         self._fault_handler = selfheal.FaultHandler(self.faults)
         self.clients: set[WebSocket] = set()
         self.joining: dict[WebSocket, list[str]] = {}  # still waiting for `ready`: what was broadcast meanwhile
@@ -1039,6 +1042,72 @@ class Hub:
             if isinstance(event, Completion):
                 text = event.text or text
         return text
+
+    async def _ask_claude(self, system: str, user: str) -> str:
+        """The same question to the owner's Claude subscription, after they said yes to this one repair."""
+        text = ""
+        client = self.router.client("claude")
+        async for event in client.stream((await client.list_models())[0], system, [{"role": "user", "content": user}], []):
+            if isinstance(event, Completion):
+                text = event.text or text
+        return text
+
+    async def _mend(self, fault_id: str) -> None:
+        """Something in Jarvis's own code broke: find the cause, prepare a repair, ask once, and go on with the request."""
+        wanted = (await asyncio.to_thread(self.store.get_settings))["background"].get("self_repair", True)
+        if not wanted or self.game or not self.healer.due(fault_id):
+            return
+        stopped = self.orchestrator.current() if self.orchestrator.busy else None
+        async with self._one_repair:
+            fault = self.faults.faults.get(fault_id) or {}
+            tool = re.match(r"tool (\w+) crashed", fault.get("message", ""))
+            what = tool[1] if tool else fault.get("file", "")
+            if fault.get("no_help"):  # the last repair changed nothing: away with it, then look again
+                await asyncio.to_thread(self.healer.rollback, fault_id)
+                self.healer.load(fault_id)
+            fault = await self.healer.propose(fault_id, alone=True) or {}
+            if fault.get("status") == "open" and fault.get("note", "").startswith("No repair") and "claude" not in self.router.away():
+                fault = await self._mend_with_claude(fault_id, what) or fault
+            if fault.get("status") != "proposed":
+                await self.broadcast(msg("notice", level="warn", message=f"{what} has a fault that I couldn't repair. "
+                                         + (fault.get("diagnosis") or "The Repair page shows it.")))
+                return
+            self._tell("I found out what broke, and I have a repair. It needs a click from you.")
+            if not await self.orchestrator.offer("self_repair", f"Repair {what}: {fault['diagnosis']}", "This changes Jarvis's own "
+                                                 f"code. {fault['check']} After your click it is tried on a copy first. The original is kept.",
+                                                 {"change": fault["diff"].splitlines()}):
+                return  # it stays on the Repair page
+            fault = await asyncio.to_thread(self.healer.apply, fault_id) or {}
+            try:
+                live = fault.get("status") == "applied" and self.healer.load(fault_id)
+            except Exception:
+                log.warning("a repair could not be loaded and is taken back", exc_info=True)
+                await asyncio.to_thread(self.healer.rollback, fault_id)
+                live = False
+            if live and tool and stopped and await self.orchestrator.carry_on(
+                    stopped, f"{what} is repaired. Do what I asked for just now; don't repeat what already worked."):
+                return
+            done = (self.faults.faults.get(fault_id) or {}).get("status") == "applied"
+            await self.broadcast(msg("notice", level="info" if done else "warn", message=f"{what} is repaired."
+                                     + ("" if live else " It counts from the next start of Jarvis.") if done
+                                     else f"The repair of {what} did not work out. Everything is as before."))
+
+    async def _mend_with_claude(self, fault_id: str, what: str) -> dict[str, Any] | None:
+        try:
+            await self.router.client("claude").list_models()
+        except Exception:  # noqa: BLE001 - not installed or not signed in: there is nobody to offer
+            return None
+        self._tell("I couldn't find the cause by myself. May I ask Claude?")
+        if not await self.orchestrator.offer("self_repair", f"Ask Claude why {what} broke", "The model on this computer did not find "
+                                             "the cause. Claude would get the kind of fault and parts of Jarvis's own code, nothing "
+                                             "of yours. It counts against your Claude plan.", {}):
+            return None
+        return await self.healer.propose(fault_id, alone=True, ask=self._ask_claude)
+
+    def _tell(self, text: str) -> None:
+        voice = (self._voice_settings or {}).get("voice") or {}
+        if not self.game and (voice.get("wake_word") or voice.get("speak")):
+            self._say(text)
 
     async def _heal_loop(self) -> None:
         """Recovery: restart services that have stopped. Code is never changed from here."""
@@ -1763,11 +1832,12 @@ class Hub:
                 self.faults.record("DisplayError", m.message, m.stack, source="display")
             case protocol.SelfHeal():
                 if m.action == "propose":
-                    # Diagnosis takes a while (a model call, then the test-suite on a copy): run it in the background.
+                    # Diagnosis takes a while (several model calls): run it in the background.
                     task = asyncio.create_task(self.healer.propose(m.fault_id))
                     self._tasks.append(task)
                 elif m.action == "apply":
-                    await asyncio.to_thread(self.healer.apply, m.fault_id)  # reached only from the user's button
+                    # Reached only from the user's button. The try on a copy takes a while too.
+                    self._tasks.append(asyncio.create_task(asyncio.to_thread(self.healer.apply, m.fault_id)))
                 elif m.action == "rollback":
                     await asyncio.to_thread(self.healer.rollback, m.fault_id)
                 elif m.action == "dismiss":

@@ -23,10 +23,10 @@ def test_closing_keeps_running_by_default_and_never_starts_at_sign_in_unasked():
     store = Store(":memory:")
     try:
         assert store.get_settings()["background"] == {"keep_running": True, "start_at_login": False, "floating_globe": True,
-                                                       "wake_when_closed": True, "auto_update": True}
+                                                       "wake_when_closed": True, "auto_update": True, "self_repair": True}
         assert store.update_settings({"background": {"keep_running": False}})["background"] == {
             "keep_running": False, "start_at_login": False, "floating_globe": True, "wake_when_closed": True,
-            "auto_update": True}
+            "auto_update": True, "self_repair": True}
     finally:
         store.close()
 

@@ -90,6 +90,12 @@ Settings still look on: press "Allow…" once more.
 
 Ctrl+Alt+Backspace (Mac: Ctrl+Option+Delete) stops everything at once.
 
+## When something in Jarvis breaks
+It first tries another way to do what you asked. Then it looks for the cause in its own code, prepares a repair and shows you a
+card with the change. Allow tries it on a copy, puts it in, and your request goes on. Without that click nothing in Jarvis changes, and
+nothing the AI wrote runs. The AI on this computer
+does this. If it finds nothing, Jarvis asks whether Claude may look. All faults, Roll Back and the switch are on the Repair page.
+
 ## Games
 While a game runs on Windows, Jarvis turns the microphone off and takes its model out of the graphics card. It comes back by itself.
 

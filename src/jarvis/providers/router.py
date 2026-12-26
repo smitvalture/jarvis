@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
 from .. import secrets
-from ..config import ProviderSpec, all_specs
+from ..config import PROVIDER_BY_ID, ProviderSpec, all_specs
 from . import selector
 from .anthropic_native import AnthropicProvider
 from .base import Completion, Message, Provider, ProviderError, StreamEvent, TextDelta, ToolSchema
@@ -133,6 +133,9 @@ class Router:
 
     def spec(self, provider_id: str) -> ProviderSpec | None:
         return next((s for s in self.specs() if s.id == provider_id), None)
+
+    def client(self, provider_id: str) -> Provider:
+        return self._client(self.spec(provider_id) or PROVIDER_BY_ID[provider_id])
 
     def label(self, provider_id: str) -> str:
         spec = self.spec(provider_id)

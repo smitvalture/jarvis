@@ -47,7 +47,7 @@ function FaultCard({ fault }: { fault: Fault }) {
         {(fault.status === 'open' || fault.status === 'rolled_back') && fault.source === 'core' && fault.file && (
           <button className="btn" type="button" onClick={() => act('propose')} title="Sends this error and the source file to the model chosen by your privacy mode">Diagnose and prepare a repair</button>
         )}
-        {busy && <span className="muted">This can take a few minutes: the repair is tried on a copy of the code first.</span>}
+        {busy && <span className="muted">This can take a few minutes.</span>}
         {fault.status === 'proposed' && <button className="btn btn--primary" type="button" onClick={() => act('apply')}>Apply repair</button>}
         {fault.status === 'applied' && <button className="btn" type="button" onClick={() => act('rollback')}>Roll back</button>}
         {fault.status !== 'applied' && fault.status !== 'dismissed' && !busy && <button className="btn" type="button" onClick={() => act('dismiss')}>Dismiss</button>}
@@ -61,15 +61,21 @@ function FaultCard({ fault }: { fault: Fault }) {
 export function RepairView() {
   const { faults, repairs } = useHud((s) => s.selfheal);
   const conn = useHud((s) => s.conn);
+  const background = useHud((s) => s.settings?.background);
   useEffect(() => { if (conn === 'online') send({ type: 'selfheal.action', action: 'list' }); }, [conn]);
   const active = faults.filter((f) => f.status !== 'dismissed');
   return (
     <div className="view repair">
       <header className="view__head">
         <h1>Repair</h1>
-        <p className="muted">Faults Jarvis has noticed in itself. Services that stop are restarted automatically. Code is changed only when you press Apply on a repair you have read.</p>
+        <p className="muted">When something breaks, Jarvis finds the cause, prepares a repair, and asks you. When you press Apply, it is tried on a copy and then put in. Nothing of it runs before that. Services that stop are restarted automatically.</p>
         <button className="btn" type="button" onClick={() => send({ type: 'selfheal.action', action: 'list' })}><RefreshCw size={14} aria-hidden="true" /> Refresh</button>
       </header>
+      <label className="check">
+        <input type="checkbox" checked={background?.self_repair ?? true} disabled={conn !== 'online'}
+          onChange={(e) => send({ type: 'settings.set', patch: { background: { self_repair: e.target.checked } } })} />
+        <span><strong>Look for the cause by itself</strong></span>
+      </label>
       <section aria-labelledby="repair-faults">
         <h2 id="repair-faults">Faults</h2>
         {active.length === 0 ? <p className="muted">No faults recorded. Jarvis is healthy.</p>

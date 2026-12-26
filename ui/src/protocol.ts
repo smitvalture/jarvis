@@ -22,7 +22,7 @@ export interface Settings {
     stt_model: string; corrections: Record<string, string>; trained_at: string | null; tts_voice: string; wake_listen: boolean;
     listen_window_s: number; listen_pause_s: number; converse?: boolean;
     stt_engine: string; stt_cloud_model: string; tts_engine: string; tts_cloud_model: string; tts_cloud_voice: string };
-  background?: { keep_running: boolean; start_at_login: boolean; wake_when_closed?: boolean; floating_globe?: boolean; auto_update?: boolean };
+  background?: { keep_running: boolean; start_at_login: boolean; wake_when_closed?: boolean; floating_globe?: boolean; auto_update?: boolean; self_repair?: boolean };
   max_steps: number;
   autonomy: 'guarded' | 'trusted';
   theme: ThemeId;

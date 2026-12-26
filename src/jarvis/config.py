@@ -110,6 +110,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # Windows: closing the window keeps Jarvis running (wake word, hotkeys) behind a notification-area icon.
     "background": {"keep_running": True, "start_at_login": False,
                    "auto_update": True,  # once a day; installed at the next start (updates.py)
+                   "self_repair": True,  # look into a fault in its own code by itself; the change needs a click (selfheal.py)
                    "floating_globe": True,  # a small globe on top of everything while the window is not in front
                    # After a real quit, a small listener (own tray icon) keeps hearing the wake word. Needs voice.wake_word.
                    "wake_when_closed": False},  # ours: off, it would keep the microphone on, also in games

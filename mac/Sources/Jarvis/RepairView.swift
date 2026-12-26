@@ -10,7 +10,10 @@ struct RepairView: View {
         ScreenPage("Repair") {
             Button("Refresh", systemImage: "arrow.clockwise") { store.send("selfheal.action", ["action": "list"]) }.disabled(!store.online).help("Refresh")
         } content: {
-            Help("Services that stop are started again by themselves. Code changes only when you click Apply on a repair you have read.")
+            Toggle("Look for the cause by itself", isOn: Binding(
+                get: { store.settings.background.self_repair.bool },
+                set: { store.patch(["background": ["self_repair": .bool($0)]]) }))
+            Help("When something breaks, Jarvis finds the cause, prepares a repair, and asks you. When you click Apply, it is tried on a copy and then put in. Nothing of it runs before that. Services that stop are started again by themselves.")
             if faults.isEmpty {
                 Text("No faults. Jarvis is healthy.").foregroundStyle(Ion.dim)
             } else {
@@ -65,7 +68,7 @@ private struct FaultCard: View {
                 .accessibilityLabel("Proposed change")
                 Help("Read the change first. The original files are kept, and Roll back restores them.")
             }
-            if busy { Help("This can take a few minutes. The repair is tried on a copy of the code first.") }
+            if busy { Help("This can take a few minutes.") }
             if !busy { buttons(status) }
             DisclosureGroup {
                 VStack(alignment: .leading, spacing: 8) {

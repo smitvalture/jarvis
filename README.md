@@ -315,19 +315,13 @@ Once untrusted content was read (a file, the clipboard, command output), every a
 
 **Kill switch**: Ctrl+Alt+Backspace cancels every run and denies all pending approvals instantly.
 
-### Outcome Verification
+### It repairs itself
 
-After tool execution, built-in verifiers confirm the action succeeded:
-- File write: checks the file exists and has the expected size
-- File delete: confirms the file is gone
-- Directory create: verifies the directory exists
-- Shell run: checks exit code
-- App launch: confirms the process is running
-- Browser open: verifies the page loaded
-
-### Undo Stack
-
-Destructive actions get auto-inferred reverse operations. The undo stack holds the last 50 reversible actions so you can roll back file writes, moves, copies, and clipboard changes.
+A service that stops is started again. When a tool breaks, Jarvis first tries another way to do what you asked. Then it looks
+for the cause in its own code with the AI on this computer, prepares a repair, and shows you the change on a card. One click on
+Allow tries it on a copy, puts it in, and your request goes on. Without that click its own code never changes, and nothing the AI
+wrote runs. A repair that did not help can be taken back on the Repair page. When the AI on this computer finds nothing, Jarvis asks before it sends the fault to Claude.
+It waits while a game runs. Switch it off under Repair.
 
 ## Providers by category
 

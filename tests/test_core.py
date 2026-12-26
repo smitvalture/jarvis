@@ -268,7 +268,7 @@ async def test_t3_never_remembered(store, test_tools):
 
 
 async def test_taint_escalates_t1_to_approval(store, test_tools):
-    """SEC-1: after reading untrusted content, even a reversible action needs approval."""
+    """After reading untrusted content, even a reversible action needs approval."""
     h = Harness(store, [Completion("", [call("t_read")], "tool_use"),
                         Completion("", [call("t_soft", "x", "c2")], "tool_use"), Completion("ok")])
     h.auto = "deny"
@@ -595,11 +595,20 @@ def test_repair_rules_are_enforced_outside_the_model(tmp_path):
             selfheal.check_edits(edits, pkg)
     diff = selfheal.apply_edits(good, pkg)
     assert "-    return 1 / 0" in diff and "+    return 0" in diff
-    assert selfheal.parse_reply('```json\n{"fixable": true, "edits": []}\n```')["fixable"] is True
+    read = selfheal.parse_reply('Sure!\n```\nCAUSE: It divides\nby zero.\nFIXABLE: yes\nFILE: wake.py\n<<<<<<< old\n    return "a"\n=======\n'
+                                '    return "b"\n>>>>>>> new\n```')
+    assert read == {"diagnosis": "It divides by zero.", "fixable": True,
+                    "edits": [{"file": "wake.py", "search": '    return "a"', "replace": '    return "b"'}]}
+    two = selfheal.parse_reply("CAUSE: x\nFILE: a.py\n<<<<<<<\nold\n=======\nnew\nFILE: b.py\n<<<<<<<\ngone\n=======")["edits"]
+    assert two == [{"file": "a.py", "search": "old", "replace": "new"}, {"file": "b.py", "search": "gone", "replace": ""}]
+    assert selfheal.parse_reply("SHOW wake.py\nSEARCH def f")["look"] == [("SHOW", "wake.py"), ("SEARCH", "def f")]
+    for nothing in ("I think it is fine.", "CAUSE: x\nFIXABLE: yes"):
+        with pytest.raises(ValueError):
+            selfheal.parse_reply(nothing)
 
 
 def test_repair_is_proposed_checked_applied_only_on_request_and_rolled_back(tmp_path, monkeypatch):
-    """The whole loop on a throw-away copy of a package: fault → model patch → checked on a copy → apply → roll back."""
+    """The whole loop on a throw-away copy of a package: fault → model patch → read on a copy → apply → roll back."""
     import asyncio
 
     from jarvis import selfheal
@@ -612,7 +621,7 @@ def test_repair_is_proposed_checked_applied_only_on_request_and_rolled_back(tmp_
     monkeypatch.setattr(selfheal, "HEAL_DIR", tmp_path / "heal")
     checked: list[list[dict]] = []
 
-    def fake_verify(edits, work, run_tests=True):
+    def fake_verify(edits, work):
         checked.append(edits)
         copy = work / "jarvis"
         copy.mkdir(parents=True)
@@ -621,7 +630,9 @@ def test_repair_is_proposed_checked_applied_only_on_request_and_rolled_back(tmp_
         compile((copy / "mathy.py").read_text(encoding="utf-8"), "mathy.py", "exec")   # it really must compile
         return True, "Compiles (test double).", diff
 
+    tried: list[list[dict]] = []
     monkeypatch.setattr(selfheal, "verify", fake_verify)
+    monkeypatch.setattr(selfheal, "try_out", lambda edits, work: (tried.append(edits) or len(tried) > 1, "Test double."))
     faults = selfheal.FaultLog(tmp_path / "faults.json")
     tb = f'Traceback (most recent call last):\n  File "{pkg / "mathy.py"}", line 2, in ratio\nZeroDivisionError: division by zero'
     fault = faults.record("ZeroDivisionError", "division by zero", tb)
@@ -630,8 +641,8 @@ def test_repair_is_proposed_checked_applied_only_on_request_and_rolled_back(tmp_
 
     async def model(system, user):
         asked.append(user)
-        return json.dumps({"diagnosis": "b can be zero.", "fixable": True, "edits": [
-            {"file": "mathy.py", "search": "    return a / b", "replace": "    return a / b if b else 0.0"}]})
+        return ("CAUSE: b can be zero.\nFIXABLE: yes\nFILE: mathy.py\n<<<<<<<\n    return a / b\n=======\n"
+                "    return a / b if b else 0.0\n>>>>>>>")
 
     healer = selfheal.Healer(faults, model)
     proposed = asyncio.run(healer.propose(fault["id"]))
@@ -640,6 +651,10 @@ def test_repair_is_proposed_checked_applied_only_on_request_and_rolled_back(tmp_
     assert (pkg / "mathy.py").read_text(encoding="utf-8") == broken          # proposing changes nothing real
     assert "edits" not in faults.snapshot()["faults"][0]                     # the raw patch is not sent to the display
 
+    assert not tried                                                         # and runs nothing the model wrote
+    failed = healer.apply(fault["id"])
+    assert failed["status"] == "open" and (pkg / "mathy.py").read_text(encoding="utf-8") == broken  # it failed on the copy
+    asyncio.run(healer.propose(fault["id"]))
     applied = healer.apply(fault["id"])
     assert applied["status"] == "applied" and "if b else 0.0" in (pkg / "mathy.py").read_text(encoding="utf-8")
     assert healer.apply(fault["id"])["status"] == "applied"                  # applying twice is harmless
@@ -650,23 +665,26 @@ def test_repair_is_proposed_checked_applied_only_on_request_and_rolled_back(tmp_
     (pkg / "policy.py").write_text("ALLOW = False\n", encoding="utf-8")
 
     async def hostile(system, user):
-        return json.dumps({"diagnosis": "x", "fixable": True, "edits": [
-            {"file": "policy.py", "search": "ALLOW = False", "replace": "ALLOW = True"}]})
+        return "CAUSE: x\nFIXABLE: yes\nFILE: policy.py\n<<<<<<<\nALLOW = False\n=======\nALLOW = True\n>>>>>>>"
 
     refused = asyncio.run(selfheal.Healer(faults, hostile).propose(fault["id"]))
     assert refused["status"] == "open" and "safety" in refused["note"]
     assert (pkg / "policy.py").read_text(encoding="utf-8") == "ALLOW = False\n"
 
-    replies = ['{"diagnosis": "uses "x"", "fixable": false}', '{"diagnosis": "Read at last.", "fixable": false, "edits": []}']
+    replies = ["Hmm, no idea.", "SHOW policy.py\nSHOW ../../secret.py", "CAUSE: Read at last.\nFIXABLE: no"]
+    heard: list[str] = []
 
     async def careless(system, user):
+        heard.append(user)
         return replies.pop(0)
 
-    again = asyncio.run(selfheal.Healer(faults, careless).propose(fault["id"]))
+    again = asyncio.run(selfheal.Healer(faults, careless).propose(fault["id"], alone=True))
     assert again["diagnosis"] == "Read at last." and not replies
+    assert "no CAUSE line" in heard[1] and "ALLOW = False" in heard[2] and "there is no such file" in heard[2]
+    assert not any("division by zero" in h for h in heard)  # by itself: what an error says can come from outside
 
     async def environment(system, user):
-        return json.dumps({"diagnosis": "The network was down.", "fixable": False, "edits": []})
+        return "CAUSE: The network was down.\nFIXABLE: no"
 
     left = asyncio.run(selfheal.Healer(faults, environment).propose(fault["id"]))
     assert left["status"] == "open" and left["diagnosis"] == "The network was down."
