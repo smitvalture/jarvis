@@ -538,7 +538,13 @@ def test_the_core_speaks_the_right_answers(monkeypatch, store):
     hub._speak_reply = True
     hub._track_reply({"type": "approval.request", "summary": "Push BeeDee", "tier": 3, "can_remember": False, "by_word": False})
     turn("Pushed.")
-    assert heard[1:] == ["Push BeeDee. That one needs a click from you.", "Pushed."]
+    assert heard[1:] == ["Push BeeDee. Are you sure?", "Pushed."]
+    hub._speak_reply = True
+    hub._track_reply({"type": "notice", "message": "Say “yes, go ahead”", "say": "Read me the button."})
+    assert heard[3:] == ["Read me the button."] and hub._asked == 0.0
+    # What Jarvis asks may not hold the words of the answer, or the answer is taken for its own voice.
+    assert not any(hearing.is_echo(a, q, True) for a in ("yes, go ahead", "yes, do it", "yes, always")
+                   for q in ("Are you sure?", "Should I?", "Shall I use it?", "That one is bigger. Please read me the button on the card."))
 
     heard.clear()
     hub._speak_reply = True

@@ -276,9 +276,14 @@ async def test_a_quick_command_asks_like_everything_else(store, test_tools, monk
 
 
 @pytest.mark.parametrize(("tool", "word", "runs"), [
-    ("t_hard", "Yes.", True), ("t_hard", "No!", False), ("t_nuke", "yes", None), ("t_hard", "yesterday", None)])
-async def test_a_spoken_yes_counts_for_small_things_only(store, test_tools, tool, word, runs):  # noqa: F811
+    ("t_hard", "Yes.", True), ("t_hard", "No!", False), ("t_nuke", "yes", None), ("t_hard", "yesterday", None),
+    ("t_nuke", "Yes, go ahead.", True), ("t_nuke", "Yes, always", True), ("t_nuke", "don't do it", False)])
+async def test_a_big_card_takes_more_than_a_yes(store, test_tools, monkeypatch, tool, word, runs):  # noqa: F811
     import asyncio
+
+    from jarvis import orchestrator
+
+    monkeypatch.setattr(orchestrator, "SEEN_S", 0.0)
 
     h = Harness(store, [Completion("", [call(tool)], "tool_use"), Completion("ok")])
     await h.router.probe()
@@ -289,12 +294,57 @@ async def test_a_spoken_yes_counts_for_small_things_only(store, test_tools, tool
         await asyncio.sleep(0.01)
     await h.orch.submit(word)
     await asyncio.sleep(0.05)
-    if runs is None:  # the card is still waiting for a click
+    if runs is None:  # the card is still waiting
         assert h.orch.pending_approvals() and test_tools == []
         await h.orch.cancel()
     else:
         await h.orch._task
         assert test_tools == ([f"{tool}:v"] if runs else [])
+
+
+async def test_yes_always_and_words_from_elsewhere(store, test_tools, monkeypatch):  # noqa: F811
+    import asyncio
+
+    from jarvis import orchestrator
+
+    h = Harness(store, [Completion("", [call("t_hard")], "tool_use"), Completion("", [call("t_hard", "w", "c2")], "tool_use"),
+                        Completion("ok")])
+    await h.router.probe()
+    await h.orch.submit("go")
+
+    async def a_card():
+        async with asyncio.timeout(3):
+            while not h.orch.pending_approvals():
+                await asyncio.sleep(0.01)
+
+    await a_card()
+    await h.orch.submit("yes, always")
+    await h.orch._task
+    assert test_tools == ["t_hard:v", "t_hard:w"] and h.types().count("approval.request") == 1  # not asked again
+
+    mine = asyncio.create_task(h.orch.offer("self_repair", "Repair x", "", {}))  # a card while nothing else is going on
+    await a_card()
+    await h.orch.submit("yes, go ahead")  # begun before the card was there
+    assert h.orch.pending_approvals() and not h.orch.busy
+    monkeypatch.setattr(orchestrator, "SEEN_S", 0.0)
+    await h.orch.submit("yes, go ahead", here=False)  # from the phone: a request like any other, not an answer
+    await h.orch._task
+    assert h.orch.pending_approvals() and not mine.done()
+    await h.orch.submit("yes, go ahead")
+    assert await mine is True
+
+
+@pytest.mark.parametrize(("text", "said"), [
+    ("Yes", "yes"), ("Okay, sure.", "yes"), ("Go ahead", "yes"), ("I'm sure", "yes"),
+    ("Yes, go ahead", "clearly"), ("Yeah, go ahead and do it, please.", "clearly"), ("Yes. Do it, Jarvis!", "clearly"),
+    ("Yes, I’m sure", "clearly"), ("ok, go for it", "clearly"), ("Yes, always.", "always"), ("Always allow", "always"),
+    ("No", "no"), ("No, don't do it", "no"), ("not now", "no"), ("cancel that", "no"),
+    ("Yes, but only the first one", ""), ("yes don't", ""), ("don't stop", ""), ("always", ""), ("please", ""), ("", ""),
+    ("go ahead and delete the folder", ""), ("yes go ahead if I should", ""), ("no, stop the music", "")])
+def test_what_counts_as_an_answer(text, said):
+    from jarvis import hearing
+
+    assert hearing.answer(text) == said
 
 
 async def test_after_outside_content_a_spoken_yes_is_not_enough(store, test_tools):  # noqa: F811

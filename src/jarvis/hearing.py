@@ -40,6 +40,31 @@ def stops_over(text: str, spoken: str) -> bool:
             and not get_close_matches("stop", said, cutoff=0.66))
 
 
+_AGREE = r"(?:yes|yeah|yep|yup|ok|okay|(?<!m )sure|alright|all right|of course)"  # "I'm sure" is no second yes
+_ACT = (r"(?:go ?a ?head|go for it|do (?:it|that)|please do|you (?:can|may)|proceed|i ?a?m sure|click (?:it|that|yes)"
+        r"|(?:allow|approved?|confirm(?:ed)?)(?: (?:it|that))?)")
+_ALWAYS = r"(?:always(?: (?:allow|today))?)"
+_ASIDE = r"(?:please|hey|jarvis|and|then|now|just|with it|today|thanks|thank you)"
+_CONSENT = re.compile(rf"(?:(?:{_AGREE}|{_ACT}|{_ALWAYS}|{_ASIDE})(?: |$))+")
+_REFUSAL = re.compile(r"(?:no|nope|dont|do not|not now|cancel|stop|deny|never mind)"
+                      r"(?: (?:no|dont|do it|do that|it|that|not now|cancel|never mind|thanks|thank you|please|jarvis))*")
+
+
+def answer(text: str) -> str:
+    """What somebody says to a card that is waiting: "no", "yes" (one word, easily overheard in a room), "clearly" ("yes, go
+    ahead": nobody says that by chance), "always" ("yes, always"), or "" when it is anything else. Every word has to fit:
+    "yes, but only the first one" is no yes."""
+    plain = " ".join(re.sub(r"[^a-z]+", " ", re.sub("['’]", "", text.lower())).split())
+    if _REFUSAL.fullmatch(plain):
+        return "no"
+    if not _CONSENT.fullmatch(plain):
+        return ""
+    agree, act, always = (re.search(rf"\b{p}\b", plain) for p in (_AGREE, _ACT, _ALWAYS))
+    if always:
+        return "always" if " " in plain else ""
+    return "clearly" if agree and act else "yes" if agree or act else ""
+
+
 _NOTHING = frozenset({"", "you", "thank you", "thanks for watching", "thank you for watching", "hmm", "hm", "mm", "mhm", "uh", "um", "ah", "oh"})
 
 

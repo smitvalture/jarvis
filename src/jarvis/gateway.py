@@ -601,7 +601,7 @@ class Hub:
         self._reply_capture = (parts, done)
         self._reply_kept = 0
         try:
-            await self.orchestrator.submit(text)
+            await self.orchestrator.submit(text, here=False)
             await asyncio.wait_for(done.wait(), timeout=120)
         except TimeoutError:
             parts.append("\n(Still working after two minutes; the answer will be on the computer.)")
@@ -698,7 +698,10 @@ class Hub:
         elif kind == "approval.request" and self._speak_reply:
             self._leave_talk()
             what = str(message.get("summary", "")).strip().rstrip(".")[:160]
-            self._say(f"{what}. " + ("Should I?" if message.get("by_word") else "That one needs a click from you."))
+            self._say(f"{what}. " + ("Should I?" if message.get("by_word") else "Are you sure?"))
+        elif kind == "notice" and message.get("say") and self._speak_reply:
+            self._asked = 0.0  # asked once more: the time for an answer begins again
+            self._say(message["say"])
         elif kind == "approval.resolved":
             self._reply_turn = speech.turn()  # "Jarvis, yes" has stopped the question, not the answer
 
@@ -1071,9 +1074,9 @@ class Hub:
                 await self.broadcast(msg("notice", level="warn", message=f"{what} has a fault that I couldn't repair. "
                                          + (fault.get("diagnosis") or "The Repair page shows it.")))
                 return
-            self._tell("I found out what broke, and I have a repair. It needs a click from you.")
+            self._tell("I found out what broke, and I have a repair. Shall I use it?")
             if not await self.orchestrator.offer("self_repair", f"Repair {what}: {fault['diagnosis']}", "This changes Jarvis's own "
-                                                 f"code. {fault['check']} After your click it is tried on a copy first. The original is kept.",
+                                                 f"code. {fault['check']} After your yes it is tried on a copy first. The original is kept.",
                                                  {"change": fault["diff"].splitlines()}):
                 return  # it stays on the Repair page
             fault = await asyncio.to_thread(self.healer.apply, fault_id) or {}

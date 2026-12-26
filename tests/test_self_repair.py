@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-from jarvis import selfheal
+from jarvis import orchestrator, selfheal
 from jarvis.gateway import Hub
 from jarvis.store import Store
 from jarvis.tools.registry import REGISTRY
@@ -74,6 +74,7 @@ async def test_a_broken_skill_is_repaired_and_the_request_goes_on(tmp_path, monk
     hub.faults.on_fault = lambda i: hub.call_soon(lambda: hub._mend(i))
     log = logging.getLogger("test_self_repair")
     log.addHandler(hub._fault_handler)
+    monkeypatch.setattr(orchestrator, "SEEN_S", 0.0)
     said, cards, useless = [], [], answers[0] == USELESS
     answers = list(answers)
 
@@ -84,7 +85,7 @@ async def test_a_broken_skill_is_repaired_and_the_request_goes_on(tmp_path, monk
     async def broadcast(m):
         if m["type"] == "approval.request":
             cards.append(m)
-            hub.loop.call_soon(hub.orchestrator.resolve_approval, m["approval_id"], "allow", False)
+            hub.call_soon(lambda: hub.orchestrator.submit("yes, go ahead"))  # in words, while nothing else is going on
 
     went_on = asyncio.Event()
 

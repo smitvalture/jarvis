@@ -514,13 +514,14 @@ async def test_denial_stops_further_tool_attempts(store, test_tools):
     assert h.provider.tools_offered[0] > 0 and h.provider.tools_offered[1] == 0
 
 
-@pytest.mark.parametrize(("steps", "click_only", "by_word"), [
+@pytest.mark.parametrize(("steps", "read_first", "by_word"), [
     ([call("t_hard", "a")], (), True), ([call("t_hard", "a")], ("t_hard",), False), ([call("t_nuke", "a")], (), False),
     ([call("t_read", "r"), call("t_hard", "a", "c2")], (), False)])  # after outside text
-async def test_the_card_says_whether_a_typed_yes_is_enough(store, test_tools, monkeypatch, steps, click_only, by_word):
+async def test_the_card_says_whether_a_typed_yes_is_enough(store, test_tools, monkeypatch, steps, read_first, by_word):
     from jarvis import orchestrator
 
-    monkeypatch.setattr(orchestrator, "_CLICK_ONLY", frozenset(click_only))
+    monkeypatch.setattr(orchestrator, "_READ_FIRST", frozenset(read_first))
+    monkeypatch.setattr(orchestrator, "SEEN_S", 0.0)
     h = Harness(store, [*(Completion("", [s], "tool_use") for s in steps), Completion("Done.")])
     await h.router.probe()
     await h.orch.submit("go")
@@ -531,9 +532,9 @@ async def test_the_card_says_whether_a_typed_yes_is_enough(store, test_tools, mo
         await h.orch.submit("Yes")
         if not by_word:
             assert h.orch.pending_approvals() and h.events[-1]["type"] == "notice"
-            await h.orch.submit("no")  # always enough
+            await h.orch.submit("Yes, go ahead.")
         await h.orch._task
-    assert (f"{steps[-1].name}:a" in test_tools) is by_word
+    assert f"{steps[-1].name}:a" in test_tools
 
 
 # ---- self-healing ---------------------------------------------------------------------------------
