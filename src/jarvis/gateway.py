@@ -689,8 +689,7 @@ class Hub:
         elif kind == "approval.request" and self._speak_reply:
             self._leave_talk()
             what = str(message.get("summary", "")).strip().rstrip(".")[:160]
-            by_voice = message.get("tier") != 3 and message.get("can_remember")
-            self._say(f"{what}. " + ("Should I?" if by_voice else "That one needs a click from you."))
+            self._say(f"{what}. " + ("Should I?" if message.get("by_word") else "That one needs a click from you."))
         elif kind == "approval.resolved":
             self._reply_turn = speech.turn()  # "Jarvis, yes" has stopped the question, not the answer
 

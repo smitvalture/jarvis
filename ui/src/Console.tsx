@@ -201,6 +201,7 @@ function CommandBar() {
   const speaking = useHud((s) => s.speaking !== null);
   const hearing = useHud((s) => s.voice.active);
   const waiting = useHud((s) => s.approvals.length === 1);
+  const byWord = useHud((s) => s.approvals[0]?.by_word);
   const several = useHud((s) => s.approvals.length > 1);
   const focusTick = useHud((s) => s.focusTick);
   const voice = useHud((s) => s.settings?.voice);
@@ -241,7 +242,7 @@ function CommandBar() {
     if (el) { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 132)}px`; }
   }, [draft]);
 
-  const reason = !online ? 'Not connected' : waiting ? 'Yes or no?' : several ? 'Answer the cards first' : running ? 'Working… You can still add something' : !ready ? 'No model ready — open Settings' : null;
+  const reason = !online ? 'Not connected' : waiting ? (byWord ? 'Yes or no?' : 'Answer on the card, or type no') : several ? 'Answer the cards first' : running ? 'Working… You can still add something' : !ready ? 'No model ready — open Settings' : null;
 
   return (
     <div className={`command glass${armed ? ' command--armed' : ''}${running && !waiting ? ' command--busy' : ''}`}>

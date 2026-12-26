@@ -103,7 +103,7 @@ describe('store reducer', () => {
   });
 
   it('tracks a tool call through approval to completion', () => {
-    const approval = { approval_id: 'a', run_id: 'r', call_id: 'c', tool: 'shell_run', summary: 'Run', args: {}, tier: 2 as const, reason: 'x', can_remember: true, timeout_s: 120 };
+    const approval = { approval_id: 'a', run_id: 'r', call_id: 'c', tool: 'shell_run', summary: 'Run', args: {}, tier: 2 as const, reason: 'x', can_remember: true, by_word: false, timeout_s: 120 };
     let s = run([
       { type: 'tool.start', run_id: 'r', call_id: 'c', tool: 'shell_run', tier: 2, summary: 'Run', args: {} },
       { type: 'approval.request', ...approval },
@@ -173,7 +173,7 @@ describe('the current request', () => {
   const step = (call_id: string, panel?: Panel | null, args = {}): ServerMessage =>
     ({ type: 'tool.start', run_id: 'r', call_id, tool: 't', tier: 0, summary: 's', args, panel });
   const ended = (call_id: string, status: ToolStatus = 'ok') => ({ type: 'tool.end' as const, call_id, status, duration_ms: 1, error: null });
-  const card = { approval_id: 'a', run_id: 'r', call_id: 'c', tool: 't', summary: 's', args: {}, tier: 3 as const, reason: 'x', can_remember: false, timeout_s: 120 };
+  const card = { approval_id: 'a', run_id: 'r', call_id: 'c', tool: 't', summary: 's', args: {}, tier: 3 as const, reason: 'x', can_remember: false, by_word: false, timeout_s: 120 };
 
   it('shows each card once, in the order of use, and skips steps without one or that failed', () => {
     const s = run([step('1', 'weather'), step('2'), step('3', 'load'), step('4', null), step('5', 'weather'), step('6', 'news'), ended('6', 'error')]);

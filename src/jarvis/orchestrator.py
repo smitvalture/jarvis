@@ -199,7 +199,7 @@ class Orchestrator:
         if self.busy and self._spoken_answer(text):
             return
         if self.busy and self.pending_approvals():
-            await self._broadcast(msg("notice", level="info", message="This one needs your click on the card, or a no."))
+            await self._broadcast(msg("notice", level="info", message="This one needs your answer on the card, or a no."))
             return
         if self.busy and re.sub(r"[^a-z ]", "", text.lower()).strip() in _NO:
             await self.cancel()
@@ -227,7 +227,7 @@ class Orchestrator:
         if word in _NO:
             waiting[0].future.set_result(("deny", False))
             return True
-        if word in _YES and waiting[0].payload["can_remember"] and waiting[0].payload["tool"] not in _CLICK_ONLY:
+        if word in _YES and waiting[0].payload["by_word"]:
             waiting[0].future.set_result(("allow", False))
             return True
         return False
@@ -724,9 +724,10 @@ class Orchestrator:
     async def _ask(self, run: Run, call: ToolCall, tool_name: str, summary: str, safe_args: dict[str, Any],
                    decision: Any) -> tuple[str, bool]:
         approval_id = uuid.uuid4().hex[:16]
+        can_remember = decision.can_remember and decision.tier == Tier.T2
         payload = {"approval_id": approval_id, "run_id": run.id, "call_id": call.id, "tool": tool_name,
                    "summary": summary, "args": safe_args, "tier": int(decision.tier), "reason": decision.reason,
-                   "can_remember": decision.can_remember and decision.tier == Tier.T2,
+                   "can_remember": can_remember, "by_word": can_remember and tool_name not in _CLICK_ONLY,
                    "timeout_s": APPROVAL_TIMEOUT_S}
         future: asyncio.Future[tuple[str, bool]] = asyncio.get_running_loop().create_future()
         self._pending[approval_id] = _Pending(future, payload)

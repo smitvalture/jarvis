@@ -59,7 +59,8 @@ private func online(_ extra: [String: JSON] = [:]) -> (Store, () -> [JSON], () -
 }
 
 @Test func approvalWithoutATierIsTreatedAsTheStrictest() {
-    #expect(Store.Approval(["approval_id": "a"]).needsClick)
+    #expect(Store.Approval(["approval_id": "a"]).needsClick && !Store.Approval(["approval_id": "a"]).byWord)
+    #expect(Store.Approval(["approval_id": "a", "tier": 2, "by_word": true]).byWord)
 }
 
 @Test func spokenRequestIsSentOrKeptButNeverLost() {

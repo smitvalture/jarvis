@@ -292,7 +292,7 @@ async def test_jarvis_listens_again_after_every_answer_until_stop(store, monkeyp
     hub._speak_reply = True                                # something else was said by voice since: still not asked aloud
     await asyncio.sleep(0.5)
     assert not hub.wake.capturing
-    question = {"type": "approval.request", "summary": "Close Discord", "tier": 2, "can_remember": True}
+    question = {"type": "approval.request", "summary": "Close Discord", "tier": 2, "can_remember": True, "by_word": True}
     hub._track_reply(question)
     await asyncio.sleep(0.5)
     assert hub.wake.capturing                              # "Should I?"
@@ -536,7 +536,7 @@ def test_the_core_speaks_the_right_answers(monkeypatch, store):
     turn("typed, so not spoken")
     assert heard == ["Here it is."]
     hub._speak_reply = True
-    hub._track_reply({"type": "approval.request", "summary": "Push BeeDee", "tier": 3, "can_remember": False})
+    hub._track_reply({"type": "approval.request", "summary": "Push BeeDee", "tier": 3, "can_remember": False, "by_word": False})
     turn("Pushed.")
     assert heard[1:] == ["Push BeeDee. That one needs a click from you.", "Pushed."]
 

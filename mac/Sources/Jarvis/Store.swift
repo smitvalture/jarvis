@@ -44,6 +44,8 @@ import Observation
         let args: JSON
         let tier: Int
         let canRemember: Bool
+        /// A typed or spoken "yes" is enough. The core decides that; "no" always is.
+        let byWord: Bool
         let timeout: Double
         let asked = Date()
         /// Deleting, pushing, deploying: only a click on the button counts.
@@ -51,7 +53,7 @@ import Observation
 
         init(_ m: JSON) {
             id = m.approval_id.str; callID = m.call_id.str; tool = m.tool.str; summary = m.summary.str
-            reason = m.reason.str; args = m.args; canRemember = m.can_remember.bool
+            reason = m.reason.str; args = m.args; canRemember = m.can_remember.bool; byWord = m.by_word.bool
             tier = m.tier.double.map { Int($0) } ?? 3  // unknown means the strictest
             timeout = max(m.timeout_s.double ?? 60, 1)
         }

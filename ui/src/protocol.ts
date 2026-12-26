@@ -133,6 +133,7 @@ export interface ApprovalRequest {
   tier: Tier;
   reason: string;
   can_remember: boolean;
+  by_word: boolean; // a typed or spoken "yes" is enough; "no" always is
   timeout_s: number;
 }
 

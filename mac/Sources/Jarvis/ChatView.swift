@@ -377,7 +377,7 @@ struct Composer: View {
 
     private var placeholder: String {
         if !store.online { return "Not connected" }
-        if store.approvals.count == 1 { return store.approvals[0].needsClick ? "Click the card, or type no" : "Yes or no?" }
+        if store.approvals.count == 1 { return store.approvals[0].byWord ? "Yes or no?" : "Answer on the card, or type no" }
         return store.busy ? "Working… You can still add something" : "Ask \(store.name)"
     }
 
