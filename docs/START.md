@@ -1,9 +1,9 @@
 # Jarvis: start here
 
 ## Get it
-- **Mac** (Apple Silicon): from the [private project](https://github.com/smitvalture/jarvis/releases/latest), after signing in to GitHub.
+- **Mac** (Apple Silicon): from the [release page](https://github.com/smitvalture/jarvis/releases/latest).
   Open `Jarvis-…-Mac.dmg` and drag Jarvis onto Applications. macOS refuses the first start, because the app is not signed by Apple: System Settings → Privacy & Security → scroll down → Open Anyway. That is needed once.
-- **Windows:** from the [download page](https://github.com/smitvalture/jarvis-downloads/releases/latest), without signing in.
+- **Windows:** from the [download page](https://github.com/smitvalture/jarvis-downloads/releases/latest).
   Open `Jarvis-…-Setup.exe`. If Windows says that it protected your PC: More info → Run anyway. A Jarvis that is there already is updated. To remove it: Settings → Apps → Installed apps → Jarvis; settings and conversations stay unless you tick them.
 
 Python and its packages are downloaded once: about 3 GB on Windows, about 1.5 GB on a Mac, which asks at the first start.
@@ -19,9 +19,6 @@ starts, or at once with Settings → General → Restart Now. The switch "Instal
 Check for Updates does the same by hand. Settings and conversations stay. An update that did not work is not tried again by itself.
 Every update carries the owner's signature; Jarvis leaves anything else alone, even when it comes from the right GitHub page.
 
-On Windows it needs no sign-in. On a Mac it needs one, once, because the Mac app is in the private project: it uses the one of
-GitHub's `gh` program if that is on the computer. Otherwise make a key once on github.com (Settings → Developer settings → Fine-grained tokens;
-only the repository `jarvis`; Contents: Read-only) and paste it where the update page asks for it.
 The version before stays: on a Mac in the Trash, on Windows in `Jarvis-before-update-<date>` next to the Jarvis folder.
 
 ## Give it a name

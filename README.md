@@ -7,20 +7,20 @@
 <h1 align="center">J.A.R.V.I.S.</h1>
 <p align="center">
   <b>Personal AI Desktop Assistant for Windows, macOS and Android</b><br/>
-  335 tools. Many providers for every service, India-first. Voice control. One HUD.
+  323 tools. Many providers for every service, India-first. Voice control. One HUD.
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/python-3.12-blue" alt="Python 3.12"/>
   <img src="https://img.shields.io/badge/react-19-61DAFB" alt="React 19"/>
   <img src="https://img.shields.io/badge/kotlin-jetpack_compose-7F52FF" alt="Kotlin"/>
-  <img src="https://img.shields.io/badge/tools-335-green" alt="335 Tools"/>
+  <img src="https://img.shields.io/badge/tools-323-green" alt="323 Tools"/>
   <img src="https://img.shields.io/badge/license-MIT-yellow" alt="MIT License"/>
 </p>
 
 ---
 
-JARVIS is a full-stack personal AI assistant that runs entirely on your own machine: Windows 10/11 and Apple Silicon Macs. It routes requests to local or cloud LLMs, acts on your computer through 335 audited tools across 84 modules, and presents everything around a glowing globe you can control by voice or keyboard. Each request sends the model only the tools it is likely to need, and simple commands skip the model altogether, so replies start quickly. New installs start with a guided onboarding wizard, and the assistant name, wake word, and branding are fully configurable.
+JARVIS is a full-stack personal AI assistant that runs entirely on your own machine: Windows 10/11 and Apple Silicon Macs. It routes requests to local or cloud LLMs, acts on your computer through 323 audited tools across 82 modules, and presents everything around a glowing globe you can control by voice or keyboard. Each request sends the model only the tools it is likely to need, and simple commands skip the model altogether, so replies start quickly. New installs start with a guided onboarding wizard, and the assistant name, wake word, and branding are fully configurable.
 
 Say it, see it happen, stay in control.
 
@@ -102,13 +102,12 @@ standing figure of light that waves, points, presents, nods or types.
 - **Runtime model discovery** from each provider's model list, nothing hardcoded
 - **Automatic routing** with ordered preference lists and health-based fallback
 - **Privacy modes**: Local Only (all cloud blocked), Hybrid, or Cloud
-- **Model Ladder**: auto-escalation across 4 tiers (fast local, fast cloud, smart, premium) based on task complexity
 - **Model choice by use**: every tool-capable model is ranked for acting, short commands, code, analysis, images and long documents from a live tool-call test, its speed and how recent it is; "Best" routing picks across all connected providers
 - **Switch by voice**: "switch to the fastest model", "use the Claude Opus model", "which model are you using", "check for new models", "go back to automatic"
 - **Streaming responses** with token-by-token output and model attribution
 - **A word in between**: say or type more while it works ("put it on the right instead") and it takes that into account before its next step
 
-### Computer Control (335 tools across 84 modules)
+### Computer Control (323 tools across 82 modules)
 
 **Desktop and Windows**
 - Search and launch installed applications
@@ -434,18 +433,18 @@ Export formats read: Samsung Health, Apple Health, Fitbit / Google Takeout, Goog
 | Mattermost | synced with a token you add | written from docs, not yet tried |
 | Rocket.Chat | synced with a token you add | written from docs, not yet tried |
 | Zulip | synced with a token you add | written from docs, not yet tried |
-| WhatsApp | parser ready; needs a relay that can receive the service's webhook | — |
-| SMS / RCS | parser ready; needs a relay that can receive the service's webhook | — |
-| LINE | parser ready; needs a relay that can receive the service's webhook | — |
-| Signal | parser ready; needs a relay that can receive the service's webhook | — |
-| Facebook Messenger | parser ready; needs a relay that can receive the service's webhook | — |
-| Instagram direct messages | parser ready; needs a relay that can receive the service's webhook | — |
-| Viber | parser ready; needs a relay that can receive the service's webhook | — |
-| Google Chat | no usable API yet; listed with the reason | — |
-| iMessage | no usable API yet; listed with the reason | — |
-| WeChat | no usable API yet; listed with the reason | — |
-| KakaoTalk | no usable API yet; listed with the reason | — |
-| JioChat | no usable API yet; listed with the reason | — |
+| WhatsApp | cannot be read from a computer; listed with the reason | — |
+| SMS / RCS | cannot be read from a computer; listed with the reason | — |
+| LINE | cannot be read from a computer; listed with the reason | — |
+| Signal | cannot be read from a computer; listed with the reason | — |
+| Facebook Messenger | cannot be read from a computer; listed with the reason | — |
+| Instagram direct messages | cannot be read from a computer; listed with the reason | — |
+| Viber | cannot be read from a computer; listed with the reason | — |
+| Google Chat | cannot be read from a computer; listed with the reason | — |
+| iMessage | cannot be read from a computer; listed with the reason | — |
+| WeChat | cannot be read from a computer; listed with the reason | — |
+| KakaoTalk | cannot be read from a computer; listed with the reason | — |
+| JioChat | cannot be read from a computer; listed with the reason | — |
 
 ### News
 
@@ -486,8 +485,8 @@ against a real account.
 
 | Use | Options |
 |---|---|
-| Speech to text | faster-whisper (on this computer), NVIDIA Parakeet, VoiceStudio (local, 646 languages), Fish Audio, MiroFish, Wispr Flow dictation |
-| Text to speech | A natural voice on this computer, system voices, Edge TTS, VoiceStudio, Fish Audio, MiroFish |
+| Speech to text | faster-whisper (on this computer), NVIDIA Parakeet, VoiceStudio (local, 646 languages), Fish Audio, Wispr Flow dictation |
+| Text to speech | A natural voice on this computer, system voices, Edge TTS, VoiceStudio, Fish Audio |
 
 ### Smart home, and everything else
 
@@ -523,15 +522,13 @@ JARVIS
 |   |-- Provider Router (8 providers, health tracking, fallback)
 |   |-- Policy Engine (tier enforcement, taint tracking)
 |   |-- Fast-Path Intent Matcher (instant commands)
-|   |-- Tool Registry (335 tools across 84 modules, pydantic validation)
+|   |-- Tool Registry (323 tools across 82 modules, pydantic validation)
 |   |-- Background Task Engine (SQLite, checkpointing)
 |   |-- Deep Research Pipeline (5-stage with verification)
 |   |-- Routine Engine (scheduled proactive tasks)
-|   |-- Model Ladder (complexity-based auto-escalation)
-|   |-- Outcome Verifier (post-action confirmation)
 |   |-- Memory Store (SQLite with WAL mode)
 |   |-- Scheduler (cron-like task scheduling)
-|   +-- Self-Heal (automatic service recovery)
+|   +-- Self-Heal (restarts services, finds and repairs faults)
 |
 |-- Mac app (SwiftUI, Liquid Glass)
 |
@@ -553,7 +550,7 @@ JARVIS
 ### Easiest: install from a release
 
 Windows: from the [public download page](https://github.com/smitvalture/jarvis-downloads/releases/latest).
-Mac: from the [latest release](https://github.com/smitvalture/jarvis/releases/latest) of this private project, after signing in to GitHub.
+Mac: from the [latest release](https://github.com/smitvalture/jarvis/releases/latest).
 
 - **Mac (Apple Silicon, macOS 14 or newer)**: open the `.dmg`, drag Jarvis onto Applications and open it there. The app is not
   signed by Apple, so allow it once under System Settings → Privacy & Security → Open Anyway.
@@ -639,7 +636,6 @@ Checks every platform feature (key store, shell, clipboard, windows, audio, scre
 Open **Runs** (Ctrl+5) to compare extracts. Enter the CSV or XLSX paths and one or more business-key columns.
 Select **Build Excel report** to download every break after the run finishes. Optionally enter a shared numeric
 column such as RWA to include the variance waterfall. Saved workflows can be revised and scheduled from Runs.
-Excel input and output use openpyxl (`uv pip install openpyxl` if missing).
 
 In the Console, ask Jarvis to compare two local numbered document revisions or trace requirements to UAT
 evidence. The regulation comparison accepts Markdown, text, DOCX and text-based PDF, with an optional
@@ -684,7 +680,7 @@ cd android
 | Desktop Shell | pywebview with WebView2 (Windows) or WKWebView (macOS) |
 | Android | Kotlin, Jetpack Compose, OkHttp WebSocket |
 | Browser Automation | Playwright (Edge/Chrome) |
-| Speech | Wispr Flow, faster-whisper, NVIDIA Parakeet (gRPC), VoiceStudio, Fish Audio, MiroFish, pyttsx3, Edge TTS |
+| Speech | Wispr Flow, faster-whisper, NVIDIA Parakeet (gRPC), VoiceStudio, Fish Audio, pyttsx3, Edge TTS |
 | Package Manager | uv (Python), npm (Node) |
 | Secrets | Windows Credential Manager / macOS Keychain via keyring |
 | Platform layer | `jarvis.host`: Win32 on Windows; osascript, Quartz and built-in tools on macOS |
@@ -697,7 +693,7 @@ JARVIS/
 |   |-- gateway.py        # Hub class, WebSocket server, lifecycle
 |   |-- orchestrator.py   # Agent loop, tool dispatch
 |   |-- providers/        # LLM provider implementations
-|   |-- tools/            # 335 tools across 84 modules
+|   |-- tools/            # 323 tools across 82 modules
 |   |-- desk.py           # The Desk snapshot and briefing
 |   |-- weather_providers.py, maps.py, health.py, channels.py, news_sources.py, call_providers.py   # provider layers
 |   |-- phone.py          # Paired phone web app (home network, off by default)
@@ -710,9 +706,7 @@ JARVIS/
 |   |-- background_tasks.py   # Background task engine
 |   |-- deep_research.py  # Research pipeline
 |   |-- routines.py       # Proactive routine engine
-|   |-- model_ladder.py   # Auto-escalation
-|   |-- outcome_verify.py # Post-action verification
-|   |-- confirmation.py   # Undo stack and confirmation gate
+|   |-- selfheal.py       # Finds and repairs its own faults
 |   +-- ...
 |-- ui/                   # React HUD
 |   |-- src/
@@ -727,7 +721,7 @@ JARVIS/
 |-- android/              # Companion app
 |   +-- app/src/main/java/com/jarvis/app/
 |-- install/              # Installers, the Windows setup (setup.nsi) and make-release.py
-|-- tests/                # Test suite (more than 900 tests)
+|-- tests/                # Test suite (more than 1,000 tests)
 |-- mac/                  # Native Mac app (SwiftUI)
 +-- screenshots/          # Pictures for this page (sample data)
 ```
