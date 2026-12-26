@@ -28,7 +28,7 @@ from pydantic import AfterValidator, Field, PrivateAttr, model_validator
 
 from .. import host
 from ..policy import AlwaysAsk, Tier
-from .registry import Args, ToolError, tool
+from .registry import Args, ToolError, Verbatim, tool
 from .system import NoArgs
 
 _uia: Any = None
@@ -523,7 +523,7 @@ def _as_keys(text: str) -> str:
     return text
 
 
-Typed = Annotated[str, AfterValidator(_as_keys)]
+Typed = Annotated[Verbatim, AfterValidator(_as_keys)]
 
 
 class TypeArgs(InputArgs):
@@ -579,7 +579,7 @@ def _type(a: TypeArgs) -> dict:
 
 
 def _type_summary(a: TypeArgs) -> str:
-    text = " ⏎ ".join(a.text.splitlines())
+    text = a.text.replace("\n", " ⏎ ")  # also the last one: it presses Enter
     more = f"… and {len(text) - 300} more characters" if len(text) > 300 else ""  # nothing is hidden without saying so
     return f"Type “{text[:300]}”{more}{' and press Enter' if a.enter else ''}" + (f" into {a.ref}" if a.ref else "")
 

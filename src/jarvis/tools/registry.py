@@ -5,9 +5,9 @@ from __future__ import annotations
 import sys
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from ..errors import ToolError
 from ..policy import Tier
@@ -15,6 +15,9 @@ from ..policy import Tier
 
 class Args(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+Verbatim = Annotated[str, StringConstraints(strip_whitespace=False)]  # typed, copied or saved: spaces and line ends count
 
 
 Classifier = Callable[[Any], tuple[Tier, str]]

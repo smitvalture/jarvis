@@ -16,7 +16,7 @@ from pydantic import Field
 
 from ..config import DATA_DIR
 from ..policy import Tier, normalise_web_url
-from .registry import Args, ToolError, tool
+from .registry import Args, ToolError, Verbatim, tool
 from .system import NoArgs
 
 log = logging.getLogger(__name__)
@@ -233,7 +233,7 @@ async def browser_click(a: RefArgs) -> dict:
 
 
 class TypeArgs(RefArgs):
-    text: str = Field(..., max_length=5000)
+    text: Verbatim = Field(..., max_length=5000)
     submit: bool = Field(False, description="Press Enter afterwards")
 
 

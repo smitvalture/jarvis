@@ -330,6 +330,23 @@ def test_a_button_on_windows_that_became_another_one_is_not_pressed(monkeypatch)
         computer._resolve("e1")
 
 
+# -- text as it was written ---------------------------------------------------------------------------
+
+def test_text_keeps_its_spaces_and_line_ends():
+    for name, field, more in (("ui_type", "text", {}), ("files_write", "content", {"path": "x"}), ("clipboard_write", "text", {}),
+                              ("browser_type", "text", {"ref": "b1"}), ("chrome_type", "text", {"selector": "#a"})):
+        a = REGISTRY[name].validate({field: " not needed\n", **more})
+        assert getattr(a, field) == " not needed\n", name
+    assert computer.Step(do="type", text=" and more ").text == " and more "
+
+
+def test_a_line_end_at_the_end_presses_enter_and_the_question_says_so(screen):
+    a = REGISTRY["ui_type"].validate({"text": "hello\n"})
+    assert REGISTRY["ui_type"].summary(a) == "Type “hello ⏎ ”"
+    REGISTRY["ui_type"].classify_call(a)
+    assert a._keys[0]  # counted as Enter: in a chat it always asks
+
+
 # -- showing --------------------------------------------------------------------------------------
 
 @pytest.mark.skipif(not host.IS_MAC, reason="on Windows a control tells its own place")

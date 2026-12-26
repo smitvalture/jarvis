@@ -22,7 +22,7 @@ from ..policy import (
     is_system_path,
 )
 from .computer import is_command_app
-from .registry import Args, ToolError, tool
+from .registry import Args, ToolError, Verbatim, tool
 
 READ_CAP = 64 * 1024
 WRITE_CAP = 1024 * 1024
@@ -146,7 +146,7 @@ async def files_read(a: ReadArgs) -> dict:
 
 class WriteArgs(Args):
     path: str = Field(..., min_length=1, max_length=400)
-    content: str = Field(..., max_length=WRITE_CAP)
+    content: Verbatim = Field(..., max_length=WRITE_CAP)
     overwrite: bool = Field(False, description="Must be true to replace an existing file")
 
 

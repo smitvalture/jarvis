@@ -15,7 +15,7 @@ from pydantic import Field
 
 from .. import host
 from ..policy import Tier, normalise_web_url
-from .registry import Args, ToolError, tool
+from .registry import Args, ToolError, Verbatim, tool
 from .system import NoArgs
 
 if host.IS_WINDOWS:
@@ -289,7 +289,7 @@ async def clipboard_read(_: NoArgs) -> dict:
 
 
 class ClipWriteArgs(Args):
-    text: str = Field(..., max_length=_CLIP_MAX)
+    text: Verbatim = Field(..., max_length=_CLIP_MAX)
 
 
 def _clip_write(a: ClipWriteArgs) -> dict:

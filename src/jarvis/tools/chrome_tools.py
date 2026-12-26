@@ -9,7 +9,7 @@ from typing import Any
 from pydantic import Field
 
 from ..policy import Tier
-from .registry import Args, ToolError, tool
+from .registry import Args, ToolError, Verbatim, tool
 
 _CDP_PORT = 9222
 
@@ -135,21 +135,20 @@ async def chrome_click(a: ChromeClickArgs) -> dict:
 
 class ChromeTypeArgs(Args):
     selector: str = Field(..., min_length=1, max_length=500)
-    text: str = Field(..., min_length=1, max_length=5000)
+    text: Verbatim = Field(..., min_length=1, max_length=5000)
 
 
 @tool("chrome_type", "Type text into a form field in Chrome.",
       ChromeTypeArgs, Tier.T2, summary=lambda a: f"Type into: {a.selector[:30]}")
 async def chrome_type(a: ChromeTypeArgs) -> dict:
     safe_sel = a.selector.replace("\\", "\\\\").replace("'", "\\'")
-    safe_text = a.text.replace("\\", "\\\\").replace("'", "\\'")
     result = await _cdp("Runtime.evaluate", {
         "expression": f"""
             (function() {{
                 var el = document.querySelector('{safe_sel}');
                 if (!el) return 'not_found';
                 el.focus();
-                el.value = '{safe_text}';
+                el.value = {json.dumps(a.text)};
                 el.dispatchEvent(new Event('input', {{bubbles: true}}));
                 el.dispatchEvent(new Event('change', {{bubbles: true}}));
                 return 'typed';
