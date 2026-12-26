@@ -28,6 +28,11 @@ class AlwaysAsk(str):
     For what could start a program or a command by a side door, or replace something without a trace."""
 
 
+# These change nothing and end in nothing but an answer to the user. What they see counts as outside text, so without this
+# "allow for this session" would be over after the first look.
+_ONLY_LOOKS = frozenset({"screen_look", "screen_ocr", "chrome_screenshot"})
+
+
 @dataclass(frozen=True)
 class Decision:
     action: Literal["allow", "ask"]
@@ -64,9 +69,10 @@ def decide(tool_name: str, tier: Tier, reason: str, *, tainted: bool, session_gr
             )
         return Decision("allow", tier, reason, False)
     if tier == Tier.T2:
-        if not tainted and tool_name in session_grants:
+        may_remember = not tainted or tool_name in _ONLY_LOOKS
+        if may_remember and tool_name in session_grants:
             return Decision("allow", tier, "Allowed for this session.", False)
-        return Decision("ask", tier, reason or "This action changes data or runs code.", not tainted)
+        return Decision("ask", tier, reason or "This action changes data or runs code.", may_remember)
     return Decision("ask", tier, reason or "This action is destructive or system-level.", False)
 
 

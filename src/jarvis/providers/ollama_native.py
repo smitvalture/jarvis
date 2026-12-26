@@ -121,7 +121,8 @@ def to_wire(system: str, messages: list[Message]) -> list[dict[str, Any]]:
     wire: list[dict[str, Any]] = [{"role": "system", "content": system}]
     for m in messages:
         if m["role"] == "tool":
-            wire.append({"role": "tool", "tool_name": m.get("name", ""), "content": m["content"]})
+            wire.append({"role": "tool", "tool_name": m.get("name", ""), "content": m["content"],
+                         **({"images": [m["picture"].data]} if m.get("picture") else {})})
         else:
             item: dict[str, Any] = {"role": m["role"], "content": m.get("content") or ""}
             if m.get("note"):  # the time, and memories that fit (see steady.py)
@@ -136,6 +137,13 @@ class OllamaProvider(OpenAICompatProvider):
     @property
     def _root(self) -> str:
         return (self.spec.base_url or "").rstrip("/").removesuffix("/v1")
+
+    async def sees(self, model: str) -> bool:
+        try:
+            async with httpx.AsyncClient(timeout=5.0) as http:
+                return "vision" in (await http.post(f"{self._root}/api/show", json={"model": model})).json()["capabilities"]
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            return False
 
     async def list_models(self) -> list[str]:
         try:

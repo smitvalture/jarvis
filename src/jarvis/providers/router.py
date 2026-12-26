@@ -26,6 +26,7 @@ Role = Literal["smart", "fast"]
 FIRST_EVENT_TIMEOUT_S = 25.0
 FIRST_EVENT_TIMEOUT_LOCAL_S = 180.0
 MAX_ALTERNATES = 3
+_BLIND = "\n(But you can't see this picture: this model only reads text. Tell the user that, and don't guess what is on it.)"
 
 
 @dataclass
@@ -136,6 +137,21 @@ class Router:
     def label(self, provider_id: str) -> str:
         spec = self.spec(provider_id)
         return spec.label if spec else provider_id
+
+    def away(self) -> str:
+        """Who outside this computer may get the next request. "" when only models on it can answer."""
+        spec = next((s for r in self.candidates() if (s := self.spec(r.provider)) and not s.local), None)
+        return spec.label.removesuffix(" subscription") if spec else ""
+
+    @staticmethod
+    async def _with_eyes(client: Any, spec: ProviderSpec, model: str, messages: list[Message]) -> list[Message]:
+        """The messages as this model can take them: a picture only for one that sees, and outside this computer only
+        after the user agreed to that."""
+        pictures = [m["picture"] for m in messages if m.get("picture")]
+        if not pictures or ((spec.local or all(p.away for p in pictures)) and hasattr(client, "sees") and await client.sees(model)):
+            return messages
+        return [{**{k: v for k, v in m.items() if k != "picture"}, "content": m["content"] + _BLIND} if m.get("picture") else m
+                for m in messages]
 
     def statuses(self) -> list[ProviderStatus]:
         return [self._status[p.id] for p in self.specs() if p.id in self._status]
@@ -363,7 +379,8 @@ class Router:
                 continue
             client = self._client(spec)
             produced = False
-            stream = client.stream(route.model, system, messages, few if few is not None and spec.local else tools)
+            readable = await self._with_eyes(client, spec, route.model, messages)
+            stream = client.stream(route.model, system, readable, few if few is not None and spec.local else tools)
             try:
                 # A hosted model that sends nothing for this long has stalled: move on rather than hang the run.
                 # Local models get much longer because they may still be loading into memory.

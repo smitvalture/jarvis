@@ -24,6 +24,7 @@ from .providers import Completion, ProviderError, Router, TextDelta, ToolCall, s
 from .providers.router import Role, Route
 from .store import Store
 from .tools import computer, relevance
+from .vision import Picture
 
 log = logging.getLogger(__name__)
 
@@ -412,6 +413,7 @@ class Orchestrator:
                     continue
                 entry: dict[str, Any] | None = None
                 status, error, started = "refused", None, time.perf_counter()
+                picture = None
                 try:
                     args = tool.validate(call.args)
                     entry = {"run_id": run_id, "tool": tool.name, "args": _safe_args(tool, args), "tier": int(tool.tier)}
@@ -427,7 +429,7 @@ class Orchestrator:
                     status = "cancelled"  # unless it gets to its end
                     tainted = tainted or tool.taints  # also when it fails: its error can quote a page
                     result = await asyncio.wait_for(tool.handler(args), timeout=TOOL_TIMEOUT_S)
-                    status = "ok"
+                    status, picture = "ok", _take_picture(result)
                     content = json.dumps(result, default=str, ensure_ascii=False)[:8000]
                     if tool.taints:
                         content = json.dumps({"untrusted_content": content, "note": _OUTSIDE_NOTE}, ensure_ascii=False)
@@ -442,8 +444,8 @@ class Orchestrator:
                         await self._db(self.store.add_audit, **entry, decision="refused" if status == "refused" else "allow",
                                        decided_by="policy", status=status, error=error,
                                        duration_ms=int((time.perf_counter() - started) * 1000))
-                messages.append({"role": "tool", "tool_call_id": call.id, "name": call.name, "is_error": status != "ok",
-                                 "content": content})
+                _add_result(messages, {"role": "tool", "tool_call_id": call.id, "name": call.name, "is_error": status != "ok",
+                                       "content": content, **({"picture": picture} if picture else {})})
         return final_text
 
     async def _model_turn_headless(self, system: str, messages: list[dict[str, Any]],
@@ -552,7 +554,7 @@ class Orchestrator:
                                                 is_error=True)
                 else:
                     result = await self._execute(run, call)
-                messages.append(result)
+                _add_result(messages, result)
                 await self._db(self.store.add_message, run.conversation_id, result)
             if run.said:
                 added = {"role": "user", "content": "\n".join(run.said)}
@@ -669,7 +671,7 @@ class Orchestrator:
         started = time.perf_counter()
         try:
             result = await asyncio.wait_for(tool.handler(args), timeout=TOOL_TIMEOUT_S + (getattr(args, "timeout_s", 0) or 0))
-            status, error = "ok", None
+            status, error, picture = "ok", None, _take_picture(result)
         except tools.ToolError as exc:
             result, status, error = None, "error", secrets.redact(str(exc))
         except TimeoutError:
@@ -691,8 +693,8 @@ class Orchestrator:
         if status != "ok":
             return self._tool_message(call, _failed(tool, error), is_error=True)
         if tool.taints:
-            return self._tool_message(
-                call, {"untrusted_content": result, "note": _OUTSIDE_NOTE}, is_error=False)
+            answer = self._tool_message(call, {"untrusted_content": result, "note": _OUTSIDE_NOTE}, is_error=False)
+            return {**answer, "picture": picture} if picture else answer
         return self._tool_message(call, {"result": result}, is_error=False)
 
     @staticmethod
@@ -741,6 +743,19 @@ class Orchestrator:
             self._pending.pop(approval_id, None)
         await self._broadcast(msg("approval.resolved", approval_id=approval_id, decision=verdict))
         return verdict, remember
+
+
+def _take_picture(result: Any) -> Picture | None:
+    """Only Jarvis's own tools can make one; what a connected server calls "picture" stays text."""
+    return result.pop("picture") if isinstance(result, dict) and isinstance(result.get("picture"), Picture) else None
+
+
+def _add_result(messages: list[dict[str, Any]], result: dict[str, Any]) -> None:
+    """The model keeps only the newest picture: every one is read again with each step."""
+    if "picture" in result:
+        for m in messages:
+            m.pop("picture", None)
+    messages.append(result)
 
 
 def _failed(tool: Any, error: str | None) -> dict[str, Any]:

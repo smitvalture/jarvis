@@ -24,7 +24,7 @@ CORE: frozenset[str] = frozenset({
     "tool_search", "shell_run", "system_status",
     "files_list", "files_read", "files_write", "files_search", "files_open",
     "apps_open", "apps_search", "windows_list", "window_focus", "window_close", "web_open",
-    "clipboard_read", "clipboard_write", "volume_set", "media_control", "screen_capture",
+    "clipboard_read", "clipboard_write", "volume_set", "media_control", "screen_capture", "screen_look",
     "ui_snapshot", "ui_steps", "ui_click", "ui_type", "ui_hotkey", "screen_show",
     "browser_open", "browser_snapshot", "browser_read", "browser_click", "browser_type",
     "weather_get", "timer_set", "reminder_set", "memory_remember", "memory_recall", "note_add",
@@ -42,7 +42,7 @@ LEAN_CORE: frozenset[str] = frozenset({
     "job_output", "job_stop", "project_list", "package_add", "app_reload", "device_list", "device_start", "ping_check",
     "files_sort", "files_rename_many", "files_undo_moves", "music_play", "youtube_play", "todo_add", "power_action",
     "brightness_set", "window_focus", "time_now", "todo_list", "calendar_events", "inbox_list", "files_delete",
-    "clipboard_read",
+    "clipboard_read", "screen_look",
 })
 LEAN_EXTRAS = 5
 LEAN_CLEAR = 6.0  # two words of the request are in the tool's name

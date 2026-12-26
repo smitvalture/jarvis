@@ -15,6 +15,7 @@ from collections.abc import AsyncIterator
 
 from .. import host, work
 from ..config import DATA_DIR, ProviderSpec
+from ..vision import Picture
 from .base import Completion, Message, ProviderError, StreamEvent, TextDelta, ToolCall, ToolSchema
 
 FOLDER = DATA_DIR / "claude"  # always the same empty one: Claude Code remembers every folder it was started in
@@ -45,7 +46,12 @@ _NOW = """
 Answer the last entry now: either with plain words for the user, or with only <{tag}>{"name": ..., "args": ...}</{tag}>."""
 
 
-def _conversation(messages: list[Message], tag: str, with_tools: bool) -> str:
+# Without it the small model asked "which error?" every second time, although it could look.
+_LOOK = """
+If it is about something you don't have here, such as “this error” or “this page”, it is on the user's screen: use screen_look, don't ask what they mean."""
+
+
+def _conversation(messages: list[Message], tag: str, offered: set[str]) -> str:
     """As JSON, so that nothing inside a result can pass itself off as the next entry. Earlier tool calls look the way new
     ones have to be written: shown in another form, the small model copied that form or wrote "_call_placeholder" for ever."""
     out = []
@@ -56,8 +62,16 @@ def _conversation(messages: list[Message], tag: str, with_tools: bool) -> str:
             entry["content"] = "\n".join(filter(None, [m.get("content"), "".join(f"<{tag}>{call}</{tag}>" for call in calls)]))
         if m.get("is_error"):
             entry["failed"] = True
+        if m.get("picture"):
+            entry["picture"] = "the one at the top of this message"
         out.append(entry)
-    return json.dumps(out, ensure_ascii=False) + (_NOW.replace("{tag}", tag) if with_tools else "")
+    look = _LOOK if "screen_look" in offered and not any(m.get("picture") for m in messages) else ""
+    return json.dumps(out, ensure_ascii=False) + (_NOW.replace("{tag}", tag) + look if offered else "")
+
+
+def _with_picture(picture: Picture, text: str) -> str:
+    image = {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": picture.data}}
+    return json.dumps({"type": "user", "message": {"role": "user", "content": [image, {"type": "text", "text": text}]}}) + "\n"
 
 
 def _calls(text: str, tag: str, offered: set[str]) -> list[ToolCall]:
@@ -119,6 +133,9 @@ class ClaudeCodeProvider:
         if status.get("authMethod") != "claude.ai":  # an API key costs money for every request
             raise ProviderError("Claude Code is signed in with an API key, not with a Claude plan.", retryable=True, kind="auth")
 
+    async def sees(self, model: str) -> bool:
+        return True
+
     async def list_models(self) -> list[str]:
         if time.monotonic() - self._signed_in > SIGN_IN_FOR_S:
             await asyncio.to_thread(self._look)
@@ -136,14 +153,18 @@ class ClaudeCodeProvider:
         process = None
         text, shown, result = "", 0, None
         tag = f"tool_call_{uuid.uuid4().hex[:16]}"
+        given = _conversation(messages, tag, {t["name"] for t in tools})
+        if picture := next((m["picture"] for m in messages if m.get("picture")), None):
+            given = _with_picture(picture, given)
         try:
             told.write_text(_system(system, tools, tag), encoding="utf-8")
             process = await asyncio.create_subprocess_exec(
                 exe, "-p", "--model", model, "--system-prompt-file", str(told), "--tools", "", "--safe-mode", "--strict-mcp-config",
                 "--no-session-persistence", "--effort", "low", "--output-format", "stream-json", "--include-partial-messages", "--verbose",
+                *(("--input-format", "stream-json") if picture else ()),
                 cwd=FOLDER, env=work.child_env(for_claude=True), limit=1 << 23, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT, **host.child_kwargs())
-            process.stdin.write(_conversation(messages, tag, bool(tools)).encode())
+            process.stdin.write(given.encode())
             process.stdin.close()
             other = []
             async for line in process.stdout:

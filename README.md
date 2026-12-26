@@ -158,7 +158,7 @@ standing figure of light that waves, points, presents, nods or types.
 - Media playback control (play/pause, next, previous, stop)
 - YouTube search, play, and transcript extraction
 - Music search, play, and lyrics (YouTube Music + lyrics.ovh)
-- Screen capture with vision model analysis
+- Sees your screen when you ask (“what does this error mean?”): one window by itself, never Jarvis's own. It asks before a picture goes to Claude; a local model that can see looks without anything leaving the computer. Pictures are not kept
 - Local image generation via Stable Diffusion WebUI (AUTOMATIC1111 / ComfyUI)
 
 **Developer Tools**

@@ -247,12 +247,26 @@ def visible_windows(*, panels: bool = False) -> list[dict[str, Any]]:
         if width < 40 or height < 40:
             continue
         rows.append({
+            "id": int(info.get("kCGWindowNumber", 0)),
             "pid": int(info.get("kCGWindowOwnerPID", 0)),
             "process": str(info.get("kCGWindowOwnerName") or ""),
             "title": str(info.get("kCGWindowName") or ""),
             "rect": (int(bounds.get("X", 0)), int(bounds.get("Y", 0)), width, height),
         })
     return rows
+
+
+def window_picture(window_id: int) -> bytes:
+    import AppKit
+    import Quartz
+
+    # ponytail: Apple calls this one old and wants ScreenCaptureKit; when it goes, `screencapture -l<id>` does the same
+    image = Quartz.CGWindowListCreateImage(Quartz.CGRectNull, Quartz.kCGWindowListOptionIncludingWindow, window_id,
+                                           Quartz.kCGWindowImageBoundsIgnoreFraming)
+    if image is None or Quartz.CGImageGetWidth(image) < 2:
+        raise ToolError("That window is not open any more.")
+    rep = AppKit.NSBitmapImageRep.alloc().initWithCGImage_(image)
+    return bytes(rep.representationUsingType_properties_(AppKit.NSBitmapImageFileTypePNG, None))
 
 
 def front_app() -> dict[str, Any] | None:

@@ -80,7 +80,7 @@ _p(rf"^open\s+{_NAME}$", "apps_open", None, "Opening {0} now.")
 _p(rf"^close\s+{_NAME}$", "window_close", None, "Okay, closing {0}.")
 
 # Screenshot
-_p(r"^(?:take\s+a\s+)?screenshot$", "screen_capture", {"save": True}, "Taking a screenshot.")
+_p(r"^(?:take\s+a\s+)?screenshot$", "screen_capture", {}, "Taking a screenshot.")
 
 # Timers
 _p(r"^(?:set\s+(?:a\s+)?)?timer\s+(?:for\s+)?(\d+\s*(?:s|m|h|sec|min|hour|second|minute)[a-z]*)[.!]?$", "timer_set", None, "Okay, {0}, starting now.")

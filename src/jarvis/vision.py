@@ -1,15 +1,4 @@
-"""Screen capture, OCR, and vision model integration (ideas 18-25).
-
-Uses mss for fast screen capture, Tesseract/EasyOCR for local OCR, and sends screenshots
-to vision-capable models (GPT-4o, Claude, Gemini) for understanding.
-
-Capabilities:
-- Full screen or window/region capture
-- Local OCR (no cloud needed)
-- "What am I looking at?" via vision model
-- Region select for OCR/translate/explain
-- Screen text search (local history)
-"""
+"""Pictures of the screen, reading text in them on this computer, and the searchable history of what was on it."""
 
 from __future__ import annotations
 
@@ -17,6 +6,7 @@ import base64
 import io
 import logging
 import threading
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -40,51 +30,26 @@ def capture_screen(monitor: int = 0, region: tuple[int, int, int, int] | None = 
         return bytes(mss.tools.to_png(img.rgb, img.size))
 
 
-def capture_window(title: str = "") -> bytes | None:
-    """Capture a specific window by title substring."""
-    import sys
+@dataclass(frozen=True)
+class Picture:
+    """What the model gets to see, next to the text of a tool result. Not JSON on purpose: whoever would write it into the
+    database, a log or a message to a window gets an error instead."""
+    data: str = field(repr=False)  # a JPEG as base64
+    away: bool  # the user agreed that it leaves this computer
 
-    if sys.platform == "darwin":
-        from .host import mac
 
-        region = mac.window_rect(title)
-        return capture_screen(region=region) if region else None
-    if sys.platform != "win32":
-        return None
+LONG_EDGE = 1568  # Claude makes anything larger smaller itself
 
-    import ctypes
-    import ctypes.wintypes
 
-    user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+def for_model(image: bytes) -> str:
+    from PIL import Image
 
-    if not title:
-        hwnd = user32.GetForegroundWindow()
-    else:
-        hwnd = user32.FindWindowW(None, None)
-        target = None
-
-        def enum_cb(h: int, _: Any) -> bool:
-            nonlocal target
-            buf = ctypes.create_unicode_buffer(256)
-            user32.GetWindowTextW(h, buf, 256)
-            if title.lower() in buf.value.lower():
-                target = h
-                return False
-            return True
-
-        WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.wintypes.HWND, ctypes.wintypes.LPARAM)
-        user32.EnumWindows(WNDENUMPROC(enum_cb), 0)
-        hwnd = target
-
-    if not hwnd:
-        return None
-
-    rect = ctypes.wintypes.RECT()
-    user32.GetWindowRect(hwnd, ctypes.byref(rect))
-    region = (rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top)
-    if region[2] <= 0 or region[3] <= 0:
-        return None
-    return capture_screen(region=region)
+    with Image.open(io.BytesIO(image)) as opened:
+        small = opened.convert("RGB")
+    small.thumbnail((LONG_EDGE, LONG_EDGE))
+    out = io.BytesIO()
+    small.save(out, "JPEG", quality=85)
+    return base64.b64encode(out.getvalue()).decode()
 
 
 def ocr_local(image_bytes: bytes, lang: str = "eng") -> str:
@@ -124,19 +89,6 @@ def ocr_local(image_bytes: bytes, lang: str = "eng") -> str:
             pass
 
     return "(no OCR engine available — install pytesseract, easyocr, or paddleocr)"
-
-
-def image_to_base64(image_bytes: bytes) -> str:
-    return base64.b64encode(image_bytes).decode()
-
-
-def describe_screen(image_bytes: bytes, question: str = "What do you see on this screen?",
-                    provider_fn: Any = None) -> str:
-    """Send a screenshot to a vision model and get a description.
-    provider_fn should be an async function that takes (system, messages, tools, hint) and streams completions.
-    """
-    b64 = image_to_base64(image_bytes)
-    return f"[Screenshot captured ({len(image_bytes)} bytes). Base64 ready for vision model. Question: {question}]"
 
 
 class ScreenHistory:

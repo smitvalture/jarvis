@@ -213,6 +213,16 @@ def foreground_app() -> dict[str, Any] | None:
         return None
 
 
+def visible_windows() -> list[dict[str, Any]]:
+    """Open windows, front to back: {"id", "pid", "process", "title"}. Minimised ones are not among them."""
+    return _need("visible_windows", "Looking at a window")()
+
+
+def window_picture(window_id: int) -> bytes:
+    """That window by itself as a PNG, also when others lie on top of it."""
+    return _need("window_picture", "Looking at a window")(window_id)
+
+
 def foreground_title() -> str:
     fg = foreground_app()
     return str(fg["title"]) if fg else ""

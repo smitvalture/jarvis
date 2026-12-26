@@ -225,7 +225,7 @@ class Store:
                 self._db.execute(
                     "INSERT INTO messages(conversation_id, role, content_json, provider, model, created_at) "
                     "VALUES(?,?,?,?,?,?)",
-                    (conversation_id, message["role"], json.dumps(message), provider, model, ts),
+                    (conversation_id, message["role"], json.dumps({k: v for k, v in message.items() if k != "picture"}), provider, model, ts),
                 )
                 if message["role"] == "user":
                     self._db.execute(
