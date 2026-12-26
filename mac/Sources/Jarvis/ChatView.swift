@@ -268,7 +268,7 @@ struct ApprovalCard: View {
         let edge = approval.needsClick ? Ion.danger : Ion.amber
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label(approval.needsClick ? "Needs your click" : "May I?", systemImage: "exclamationmark.shield")
+                Label(approval.needsClick ? "Are you sure?" : "May I?", systemImage: "exclamationmark.shield")
                     .font(.display(15)).foregroundStyle(edge)
                 Spacer()
                 TimelineView(.periodic(from: approval.asked, by: 1)) { time in
@@ -294,7 +294,7 @@ struct ApprovalCard: View {
                 if approval.needsClick {
                     Button("Yes, do it") { if Mouse.clicked { respond(true) } }.buttonStyle(.ion(.danger)).focusable(false)  // no shortcut, on purpose
                 } else {
-                    Button("Yes") { respond(true) }.buttonStyle(.ion(.attention))
+                    Button(approval.byWord ? "Yes" : "Yes, do it") { respond(true) }.buttonStyle(.ion(.attention))
                         .modifier(Shortcut(key: first ? KeyboardShortcut(.return, modifiers: .command) : nil))
                         .help("⌘↩")
                 }
@@ -304,7 +304,7 @@ struct ApprovalCard: View {
         .foregroundStyle(Ion.text)
         .padding(18).glassy(.rect(cornerRadius: 22), tint: edge.opacity(0.16))
         .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(edge.opacity(0.7)) }
-        .accessibilityElement(children: .contain).accessibilityLabel(approval.needsClick ? "Needs your click" : "May I?")
+        .accessibilityElement(children: .contain).accessibilityLabel(approval.needsClick ? "Are you sure?" : "May I?")
     }
 
     private func respond(_ allow: Bool, remember: Bool = false) {
@@ -377,7 +377,7 @@ struct Composer: View {
 
     private var placeholder: String {
         if !store.online { return "Not connected" }
-        if store.approvals.count == 1 { return store.approvals[0].byWord ? "Yes or no?" : "Answer on the card, or type no" }
+        if store.approvals.count == 1 { return store.approvals[0].byWord ? "Yes or no?" : "Say or type “yes, go ahead”, or no" }
         return store.busy ? "Working… You can still add something" : "Ask \(store.name)"
     }
 

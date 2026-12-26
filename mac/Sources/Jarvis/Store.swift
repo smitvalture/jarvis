@@ -44,11 +44,11 @@ import Observation
         let args: JSON
         let tier: Int
         let canRemember: Bool
-        /// A typed or spoken "yes" is enough. The core decides that; "no" always is.
+        /// One typed or spoken "yes" is enough, else it takes "yes, go ahead". The core decides that; "no" always is.
         let byWord: Bool
         let timeout: Double
         let asked = Date()
-        /// Deleting, pushing, deploying: only a click on the button counts.
+        /// Deleting, pushing, deploying: a click on the button or a clear "yes, go ahead", but no key.
         var needsClick: Bool { tier >= 3 }
 
         init(_ m: JSON) {
@@ -226,7 +226,7 @@ import Observation
             approvals.removeAll { $0.id == a.id }
             approvals.append(a)
             mark(a.callID, from: "running", to: "waiting")
-            effect(.notify(id: a.id, title: a.needsClick ? "Needs your click" : "May I?", body: a.summary))
+            effect(.notify(id: a.id, title: a.needsClick ? "Are you sure?" : "May I?", body: a.summary))
         case "approval.resolved":
             if let gone = approvals.first(where: { $0.id == m.approval_id.str }) { mark(gone.callID, from: "waiting", to: "running") }
             approvals.removeAll { $0.id == m.approval_id.str }

@@ -242,7 +242,7 @@ function CommandBar() {
     if (el) { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 132)}px`; }
   }, [draft]);
 
-  const reason = !online ? 'Not connected' : waiting ? (byWord ? 'Yes or no?' : 'Answer on the card, or type no') : several ? 'Answer the cards first' : running ? 'Working… You can still add something' : !ready ? 'No model ready — open Settings' : null;
+  const reason = !online ? 'Not connected' : waiting ? (byWord ? 'Yes or no?' : 'Say or type “yes, go ahead”, or no') : several ? 'Answer the cards first' : running ? 'Working… You can still add something' : !ready ? 'No model ready — open Settings' : null;
 
   return (
     <div className={`command glass${armed ? ' command--armed' : ''}${running && !waiting ? ' command--busy' : ''}`}>
@@ -311,12 +311,12 @@ function ApprovalCard({ a, first }: { a: ApprovalRequest; first: boolean }) {
         if (sent || e.ctrlKey || e.altKey || e.metaKey || e.repeat || Date.now() - shown.current < 700) return; // not meant for this card
         const k = e.key.toLowerCase();
         if (k === 'escape' || k === 'd') { e.preventDefault(); respond('deny'); }
-        else if (k === 'a' && !destructive) { e.preventDefault(); respond('allow'); } // T3 needs an explicit click
+        else if (k === 'a' && !destructive) { e.preventDefault(); respond('allow'); } // T3 needs a click, or words
         else if (k === 's' && a.can_remember) { e.preventDefault(); respond('allow', true); }
       }}>
       <header className="approval__head">
         <ShieldAlert size={16} aria-hidden="true" />
-        <h3 id={`ap-${a.approval_id}`}>{destructive ? 'Needs your click' : 'May I?'}</h3>
+        <h3 id={`ap-${a.approval_id}`}>{destructive ? 'Are you sure?' : 'May I?'}</h3>
         <TierBadge tier={a.tier} />
         <span className="approval__timer" aria-label={`${left} seconds left`}>{left}s</span>
       </header>
@@ -329,9 +329,9 @@ function ApprovalCard({ a, first }: { a: ApprovalRequest; first: boolean }) {
       <div className="approval__actions">
         <button ref={denyRef} className="btn" disabled={sent} onClick={() => respond('deny')}>No <kbd>D</kbd></button>
         {a.can_remember && <button className="btn" disabled={sent} onClick={() => respond('allow', true)}>Always today <kbd>S</kbd></button>}
-        <button className={`btn ${destructive ? 'btn--danger' : 'btn--attention'}`} disabled={sent} title={destructive ? 'Click it with the mouse' : undefined}
+        <button className={`btn ${destructive ? 'btn--danger' : 'btn--attention'}`} disabled={sent} title={destructive ? 'Click it with the mouse, or say “yes, do it”' : undefined}
           onClick={(e) => { if (!destructive || e.detail > 0) respond('allow'); /* the keyboard sends 0 */ }}>
-          {destructive ? 'Yes, do it' : <>Yes <kbd>A</kbd></>}
+          {a.by_word ? 'Yes' : 'Yes, do it'}{!destructive && <> <kbd>A</kbd></>}
         </button>
       </div>
     </section>

@@ -62,7 +62,7 @@ private func online(_ extra: [String: JSON] = [:]) -> (Store, () -> [JSON], () -
     #expect(s.canSend)  // a word in between
     s.apply(["type": "approval.request", "approval_id": "a", "call_id": "c", "tier": 3, "summary": "Push", "timeout_s": 60])
     #expect(s.approvals[0].needsClick && s.actions[0].status == "waiting" && s.canSend)
-    #expect(effects().contains(.notify(id: "a", title: "Needs your click", body: "Push")))
+    #expect(effects().contains(.notify(id: "a", title: "Are you sure?", body: "Push")))
     #expect(s.answer(s.approvals[0], allow: false))
     #expect(sent().last == ["type": "approval.respond", "approval_id": "a", "decision": "deny", "remember": false])
     s.apply(["type": "approval.resolved", "approval_id": "a", "decision": "deny"])
