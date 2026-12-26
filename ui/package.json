@@ -10,8 +10,6 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@astryxdesign/core": "^0.7.32",
-    "@astryxdesign/theme-neutral": "^0.7.32",
     "@fontsource/chakra-petch": "^5.3.0",
     "@fontsource/jetbrains-mono": "^5.3.0",
     "@fontsource/outfit": "^5.3.0",
@@ -19,7 +17,6 @@
     "@fontsource/plus-jakarta-sans": "^5.3.0",
     "@fontsource/space-grotesk": "^5.3.0",
     "@fontsource/space-mono": "^5.3.0",
-    "@stylexjs/stylex": "^0.19.2",
     "lucide-react": "^1.77.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
