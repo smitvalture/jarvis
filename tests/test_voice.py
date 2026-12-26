@@ -665,3 +665,13 @@ def test_a_quick_command_is_remembered_as_something_done(store):
     assert [m["role"] for m in kept] == ["user", "assistant", "tool", "assistant"]
     assert kept[1]["tool_calls"][0]["name"] == "air_quality" and kept[3]["content"] == "Air quality is good."
     assert relevance.select("what is my ping", kept, "lean") == relevance.select("", steady.GREETING, "lean")
+
+
+@pytest.mark.parametrize(("words", "kept"), [
+    ("Remember that my standup is at ten thirty.", "my standup is at ten thirty"), ("hey, don't forget that I like tea", "I like tea"),
+    ("remember that I have to call Ana tomorrow", None), ("remember that the oven is off in 20 minutes", None),
+    ("remember that my password is hunter2", None), ("do you remember that song", None), ("remember to buy milk", None)])
+def test_what_is_to_be_remembered_is_really_saved(words, kept):
+    from jarvis import fast_path
+    found = fast_path.match(words)
+    assert (found and (found.tool, found.args)) == (("memory_remember", {"text": kept}) if kept else None)

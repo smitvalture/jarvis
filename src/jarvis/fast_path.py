@@ -84,6 +84,11 @@ _p(r"^(?:take\s+a\s+)?screenshot$", "screen_capture", {}, "Taking a screenshot."
 
 # Timers
 _p(r"^(?:set\s+(?:a\s+)?)?timer\s+(?:for\s+)?(\d+\s*(?:s|m|h|sec|min|hour|second|minute)[a-z]*)[.!]?$", "timer_set", None, "Okay, {0}, starting now.")
+
+# "Remember that my standup is at ten": a small model likes to say "saved" without saving. With a day or a span of time in it,
+# a reminder may be meant, and a password doesn't belong in there: both are for the model to tell.
+_p(r"^(?:hey,? |please |can you )?(?:remember|don'?t forget|keep in mind),? that (?!.*\b(?:password|passcode|pin|today|tonight|tomorrow|next|later|in (?:\d+|an?|"
+   r"one|two|half) \w+)\b)(.{4,})$", "memory_remember", None, "Got it, I'll remember that.")
 _p(r"^(?:start\s+)?stopwatch$", "stopwatch", {"action": "start"}, "Okay, the stopwatch is running.")
 _p(r"^stop\s+stopwatch$", "stopwatch", {"action": "stop"}, "Okay, stopped the stopwatch.")
 _p(r"^lap$", "stopwatch", {"action": "lap"}, "Got that lap.")
@@ -112,6 +117,9 @@ def _build_args(pattern_args: dict[str, Any] | None, tool: str, groups: tuple[st
     if tool in ("apps_open", "window_close") and groups and groups[0]:
         name = groups[0].strip().rstrip(".!?")
         return {"name": name} if tool == "apps_open" else {"title_contains": name}
+
+    if tool == "memory_remember":
+        return {"text": groups[0].strip().rstrip(".!")}
 
     if tool == "timer_set" and groups and groups[0]:
         return {"duration": groups[0].strip(), "label": "Timer"}
