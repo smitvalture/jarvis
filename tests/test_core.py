@@ -657,6 +657,14 @@ def test_repair_is_proposed_checked_applied_only_on_request_and_rolled_back(tmp_
     assert refused["status"] == "open" and "safety" in refused["note"]
     assert (pkg / "policy.py").read_text(encoding="utf-8") == "ALLOW = False\n"
 
+    replies = ['{"diagnosis": "uses "x"", "fixable": false}', '{"diagnosis": "Read at last.", "fixable": false, "edits": []}']
+
+    async def careless(system, user):
+        return replies.pop(0)
+
+    again = asyncio.run(selfheal.Healer(faults, careless).propose(fault["id"]))
+    assert again["diagnosis"] == "Read at last." and not replies
+
     async def environment(system, user):
         return json.dumps({"diagnosis": "The network was down.", "fixable": False, "edits": []})
 
