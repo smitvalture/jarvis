@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.Jarvis" parent="android:Theme.Material.NoActionBar">
-        <item name="android:statusBarColor">#FF0A0E17</item>
-        <item name="android:navigationBarColor">#FF0A0E17</item>
-        <item name="android:windowBackground">#FF0A0E17</item>
+        <item name="android:statusBarColor">@color/ic_launcher_background</item>
+        <item name="android:navigationBarColor">@color/ic_launcher_background</item>
+        <item name="android:windowBackground">@color/ic_launcher_background</item>
+        <item name="android:colorAccent">@color/ion</item>
+        <item name="android:buttonStyle">@android:style/Widget.Material.Button.Colored</item>
     </style>
 </resources>

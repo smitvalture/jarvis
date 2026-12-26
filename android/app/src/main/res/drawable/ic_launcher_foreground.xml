@@ -1,14 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <!-- Jarvis "J" icon -->
-    <path
-        android:fillColor="#00D4FF"
-        android:pathData="M54,20 L54,20 C55.1,20 56,20.9 56,22 L56,72 C56,80 50,86 42,86 L38,86 C36.9,86 36,85.1 36,84 L36,82 C36,80.9 36.9,80 38,80 L42,80 C46.4,80 50,76.4 50,72 L50,22 C50,20.9 50.9,20 52,20 Z"/>
-    <path
-        android:fillColor="#00D4FF"
-        android:pathData="M60,20 L68,20 C69.1,20 70,20.9 70,22 L70,24 C70,25.1 69.1,26 68,26 L60,26 C58.9,26 58,25.1 58,24 L58,22 C58,20.9 58.9,20 60,20 Z"/>
+<!-- assets/logo.svg without its frame; its ring fills the part of an icon that no phone cuts off. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.164" android:scaleY="0.164" android:translateX="12" android:translateY="12">
+        <path android:pathData="M21,256a235,235 0 1,0 470,0a235,235 0 1,0 -470,0" ><aapt:attr name="android:fillColor"><gradient android:type="radial" android:centerX="256" android:centerY="256" android:gradientRadius="235"><item android:offset="0" android:color="#BF1E8BFF"/><item android:offset="0.6" android:color="#471566D6"/><item android:offset="1" android:color="#001566D6"/></gradient></aapt:attr></path>
+        <path android:pathData="M256.00 130.00L256.00 112.00 M277.88 131.91L279.79 121.08 M299.09 137.60L302.86 127.26 M319.00 146.88L324.50 137.35 M336.99 159.48L344.06 151.05 M352.52 175.01L360.95 167.94 M365.12 193.00L374.65 187.50 M374.40 212.91L384.74 209.14 M380.09 234.12L390.92 232.21 M382.00 256.00L400.00 256.00 M380.09 277.88L390.92 279.79 M374.40 299.09L384.74 302.86 M365.12 319.00L374.65 324.50 M352.52 336.99L360.95 344.06 M336.99 352.52L344.06 360.95 M319.00 365.12L324.50 374.65 M299.09 374.40L302.86 384.74 M277.88 380.09L279.79 390.92 M256.00 382.00L256.00 400.00 M234.12 380.09L232.21 390.92 M212.91 374.40L209.14 384.74 M193.00 365.12L187.50 374.65 M175.01 352.52L167.94 360.95 M159.48 336.99L151.05 344.06 M146.88 319.00L137.35 324.50 M137.60 299.09L127.26 302.86 M131.91 277.88L121.08 279.79 M130.00 256.00L112.00 256.00 M131.91 234.12L121.08 232.21 M137.60 212.91L127.26 209.14 M146.88 193.00L137.35 187.50 M159.48 175.01L151.05 167.94 M175.01 159.48L167.94 151.05 M193.00 146.88L187.50 137.35 M212.91 137.60L209.14 127.26 M234.12 131.91L232.21 121.08" android:strokeColor="#998FD6FF" android:strokeWidth="4" android:strokeLineCap="round"/>
+        <path android:pathData="M403.56 163.79A174 174 0 0 1 298.09 424.83" android:strokeWidth="30"><aapt:attr name="android:strokeColor"><gradient android:type="linear" android:startX="120" android:startY="80" android:endX="400" android:endY="440"><item android:offset="0" android:color="#FFBDEBFF"/><item android:offset="0.5" android:color="#FF45B8FF"/><item android:offset="1" android:color="#FF1A7DF0"/></gradient></aapt:attr></path>
+        <path android:pathData="M243.86 429.58A174 174 0 0 1 88.74 208.04" android:strokeWidth="30"><aapt:attr name="android:strokeColor"><gradient android:type="linear" android:startX="120" android:startY="80" android:endX="400" android:endY="440"><item android:offset="0" android:color="#FFBDEBFF"/><item android:offset="0.5" android:color="#FF45B8FF"/><item android:offset="1" android:color="#FF1A7DF0"/></gradient></aapt:attr></path>
+        <path android:pathData="M111.75 158.70A174 174 0 0 1 329.54 98.30" android:strokeWidth="30"><aapt:attr name="android:strokeColor"><gradient android:type="linear" android:startX="120" android:startY="80" android:endX="400" android:endY="440"><item android:offset="0" android:color="#FFBDEBFF"/><item android:offset="0.5" android:color="#FF45B8FF"/><item android:offset="1" android:color="#FF1A7DF0"/></gradient></aapt:attr></path>
+        <path android:pathData="M345.62 106.85A174 174 0 0 1 389.29 144.15" android:strokeColor="#FFC65A" android:strokeWidth="30"/>
+        <path android:pathData="M152,256a104,104 0 1,0 208,0a104,104 0 1,0 -208,0" ><aapt:attr name="android:fillColor"><gradient android:type="radial" android:centerX="256" android:centerY="256" android:gradientRadius="104"><item android:offset="0" android:color="#FFFFFFFF"/><item android:offset="0.3" android:color="#FFFFFFFF"/><item android:offset="0.5" android:color="#FFA6E6FF"/><item android:offset="0.74" android:color="#CC3AA6FF"/><item android:offset="1" android:color="#001D7DF2"/></gradient></aapt:attr></path>
+        <group android:pivotX="256" android:pivotY="256" android:rotation="-32">
+            <path android:pathData="M150,256a106,36 0 1,0 212,0a106,36 0 1,0 -212,0" android:strokeColor="#BFE6F7FF" android:strokeWidth="5"/>
+        </group>
+        <path android:pathData="M334.9,199.8a11,11 0 1,0 22,0a11,11 0 1,0 -22,0" android:fillColor="#FFC04D"/>
+    </group>
 </vector>

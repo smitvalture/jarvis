@@ -50,7 +50,7 @@ HTML = """<!doctype html>
 <main id="main" tabindex="-1">
   <section id="pair" class="panel" hidden aria-labelledby="pair-title">
     <h2 id="pair-title">Pair this phone</h2>
-    <p class="dim">On the computer, open Settings, choose Phone and press <b>Pair a phone</b>. Type the eight-digit code it shows.</p>
+    <p class="dim">On the computer, open the Desk, find “Phone on your Wi-Fi” and press <b>Pair a phone</b>. Type the eight-digit code it shows.</p>
     <form id="pair-form" novalidate>
       <label for="pair-code">Pairing code</label>
       <input id="pair-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" required aria-describedby="pair-error">
@@ -59,6 +59,7 @@ HTML = """<!doctype html>
       <button class="btn primary" type="submit">Pair</button>
       <p id="pair-error" class="error" role="alert"></p>
     </form>
+    <button class="btn another" type="button" hidden>Another computer</button>
     <p class="fine">This page talks to your computer over your home Wi-Fi without encryption. Use it only on a network you trust.</p>
   </section>
 
@@ -120,6 +121,7 @@ HTML = """<!doctype html>
     <section class="panel" data-tabs="you" aria-labelledby="you-title">
       <h2 id="you-title" class="label">This phone</h2>
       <p class="dim">Paired with your computer over home Wi-Fi. Actions that need approval are approved on the computer.</p>
+      <button class="btn another" type="button" hidden>Another computer</button>
       <button id="unpair" class="btn danger" type="button">Unpair this phone</button>
     </section>
   </div>
@@ -189,6 +191,7 @@ input:focus, textarea:focus { border-color: var(--ion); outline: none; box-shado
 .btn:active { transform: scale(0.97); } .btn:disabled { opacity: 0.45; }
 .btn.primary { background: var(--ion); border-color: var(--ion); color: var(--void); }
 .btn.danger { border-color: var(--danger); color: var(--danger); background: rgba(255, 92, 108, 0.1); justify-self: start; }
+.btn.another { justify-self: start; }
 .btn.icon[aria-pressed="true"] { border-color: var(--ok); color: var(--ok); box-shadow: 0 0 12px var(--ok); }
 .error { color: var(--danger); font-size: 14px; min-height: 0; } .error:empty { display: none; }
 .reply { white-space: pre-wrap; overflow-wrap: anywhere; border-left: 2px solid var(--ion); padding-left: 10px; } .reply:empty { display: none; }
@@ -420,9 +423,17 @@ JS = r"""
   });
 
   // Speech-to-text needs a secure page in most phone browsers; this page is plain HTTP, so the button only
-  // appears where the browser really offers it.
+  // appears where the browser really offers it, or in the Android app (android/), which lends the phone's own.
+  var phoneApp = window.JarvisApp;
+  if (phoneApp) {
+    $('talk').hidden = false;
+    $('talk').addEventListener('click', function () { phoneApp.talk(); });
+    Array.prototype.forEach.call(document.querySelectorAll('.another'), function (b) {
+      b.hidden = false; b.addEventListener('click', function () { phoneApp.another(); });
+    });
+  }
   var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (Recognition && window.isSecureContext) {
+  if (!phoneApp && Recognition && window.isSecureContext) {
     var talk = $('talk'), rec = null;
     talk.hidden = false;
     talk.addEventListener('click', function () {

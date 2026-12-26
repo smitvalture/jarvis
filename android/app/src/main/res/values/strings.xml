@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Jarvis</string>
+    <string name="title">Which computer?</string>
+    <string name="help">On the computer, open the Desk in Jarvis and find “Phone on your Wi-Fi”. Turn it on, and type the address it shows.</string>
+    <string name="hint">192.168.1.5:47822</string>
+    <string name="connect">Connect</string>
+    <string name="no_address">That is not an address on your home network. It looks like 192.168.1.5:47822.</string>
+    <string name="unreachable">I can’t reach %1$s. Is Jarvis running there with phone access on, and is this phone on the same Wi-Fi?</string>
+    <string name="refused">%1$s answers, but not as Jarvis. Compare the address with the one on the computer.</string>
+    <string name="no_speech">This phone has no speech recognition. The microphone key on the keyboard may work.</string>
+</resources>
