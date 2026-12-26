@@ -493,9 +493,23 @@ def test_old_messages_leave_in_one_go():
 
     talk = [message(i, 0) for i in range(80)]
     starts = [steady.window(talk[:n])[0]["n"] for n in range(1, 81)]
-    assert starts == sorted(starts) and set(starts) == {0, 24, 48, 72}  # stays the same for a long time, then moves on
+    assert starts == sorted(starts) and set(starts) == {0, 18, 36, 54, 72}  # stays the same for a long time, then moves on
     assert steady.window([message(0, 0), message(1, 1), message(2, 30)])[0]["n"] == 2  # a pause: a new subject
-    assert steady.window([message(0, 0), message(1, 0, 23_999), message(2, 0)])[0]["n"] == 2
+    long = [message(0, 0), message(1, 0, 23_999), message(2, 0), message(3, 0), message(4, 0)]
+    assert steady.window(long[:3])[0]["n"] == 0  # "and what does it say about..." is still about the long one before
+    assert steady.window(long)[0]["n"] == 2
+
+
+def test_the_last_requests_stay_when_every_step_on_the_screen_counts():
+    """After three requests with many steps, "add the word today after that" was answered with "After what?"."""
+    def request(steps):
+        return [{"role": "user", "content": "do it"}, *[{"role": r, "content": "x" * 300} for r in ("assistant", "tool") * steps],
+                {"role": "assistant", "content": "Done."}]
+
+    talk = [*request(2), *request(5), *request(5), {"role": "user", "content": "now add a word after that"}]
+    assert steady.window(talk) == talk and len(talk) > steady.MAX_MESSAGES
+    assert steady.window([*request(2), *talk]) == talk  # three before the new one
+    assert len(steady.window([*request(2), *request(40), talk[-1]])) == 83
 
 
 def test_a_local_model_keeps_its_list_of_tools():
