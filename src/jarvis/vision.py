@@ -35,7 +35,7 @@ class Picture:
     """What the model gets to see, next to the text of a tool result. Not JSON on purpose: whoever would write it into the
     database, a log or a message to a window gets an error instead."""
     data: str = field(repr=False)  # a JPEG as base64
-    away: bool  # the user agreed that it leaves this computer
+    to: frozenset[str] = frozenset()  # the providers outside this computer that the user agreed to; nobody else gets it
 
 
 LONG_EDGE = 1568  # Claude makes anything larger smaller itself

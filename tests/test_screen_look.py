@@ -44,8 +44,9 @@ def screen(monkeypatch):
     return seen
 
 
-def _route(monkeypatch, away: str) -> None:
-    monkeypatch.setattr(context, "_hub", SimpleNamespace(router=SimpleNamespace(away=lambda: away)), raising=False)
+def _route(monkeypatch, *away: str) -> None:
+    names = {name.lower(): name for name in away}
+    monkeypatch.setattr(context, "_hub", SimpleNamespace(router=SimpleNamespace(away=lambda: names)), raising=False)
 
 
 def test_it_asks_before_a_picture_leaves_the_computer_and_only_then(screen, monkeypatch):
@@ -61,9 +62,11 @@ def test_it_asks_before_a_picture_leaves_the_computer_and_only_then(screen, monk
             assert answer.action == "ask" and answer.can_remember and answer.tier == Tier.T2
             assert "Shopping" in said and "Claude" in said
             assert verdict(mode, tainted, ["screen_look"])[1].action == "allow"
+    _route(monkeypatch, "OpenAI", "Claude")
+    assert "OpenAI or Claude" in verdict("trusted")[0]
     monkeypatch.setattr(context, "_hub", None)  # nobody knows who will answer
     assert verdict("trusted")[1].action == "ask"
-    _route(monkeypatch, "")
+    _route(monkeypatch)
     said, answer = verdict("guarded", tainted=True)
     assert answer.action == "allow" and "Claude" not in said
     assert decide("shell_run", Tier.T2, "", tainted=True, session_grants={"shell_run"}).action == "ask"  # nothing else got easier
@@ -76,7 +79,7 @@ async def test_the_window_on_the_card_is_the_one_that_is_seen(screen, monkeypatc
     assert "Shopping" in LOOK.summary(a)
     screen.rows.reverse()  # something else comes to the front while the card waits
     shown = await LOOK.handler(a)
-    assert screen.taken == [2] and shown["window"] == "Shopping" and shown["picture"].away
+    assert screen.taken == [2] and shown["window"] == "Shopping" and shown["picture"].to == {"claude"}
     b = LOOK.validate({"window": "safari"})
     LOOK.classify_call(b)
     await LOOK.handler(b)
@@ -114,7 +117,7 @@ async def test_the_model_gets_the_picture_and_nothing_keeps_it(store, screen, mo
     monkeypatch.setattr(context, "_hub", SimpleNamespace(router=h.router), raising=False)
     await h.run("what's on my screen?")
     first, second = h.provider.seen[1], h.provider.seen[2]
-    assert isinstance(first[-1]["picture"], Picture) and not first[-1]["picture"].away
+    assert isinstance(first[-1]["picture"], Picture) and not first[-1]["picture"].to
     assert [bool(m.get("picture")) for m in second if m["role"] == "tool"] == [False, True]  # only the newest one
     data = first[-1]["picture"].data
     kept = json.dumps(store.get_messages(store.current_conversation(), 50))
@@ -131,25 +134,25 @@ async def test_a_model_without_eyes_is_told_so(store, screen, monkeypatch):
 
 
 async def test_a_picture_that_was_to_stay_here_never_goes_to_claude(store):
-    claude = Seeing(CLAUDE, [Completion("I see it."), Completion("I don't.")])
+    claude = Seeing(CLAUDE, [Completion("I see it."), Completion("I don't."), Completion("I don't.")])
     claude.models = ["sonnet", "haiku"]
     router = make_router(store, {"claude": claude})
     store.replace_setting("models", {})
     store.update_settings({"privacy_mode": "hybrid", "routing": {"order": ["claude", *store.get_settings()["routing"]["order"]]}})
     await router.probe()
-    assert router.away() == "Claude"
-    for away in (True, False):
-        told = [{"role": "tool", "name": "screen_look", "tool_call_id": "1", "content": "{}", "picture": Picture("QUJD", away)}]
+    assert router.away() == {"claude": "Claude"}
+    for to in ({"claude"}, {"openai"}, set()):  # a yes for one service is none for another
+        told = [{"role": "tool", "name": "screen_look", "tool_call_id": "1", "content": "{}", "picture": Picture("QUJD", frozenset(to))}]
         [e async for e in router.stream("s", told, [])]
-        assert ("picture" in claude.seen[-1][0]) is away
+        assert ("picture" in claude.seen[-1][0]) is (to == {"claude"})
     store.update_settings({"privacy_mode": "local"})
-    assert router.away() == ""
+    assert router.away() == {}
 
 
 async def test_how_a_picture_reaches_claude_and_ollama(stand_in):  # noqa: F811
     told = stand_in(_delta("A cat."), {"type": "result", "is_error": False, "usage": {}})
     messages = [{"role": "user", "content": "what is it?"},
-                {"role": "tool", "name": "screen_look", "tool_call_id": "1", "content": "{}", "picture": Picture("QUJD", True)}]
+                {"role": "tool", "name": "screen_look", "tool_call_id": "1", "content": "{}", "picture": Picture("QUJD")}]
     [e async for e in claude_code.ClaudeCodeProvider(CLAUDE).stream("haiku", "Be Jarvis.", messages, [])]
     image, text = json.loads((told / "given").read_text())["message"]["content"]
     assert image["source"] == {"type": "base64", "media_type": "image/jpeg", "data": "QUJD"}
@@ -168,5 +171,5 @@ def test_reading_the_screen_asks_too(monkeypatch):
         assert t.taints and t.sensitive
         _route(monkeypatch, "Claude")
         assert t.classify_call(t.validate({}))[0] == Tier.T2
-        _route(monkeypatch, "")
+        _route(monkeypatch)
         assert t.classify_call(t.validate({}))[0] == Tier.T0

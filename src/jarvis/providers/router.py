@@ -138,17 +138,17 @@ class Router:
         spec = self.spec(provider_id)
         return spec.label if spec else provider_id
 
-    def away(self) -> str:
-        """Who outside this computer may get the next request. "" when only models on it can answer."""
-        spec = next((s for r in self.candidates() if (s := self.spec(r.provider)) and not s.local), None)
-        return spec.label.removesuffix(" subscription") if spec else ""
+    def away(self) -> dict[str, str]:
+        """Everyone outside this computer who may get the next request, id -> name. Empty when only models on it can answer."""
+        specs = [self.spec(r.provider) for use_case in selector.USE_CASES for r in self.candidates(use_case=use_case)]
+        return {s.id: s.label.removesuffix(" subscription") for s in specs if s and not s.local}
 
     @staticmethod
     async def _with_eyes(client: Any, spec: ProviderSpec, model: str, messages: list[Message]) -> list[Message]:
         """The messages as this model can take them: a picture only for one that sees, and outside this computer only
-        after the user agreed to that."""
+        to those the user agreed to."""
         pictures = [m["picture"] for m in messages if m.get("picture")]
-        if not pictures or ((spec.local or all(p.away for p in pictures)) and hasattr(client, "sees") and await client.sees(model)):
+        if not pictures or ((spec.local or all(spec.id in p.to for p in pictures)) and hasattr(client, "sees") and await client.sees(model)):
             return messages
         return [{**{k: v for k, v in m.items() if k != "picture"}, "content": m["content"] + _BLIND} if m.get("picture") else m
                 for m in messages]

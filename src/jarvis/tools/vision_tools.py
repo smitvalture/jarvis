@@ -39,27 +39,31 @@ async def screen_capture(a: ScreenshotArgs) -> dict:
 # -- looking at the screen --------------------------------------------------------------------------
 
 class SeeingArgs(Args):
-    _away: str = PrivateAttr("")  # who outside this computer may get it, as the card said
+    _away: dict[str, str] = PrivateAttr(default_factory=dict)  # who outside this computer may get it, as the card said
+
+
+def _who(a: SeeingArgs) -> str:
+    return " or ".join(a._away.values())
 
 
 def ask_before_it_leaves(a: SeeingArgs) -> tuple[Tier, str]:
     """What is on the screen goes to a service outside this computer only after a yes. A model on it just looks."""
     from . import context
     router = getattr(getattr(context, "_hub", None), "router", None)
-    a._away = router.away() if router else "the model"
+    a._away = router.away() if router else {"": "the model"}
     if a._away:
-        return Tier.T2, (f"What is on it leaves this computer and goes to {a._away}, only to answer you. "
+        return Tier.T2, (f"What is on it leaves this computer and goes to {_who(a)}, only to answer you. "
                          "Jarvis does not keep it. Allowed for the session, it counts for every window.")
     return Tier.T0, ""
 
 
 def seeing(what: str, a: SeeingArgs) -> str:
-    return f"{what} and send the picture to {a._away}" if a._away else what
+    return f"{what} and send the picture to {_who(a)}" if a._away else what
 
 
 def seen(image: str, a: SeeingArgs) -> dict:
     from ..vision import Picture
-    return {"picture": Picture(image, bool(a._away)),
+    return {"picture": Picture(image, frozenset(a._away)),
             "note": "The picture comes with this result, for this answer only. To see it again later, look again."}
 
 
@@ -106,7 +110,7 @@ class OcrArgs(SeeingArgs):
 
 @tool("screen_ocr", "Read only the letters on the whole screen, on this computer. screen_look sees more and is usually better.",
       OcrArgs, Tier.T2, taints=True, sensitive=True, classify=ask_before_it_leaves,
-      summary=lambda a: "Read the text on the screen" + (f" and send it to {a._away}" if a._away else ""))
+      summary=lambda a: "Read the text on the screen" + (f" and send it to {_who(a)}" if a._away else ""))
 async def screen_ocr(a: OcrArgs) -> dict:
     from ..vision import capture_screen, ocr_local
     img = await asyncio.to_thread(capture_screen)
