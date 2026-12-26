@@ -1,6 +1,6 @@
 [project]
 name = "jarvis"
-version = "1.9.1"
+version = "1.9.2"
 description = "Personal desktop intelligence: multi-provider LLM routing with tiered, audited computer control."
 requires-python = ">=3.12,<3.13"
 dependencies = [
