@@ -70,7 +70,15 @@ def _on_mac() -> set[int]:
     source, kind = ([struct.pack(">I", x) for x in _core(device, *what)] for what in ((b"ssrc", b"outp"), (b"tran",)))
     if b"hdpn" in source or b"blue" in kind or b"blea" in kind:
         return set()  # headphones
-    return {pid for one in _core(1, b"prs#") if any(_core(one, b"piro")) for pid in _core(one, b"ppid")}
+    return {pid for one in _core(1, b"prs#") if any(_core(one, b"piro")) for pid in _core(one, b"ppid") if not _only_beeps(pid)}
+
+
+def _only_beeps(pid: int) -> bool:
+    """The server for alert sounds. The one of an iOS simulator keeps the loudspeakers open for hours, in silence."""
+    try:
+        return psutil.Process(pid).name().startswith("systemsoundserver")
+    except psutil.Error:
+        return False
 
 
 def _volume(new: float | None = None) -> float | None:
