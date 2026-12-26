@@ -575,10 +575,10 @@ button.chip-s:hover { border-color: var(--ion); color: var(--text); }
 .approval__clock { height: 2px; background: var(--line); overflow: hidden; }
 .approval__clock i { display: block; height: 100%; background: currentColor; color: var(--amber); transform-origin: left; transition: transform 1s linear; }
 .approval--t3 .approval__clock i { color: var(--danger); }
-.approval__summary { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
-.approval__reason { font-size: 12px; line-height: 1.5; color: var(--text-dim); white-space: pre-line; overflow-wrap: anywhere; min-height: 36px; flex: 0 1 auto; overflow-y: auto; scrollbar-width: thin; } /* only this part gives way: the buttons stay in view */
+.approval__summary { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; min-height: 42px; flex: 0 1 auto; overflow-y: auto; scrollbar-width: thin; }
+.approval__reason { font-size: 12px; line-height: 1.5; color: var(--text-dim); white-space: pre-line; overflow-wrap: anywhere; min-height: 36px; flex: 0 1 auto; overflow-y: auto; scrollbar-width: thin; } /* only these two parts give way: the buttons stay in view */
 .approval__more summary { font-size: 11px; color: var(--text-dim); cursor: pointer; }
-.approval > :not(.approval__reason) { flex: none; }
+.approval > :not(.approval__summary, .approval__reason) { flex: none; }
 .approval__actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .approval__actions .btn { min-height: 34px; }
 .approval__actions .btn:last-child { margin-left: auto; }
