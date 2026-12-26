@@ -145,3 +145,15 @@ async def test_nothing_the_model_wrote_runs_before_the_click(tmp_path, monkeypat
     refused = await asyncio.to_thread(healer.apply, fault["id"])
     assert trace.exists() and refused["status"] == "open" and "nothing was changed" in refused["note"]
     assert (package / "digest.py").read_text(encoding="utf-8") == before
+    # A repair that works passes, also in a folder with an apostrophe that is reached through a link.
+    (tmp_path / "O'Brien").mkdir()
+    link = tmp_path / "link"
+    try:
+        link.symlink_to(tmp_path / "O'Brien", target_is_directory=True)
+    except OSError:  # Windows allows links to administrators only
+        link = tmp_path / "O'Brien"
+    good = [{"file": "digest.py", "search": line, "replace": line + "# repaired\n"}]
+    monkeypatch.setattr(selfheal, "PACKAGE_DIR", tmp_path / "installed" / "src" / "jarvis")
+    shutil.copytree(package, selfheal.PACKAGE_DIR)  # as installed: without the tests
+    passed, check = await asyncio.to_thread(selfheal.try_out, good, link / "work")
+    assert passed, check

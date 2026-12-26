@@ -395,8 +395,7 @@ def try_out(edits: list[dict[str, str]], work: Path) -> tuple[bool, str]:
 
     changed = {".".join(["jarvis", *Path(e["file"]).with_suffix("").parts]).removesuffix(".__init__") for e in edits}
     ok, out = run(["-c", f"import jarvis.gateway, jarvis.orchestrator, jarvis.wake, {', '.join(sorted(changed))}; "
-                         "import jarvis, pathlib; assert pathlib.Path(jarvis.__file__).parent == pathlib.Path(r'"
-                         + str(copy) + "')"], work, 120)
+                         f"import jarvis, os; assert os.path.samefile(os.path.dirname(jarvis.__file__), {str(copy)!r})"], work, 120)
     if not ok:
         return False, "It does not import:\n" + out
     tests = PACKAGE_DIR.parents[1] / "tests"
