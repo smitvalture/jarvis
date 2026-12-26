@@ -838,13 +838,30 @@ def ui_locate(item: dict[str, Any]) -> dict[str, Any]:
     return {**item, "x": left + width / 2, "y": top + height / 2, "w": width, "h": height}
 
 
-def key_targets() -> tuple[str, str]:
-    """(the button that has the focus and that Space or Enter presses, the one that Enter presses anyway). "" for none."""
+def _ax_written_in(got: dict[str, Any]) -> str | None:
+    """What a button is called, or else what is written in it. None: nobody can tell."""
+    if name := _ax_name(got):
+        return name
+    words: list[str] = []
+    waiting = list(reversed(got["AXChildren"]))
+    for _ in range(60):
+        if not waiting:
+            break
+        if part := _ax_read(waiting.pop()):
+            if part["AXRole"] == "AXStaticText":
+                words.append(_ax_text(part["AXValue"]) or _ax_text(part["AXTitle"]))
+            waiting.extend(reversed(part["AXChildren"]))
+    return " ".join(filter(None, words)) or None
+
+
+def key_targets() -> tuple[str | None, str | None]:
+    """(the button that has the focus and that Space or Enter presses, the one that Enter presses anyway). "" when there
+    is none, None when its name cannot be read."""
     app, window, _ = _ax_window()
     focus, default = (_ax_read(el) if el is not None else None
                       for el in (_ax_get(app, "AXFocusedUIElement"), _ax_get(window, "AXDefaultButton")))
     pressed = focus is not None and _AX_KINDS.get(focus["AXRole"]) in ("button", "menuitem", "link")
-    return _ax_name(focus) if focus and pressed else "", _ax_name(default) if default else ""
+    return _ax_written_in(focus) if focus and pressed else "", _ax_written_in(default) if default else ""
 
 
 def press(item: dict[str, Any]) -> bool:

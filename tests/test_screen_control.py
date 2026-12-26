@@ -18,6 +18,7 @@ from jarvis.providers import Completion
 from jarvis.tools import REGISTRY, computer, context
 from jarvis.tools.registry import Tool
 
+REAL_TYPE = computer._type  # the fixture below puts another one in its place
 STEPS = [{"do": "click", "ref": "e1"}, {"do": "type", "text": "hello", "ref": "e2"}, {"do": "key", "keys": "tab"}]
 
 
@@ -215,7 +216,8 @@ def test_enter_is_asked_when_nobody_knows_what_it_presses(screen, monkeypatch):
 
 @pytest.mark.parametrize("buttons, focus, found", [
     ([("OK", 0x100), ("Delete", 0)], "", ("", "OK")), ([("OK", 0), ("Delete", 0x100)], "", ("", "Delete")),
-    ([("OK", 0), ("Delete", 0)], "", ("", "Delete")), ([("OK", 0)], "Send", ("Send", "")), ([], "Bold", ("Bold", ""))])
+    ([("OK", 0), ("Delete", 0)], "", ("", "Delete")), ([("OK", 0)], "Send", ("Send", "")), ([], "Bold", ("Bold", "")),
+    ([], " ", (None, "")), ([("", 0x100)], "", ("", None)), ([("x", 0)] * 302, "", ("", None)), ([("x", 0)] * 302 + [("Delete", 0)], "", ("", None))])
 def test_which_button_enter_presses_on_windows(monkeypatch, buttons, focus, found):
     def button(name, state=0):
         return SimpleNamespace(Name=name, ControlTypeName="ButtonControl", GetLegacyIAccessiblePattern=lambda: SimpleNamespace(State=state))
@@ -227,6 +229,50 @@ def test_which_button_enter_presses_on_windows(monkeypatch, buttons, focus, foun
         GetFocusedControl=lambda: button(focus) if focus else None, GetForegroundControl=lambda: window,
         WalkControl=lambda *a, **k: [(button(*b), 1) for b in buttons]))
     assert computer._key_targets() == found
+
+
+async def test_a_field_that_did_not_get_the_focus_is_noticed(screen, monkeypatch):
+    monkeypatch.setattr(computer, "_key_targets", lambda: ("Send", ""))  # still, after the click on the field
+    a = computer.TypeArgs(text="a b", ref="e2")
+    assert not isinstance(computer._classify_type(a)[1], computer.AlwaysAsk)
+    typed = []
+    ctl = SimpleNamespace(Name="Title", IsPassword=False, SetFocus=lambda: None)
+    monkeypatch.setattr(computer, "_resolve", lambda ref: {"x": 1, "y": 1, "name": "Title"} if host.IS_MAC else ctl)
+    if host.IS_MAC:
+        monkeypatch.setattr(host.mac, "click_at", lambda *a, **k: None)
+        monkeypatch.setattr(host.mac, "type_text", lambda *a, **k: typed.append(a))
+    monkeypatch.setattr(computer, "_type_unicode", typed.append)
+    monkeypatch.setattr(host, "IS_WINDOWS", not host.IS_MAC)
+    with pytest.raises(ToolError, match="“Send”"):
+        REAL_TYPE(a)
+    assert not typed
+
+
+@pytest.mark.parametrize("focus, default", [(None, ""), ("", None)])
+def test_a_button_without_a_name_is_asked_about(screen, monkeypatch, focus, default):
+    monkeypatch.setattr(computer, "_key_targets", lambda: (focus, default))
+    assert asks("ui_hotkey", keys="enter") and not asks("ui_hotkey", keys="tab")
+
+
+@pytest.mark.parametrize("keys", ["tab+enter", "right+space", "a+b", "ctrl+tab+enter"])
+def test_one_key_at_a_time(monkeypatch, keys):
+    monkeypatch.setattr(host, "IS_MAC", False)
+    with pytest.raises(ToolError, match="one key"):
+        computer._classify_hotkey(computer.HotkeyArgs(keys=keys))
+
+
+@pytest.mark.skipif(not host.IS_MAC, reason="macOS")
+def test_a_button_is_called_what_is_written_in_it(monkeypatch):
+    def el(role, title=None, kids=(), value=None):
+        return {"AXRole": role, "AXTitle": title, "AXDescription": None, "AXPlaceholderValue": None, "AXValue": value, "AXChildren": list(kids)}
+
+    inside = el("AXButton", kids=[el("AXGroup", kids=[el("AXImage"), el("AXStaticText", value="Send"), el("AXStaticText", value="now")])])
+    for focus, default, found in ((inside, None, ("Send now", "")), (el("AXButton"), inside, (None, "Send now")),
+                                  (el("AXTextArea"), el("AXButton"), ("", None)), (el("AXLink", "Home"), None, ("Home", ""))):
+        monkeypatch.setattr(host.mac, "_ax_window", lambda: ("app", "window", "x"))
+        monkeypatch.setattr(host.mac, "_ax_get", lambda e, name, f=focus, d=default: f if name == "AXFocusedUIElement" else d)
+        monkeypatch.setattr(host.mac, "_ax_read", lambda e: e)
+        assert host.mac.key_targets() == found
 
 
 async def test_a_button_that_got_the_focus_in_between_is_not_pressed(screen, monkeypatch):

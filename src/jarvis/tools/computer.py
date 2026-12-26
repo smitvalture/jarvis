@@ -170,27 +170,31 @@ def _is_final(ref: str) -> bool:
     return _kinds.get(ref, "") in _PRESSED and bool(_FINAL.search(_names.get(ref, "")))
 
 
-def _key_targets() -> tuple[str, str]:
-    """(the button that has the focus and that Space or Enter presses, the one that Enter presses anyway). "" for none."""
+def _key_targets() -> tuple[str | None, str | None]:
+    """(the button that has the focus and that Space or Enter presses, the one that Enter presses anyway). "" when there
+    is none, None when nobody can tell."""
     if host.IS_MAC:
         return host.mac.key_targets()
     if not host.IS_WINDOWS:
         return "", ""
     ctl = _uia.GetFocusedControl()
-    focus = (ctl.Name or "") if ctl is not None and _INTERACTIVE.get(ctl.ControlTypeName) in _PRESSED else ""
+    focus = ((ctl.Name or "").strip() or None) if ctl is not None and _INTERACTIVE.get(ctl.ControlTypeName) in _PRESSED else ""
     window, end, final = _uia.GetForegroundControl(), time.monotonic() + 0.5, ""
-    if window is not None and not _FINAL.search(focus):
+    if window is not None and focus is not None and not _FINAL.search(focus):
         # ponytail: only near the top of the window, where dialogs have their buttons
         for n, (button, _depth) in enumerate(_uia.WalkControl(window.GetTopLevelControl() or window, includeTop=False, maxDepth=4)):
             if n > 300 or time.monotonic() > end:
-                break
+                return focus, None
             if button.ControlTypeName != "ButtonControl":
                 continue
             name = button.Name or ""
             if button.GetLegacyIAccessiblePattern().State & 0x100:  # STATE_SYSTEM_DEFAULT
-                return focus, name
+                return focus, name.strip() or None
             final = final or (name if _FINAL.search(name) else "")
     return focus, final  # not every program says which one is the default
+
+
+_UNREADABLE = "a button Jarvis cannot read"
 
 
 def _would_press(a: InputArgs) -> str:
@@ -201,8 +205,9 @@ def _would_press(a: InputArgs) -> str:
     try:
         focus, default = _key_targets()
     except Exception:  # noqa: BLE001 - then the user decides
-        return "a button Jarvis cannot read"
-    return next((n for n in ("" if in_field else focus, default if enter else "") if _FINAL.search(n)), "")
+        return _UNREADABLE
+    names = ("" if in_field else focus, default if enter else "")
+    return next((_UNREADABLE if n is None else n for n in names if n is None or _FINAL.search(n)), "")
 
 
 def _ask_before(a: InputArgs, what: str, ref: str | None = None, *, enter: bool = False, space: bool = False,
@@ -216,7 +221,7 @@ def _ask_before(a: InputArgs, what: str, ref: str | None = None, *, enter: bool 
         try:
             a._presses = _pool.submit(_would_press, a).result(1.5)
         except TimeoutError:
-            a._presses = "a button Jarvis cannot read"
+            a._presses = _UNREADABLE
         if a._presses:
             return Tier.T2, AlwaysAsk(f"{what} That presses “{a._presses[:80]}”, which may not be possible to undo.")
     if not a._asked:
@@ -535,6 +540,7 @@ def _type_macos(a: TypeArgs) -> dict:
         _still_as_asked(a)  # at the point where it is now
         host.mac.click_at(ctl["x"], ctl["y"])  # focus the field; the password check runs on what got focus
         time.sleep(0.2)
+        a._keys = (*a._keys[:2], False)  # what really got the focus counts now
         _still_as_asked(a)
         into = str(ctl["name"])[:80]
     app = host.mac.type_text(a.text, clear=a.clear, enter=a.enter)
@@ -556,6 +562,7 @@ def _type(a: TypeArgs) -> dict:
         except Exception:  # noqa: BLE001 - some controls only take focus through a click
             target.Click(simulateMove=False)
         time.sleep(0.1)
+        a._keys = (*a._keys[:2], False)  # what really got the focus counts now
         _still_as_asked(a)
     if a.clear:
         for vk in (0x11, 0x41):  # Ctrl+A
@@ -617,6 +624,8 @@ def _parse_keys(keys: str) -> list[int]:
             codes.append(ord(part.upper()))
         else:
             raise ToolError(f"Unknown key “{part}”. Use names like ctrl, alt, shift, win, enter, tab, f5 or a letter.")
+    if len([c for c in codes if c not in (0x10, 0x11, 0x12, 0x5B)]) > 1:  # Tab could move to a button and Enter press it
+        raise ToolError("Give one key plus modifiers, for example ctrl+shift+s.")
     return codes
 
 
