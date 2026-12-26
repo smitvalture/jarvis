@@ -53,6 +53,7 @@ def main() -> None:
     marks = json.loads(sys.stdin.buffer.read())
     user = ctypes.windll.user32
     user.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # points on the screen as the controls report them
+    user.LockSetForegroundWindow(1)  # Tk makes the first window of a program the active one, even a hidden one: typing would go nowhere
     left, top, width, height = (user.GetSystemMetrics(n) for n in (76, 77, 78, 79))  # all monitors together
     root = tkinter.Tk()
     root.withdraw()
@@ -74,10 +75,11 @@ def main() -> None:
             canvas.create_rectangle(x - left, y - top, x - left + size[0], y - top + size[1], fill=DARK, outline=BLUE)
             canvas.create_text(x - left + 12, y - top + 7, text=text, anchor="nw", fill=TEXT, font=font)
     root.update_idletasks()
+    user.LockSetForegroundWindow(2)  # the window exists now: free again
     hwnd = user.GetParent(root.winfo_id())
     # layered, clicks go through, no taskbar button, never active
     user.SetWindowLongW(hwnd, -20, user.GetWindowLongW(hwnd, -20) | 0x80000 | 0x20 | 0x80 | 0x08000000)
-    root.deiconify()
+    user.ShowWindow(hwnd, 8)  # SW_SHOWNA: shown, not active
 
     def look() -> None:
         if any(user.GetAsyncKeyState(button) & 0x8000 for button in (1, 2)):
