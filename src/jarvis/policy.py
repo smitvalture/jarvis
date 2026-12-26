@@ -30,7 +30,7 @@ class AlwaysAsk(str):
 
 # These change nothing and end in nothing but an answer to the user. What they see counts as outside text, so without this
 # "allow for this session" would be over after the first look.
-_ONLY_LOOKS = frozenset({"screen_look", "screen_ocr", "chrome_screenshot"})
+_ONLY_LOOKS = frozenset({"screen_look", "screen_ocr"})
 
 
 @dataclass(frozen=True)

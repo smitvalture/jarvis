@@ -373,7 +373,7 @@ def test_quick_commands_name_real_skills():
 
 
 def test_messages_and_clicks_on_pages_need_a_yes():
-    for name in ("whatsapp_send", "whatsapp_send_document", "telegram_send", "chrome_click", "chrome_type", "project_launch"):
+    for name in ("whatsapp_send", "whatsapp_send_document", "telegram_send", "browser_click", "browser_type", "project_launch"):
         assert REG[name].tier >= Tier.T2, name
 
 

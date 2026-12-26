@@ -53,8 +53,8 @@ WARM_FOR_S = 8 * 60  # a little less than ollama_native.KEEP_ALIVE
 SEEN_S = 3.0  # words that arrive sooner than this after a big card were begun before it was there
 # Cards whose text has to be read: one word is not enough, it takes "yes, go ahead"
 _READ_FIRST = frozenset({"shell_run", "email_send", "whatsapp_send", "whatsapp_send_document", "telegram_send",
-                         "files_move", "files_write", "browser_click", "browser_type", "chrome_click", "chrome_type",
-                         "chrome_run_js", "claude_task", "script_run", "mcp_install", "community_install", "skill_install_github"})
+                         "files_move", "files_write", "browser_click", "browser_type",
+                         "claude_task", "script_run", "mcp_install", "community_install", "skill_install_github"})
 
 Broadcast = Callable[[dict[str, Any]], Awaitable[None]]
 

@@ -334,7 +334,7 @@ def test_a_button_on_windows_that_became_another_one_is_not_pressed(monkeypatch)
 
 def test_text_keeps_its_spaces_and_line_ends():
     for name, field, more in (("ui_type", "text", {}), ("files_write", "content", {"path": "x"}), ("clipboard_write", "text", {}),
-                              ("browser_type", "text", {"ref": "b1"}), ("chrome_type", "text", {"selector": "#a"})):
+                              ("browser_type", "text", {"ref": "b1"})):
         a = REGISTRY[name].validate({field: " not needed\n", **more})
         assert getattr(a, field) == " not needed\n", name
     assert computer.Step(do="type", text=" and more ").text == " and more "

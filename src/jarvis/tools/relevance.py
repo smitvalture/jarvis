@@ -73,7 +73,7 @@ _SYNONYMS: dict[str, tuple[str, ...]] = {
     "record": ("memo", "workflow", "clip"), "feed": ("situation",), "alert": ("situation", "sentinel"),
     "avatar": ("avatar",), "dashboard": ("dashboard",), "widget": ("dashboard",), "wifi": ("wifi",),
     "bluetooth": ("bluetooth",), "bright": ("brightness",), "dim": ("brightness",), "kill": ("process", "security"),
-    "site": ("browser", "web"), "website": ("browser", "web"), "page": ("browser", "chrome"), "tab": ("browser", "chrome"),
+    "site": ("browser", "web"), "website": ("browser", "web"), "page": ("browser",), "tab": ("browser",),
     "google": ("browser", "web", "research"), "search": ("search", "research"), "find": ("search", "file"),
     "remember": ("memory",), "forget": ("memory",), "focus": ("focus",), "pomodoro": ("focus",),
     "screen": ("screen", "screenshot"), "summarise": ("research", "digest"), "summarize": ("research", "digest"),

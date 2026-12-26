@@ -166,11 +166,10 @@ async def test_how_a_picture_reaches_claude_and_ollama(stand_in):  # noqa: F811
 
 
 def test_reading_the_screen_asks_too(monkeypatch):
-    for name in ("screen_ocr", "chrome_screenshot"):
-        t = REGISTRY[name]
-        assert t.taints and t.sensitive
-        _route(monkeypatch, "Claude")
-        tier, reason = t.classify_call(t.validate({}))
-        assert tier == Tier.T2 and ("does not keep it" in reason) is (name != "screen_ocr")  # that text is part of the conversation
-        _route(monkeypatch)
-        assert t.classify_call(t.validate({}))[0] == Tier.T0
+    t = REGISTRY["screen_ocr"]
+    assert t.taints and t.sensitive
+    _route(monkeypatch, "Claude")
+    tier, reason = t.classify_call(t.validate({}))
+    assert tier == Tier.T2 and "does not keep it" not in reason  # that text is part of the conversation
+    _route(monkeypatch)
+    assert t.classify_call(t.validate({}))[0] == Tier.T0
