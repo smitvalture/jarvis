@@ -75,6 +75,13 @@ extension View {
         }
     }
 
+    /// Text to select that VoiceOver reads in other words. It has to be an element of its own: a label right on selectable
+    /// text asks the text for its label, which asks back, until the app crashes (macOS 27, when the text appears while it reads).
+    func selectable(saying label: String) -> some View {
+        textSelection(.enabled)
+            .accessibilityElement(children: .ignore).accessibilityLabel(label).accessibilityAddTraits(.isStaticText)
+    }
+
     /// Glass pieces near each other share one light.
     @ViewBuilder func glassGroup() -> some View {
         if #available(macOS 26, *) { GlassEffectContainer { self } } else { self }

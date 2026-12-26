@@ -121,7 +121,7 @@ private struct Exchange: View {
                     switch message.kind {
                     case .user:
                         Text(message.text).font(.system(size: 14)).foregroundStyle(Ion.dim).lineLimit(2).multilineTextAlignment(.center)
-                            .textSelection(.enabled).accessibilityLabel("You: \(message.text)")
+                            .selectable(saying: "You: \(message.text)")
                     case .assistant:
                         Markdown(text: message.text, size: long ? 15 : 22)
                             .multilineTextAlignment(long ? .leading : .center).frame(maxWidth: .infinity, alignment: long ? .leading : .center)
@@ -163,11 +163,10 @@ private struct MessageRow: View {
     var body: some View {
         switch message.kind {
         case .user:
-            Text(message.text).font(.system(size: 15)).foregroundStyle(Ion.text).textSelection(.enabled)
+            Text(message.text).font(.system(size: 15)).foregroundStyle(Ion.text).selectable(saying: "You: \(message.text)")
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(Ion.raised, in: .rect(cornerRadius: 14))
                 .frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 40)
-                .accessibilityLabel("You: \(message.text)")
         case .assistant:
             VStack(alignment: .leading, spacing: 6) {
                 Text(name.uppercased()).font(.mono(10, medium: true)).tracking(2).foregroundStyle(Ion.faint).accessibilityLabel(name)

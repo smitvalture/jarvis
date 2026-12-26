@@ -563,8 +563,8 @@ private struct ConnectionsPart: View {
             }
             if pairing, let code = p.pairing.code.string {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(code).font(.display(30)).tracking(4).foregroundStyle(Ion.bright).textSelection(.enabled)
-                        .accessibilityLabel("Pairing code \(code.map(String.init).joined(separator: " "))")
+                    Text(code).font(.display(30)).tracking(4).foregroundStyle(Ion.bright)
+                        .selectable(saying: "Pairing code \(code.map(String.init).joined(separator: " "))")
                     if codeEnds > .now { Text("valid for \(Text(timerInterval: .now...codeEnds, countsDown: true))").font(.mono(12)).foregroundStyle(Ion.dim) }
                 }
                 .panel()

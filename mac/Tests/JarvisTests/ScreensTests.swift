@@ -58,3 +58,17 @@ import Testing
         #expect(sent.count { $0.type.str.hasPrefix("approval") } == (tier == 2 ? 1 : 0), "tier \(tier): \(sent)")
     }
 }
+
+/// A label right on selectable text crashes the app as soon as VoiceOver reads it (see selectable(saying:)). Only a real screen
+/// reader sets that off, so this looks at the code: between the two there has to be an element of its own.
+@Test func selectableTextHasNoLabelOfItsOwn() throws {
+    let sources = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Sources/Jarvis").standardized
+    let files = try FileManager.default.contentsOfDirectory(at: sources, includingPropertiesForKeys: nil).filter { $0.pathExtension == "swift" }
+    #expect(files.count > 10)
+    let both = #/\.textSelection\(\.enabled\)(?<between>(\s*\.\w+(\([^\n]*?\))?)*?)\s*\.accessibilityLabel\(/#
+    for file in files {
+        for found in try String(contentsOf: file, encoding: .utf8).matches(of: both) {
+            #expect(found.between.contains(".accessibilityElement("), "\(file.lastPathComponent): \(found.0)")
+        }
+    }
+}
