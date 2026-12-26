@@ -203,6 +203,26 @@ async def test_an_answer_that_only_repeats_itself_gives_way_to_the_next_model(st
     assert loops.calls <= 40 and [e["type"] for e in h.events if e["type"].startswith("assistant.")][-1] == "assistant.start"
 
 
+async def test_claude_gets_the_tools_for_the_screen_and_a_local_model_its_short_list(store):
+    """With the short list Claude said "I can't click buttons"."""
+    class Watched(FakeProvider):
+        async def stream(self, model, system, messages, tools_):
+            self.names = {t["name"] for t in tools_}
+            async for event in super().stream(model, system, messages, tools_):
+                yield event
+
+    limit = ProviderError("limit", retryable=True, kind="rate_limit")
+    claude, local = Watched(PROVIDER_BY_ID["claude"], [Completion("Done."), limit]), Watched(PROVIDER_BY_ID["ollama"], [Completion("Done.")])
+    h = Harness(store, [])
+    h.orch.router = h.router = make_router(store, {"claude": claude, "ollama": local})
+    store.update_settings({"routing": {**store.get_settings()["routing"], "order": ["claude", "ollama"]}, "tool_selection": "lean"})
+    screen = {"ui_snapshot", "ui_click", "ui_steps", "ui_type", "screen_show"}
+    await h.run("click the button for me")
+    assert claude.calls == 1 and local.calls == 0 and screen <= claude.names
+    await h.run("click the button for me")  # the plan is used up: the local model answers this one
+    assert local.calls == 1 and not screen & local.names and len(local.names) < len(claude.names)
+
+
 def test_what_is_said_a_few_times_on_purpose_is_an_answer():
     from jarvis.providers.router import _repeats
     for text in ("Hello! " * 11, "| --- " * 30, "=" * 200, "[" + "0, " * 60, "1. Milk\n2. Bread\n3. Eggs\n" * 3, "", "Use placeholder text."):

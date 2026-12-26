@@ -336,10 +336,11 @@ class Router:
 
     async def stream(
         self, system: str, messages: list[Message], tools: list[ToolSchema], role: Role = "smart",
-        use_case: str | None = None,
+        use_case: str | None = None, few: list[ToolSchema] | None = None,
     ) -> AsyncIterator[Route | StreamEvent]:
         """Yield the chosen Route, then stream events. Falls back before any output is produced, and when an answer only
-        repeats itself: then another Route comes, and what came after the one before it is void."""
+        repeats itself: then another Route comes, and what came after the one before it is void.
+        `few` is a shorter list of tools for the models on this computer, which read slowly."""
         routes = self.candidates(role, use_case)
         if not routes:
             await self.probe()
@@ -362,7 +363,7 @@ class Router:
                 continue
             client = self._client(spec)
             produced = False
-            stream = client.stream(route.model, system, messages, tools)
+            stream = client.stream(route.model, system, messages, few if few is not None and spec.local else tools)
             try:
                 # A hosted model that sends nothing for this long has stalled: move on rather than hang the run.
                 # Local models get much longer because they may still be loading into memory.

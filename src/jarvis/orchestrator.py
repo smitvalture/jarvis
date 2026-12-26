@@ -389,13 +389,13 @@ class Orchestrator:
         """Run a goal in the background without full UI integration. Returns the final text."""
         settings = await self._db(self.store.get_settings)
         messages: list[dict[str, Any]] = [{"role": "user", "content": text}]
-        offered = relevance.select(text, messages, str(settings.get("tool_selection", "auto")))
+        offered = _Offered(text, messages, str(settings.get("tool_selection", "auto")))
         system = self._system_prompt(text)
         final_text = ""
         tainted = False
         run_id = uuid.uuid4().hex[:12]
         for step in range(max_steps):
-            completion, route = await self._model_turn_headless(system, messages, tools.schemas(offered))
+            completion, route = await self._model_turn_headless(system, messages, offered)
             assistant: dict[str, Any] = {"role": "assistant", "content": completion.text}
             if completion.tool_calls:
                 assistant["tool_calls"] = [{"id": c.id, "name": c.name, "args": c.args} for c in completion.tool_calls]
@@ -404,7 +404,7 @@ class Orchestrator:
             if not completion.tool_calls:
                 break
             for call in completion.tool_calls:
-                offered |= _widen(call, settings.get("tool_selection") == "lean")
+                offered.widen(call)
                 tool = tools.REGISTRY.get(call.name)
                 if tool is None:
                     messages.append({"role": "tool", "tool_call_id": call.id, "name": call.name, "is_error": True,
@@ -447,10 +447,10 @@ class Orchestrator:
         return final_text
 
     async def _model_turn_headless(self, system: str, messages: list[dict[str, Any]],
-                                    schemas: list[dict[str, Any]]) -> tuple[Completion, 'Route']:
+                                    offered: _Offered) -> tuple[Completion, 'Route']:
         route = None
         completion = None
-        async for event in self.router.stream(system, messages, schemas, "smart"):
+        async for event in self.router.stream(system, messages, role="smart", **offered.schemas()):
             if isinstance(event, Route):
                 route = event
             elif isinstance(event, Completion):
@@ -513,7 +513,7 @@ class Orchestrator:
         messages = [*steady.GREETING, *_trim_to_valid(steady.window(history))] if lean else _trim_to_valid(history)
         # Outside text from an earlier request can still talk to the model as long as it is in what the model reads.
         run.tainted = run.tainted or any(m["role"] == "tool" and str(m.get("content")).startswith(_OUTSIDE) for m in messages)
-        offered = relevance.select(text, messages, str(settings.get("tool_selection", "auto")))
+        offered = _Offered(text, messages, str(settings.get("tool_selection", "auto")))
         system = await asyncio.to_thread(self._system_prompt, "" if lean else text)  # reads settings, memory and skills from disk
         max_steps = int(settings.get("max_steps", 25))
 
@@ -527,8 +527,7 @@ class Orchestrator:
             wants = "agent" if use_case == "quick" and step >= 2 else use_case
             # After a denial the model gets one more turn without tools, so it reports back instead of
             # trying other ways to do what the user just refused.
-            completion, route = await self._model_turn(run, system, messages,
-                                                       [] if run.denied else tools.schemas(offered), role, wants)
+            completion, route = await self._model_turn(run, system, messages, None if run.denied else offered, role, wants)
             assistant: dict[str, Any] = {"role": "assistant", "content": completion.text}
             if completion.tool_calls:
                 assistant["tool_calls"] = [{"id": c.id, "name": c.name, "args": c.args} for c in completion.tool_calls]
@@ -547,7 +546,7 @@ class Orchestrator:
                 return  # _run_guarded goes on with what the user has added
 
             for call in completion.tool_calls:
-                offered |= _widen(call, lean)
+                offered.widen(call)
                 if run.said:  # planned before the user spoke
                     result = self._tool_message(call, {"error": "Not done: the user has just added something. Read it first."},
                                                 is_error=True)
@@ -561,17 +560,18 @@ class Orchestrator:
                 run.denied = False
                 messages.append(added)
                 await self._db(self.store.add_message, run.conversation_id, added)
-                offered |= relevance.select(added["content"], messages, str(settings.get("tool_selection", "auto")))
+                offered.add(added["content"], messages)
 
         await self._broadcast(msg("notice", level="warn",
                                   message=f"Stopped after {max_steps} steps. Say “continue” to carry on."))
 
     async def _model_turn(self, run: Run, system: str, messages: list[dict[str, Any]],
-                          schemas: list[dict[str, Any]], role: Role = "smart",
+                          offered: _Offered | None, role: Role = "smart",
                           use_case: str | None = None) -> tuple[Completion, Route]:
         route: Route | None = None
         completion: Completion | None = None
-        async for event in self.router.stream(system, messages, schemas, role, use_case):
+        async for event in self.router.stream(system, messages, role=role, use_case=use_case,
+                                              **(offered.schemas() if offered else {"tools": []})):
             if isinstance(event, Route):
                 route = event
                 await self._broadcast(msg("assistant.start", run_id=run.id, provider=route.provider,
@@ -766,6 +766,27 @@ def _widen(call: ToolCall, lean: bool = False) -> set[str]:
     if call.name == "tool_search":
         return relevance.after_search(str((call.args or {}).get("query", "")))
     return relevance.with_family({call.name}) if call.name in tools.REGISTRY else set()
+
+
+class _Offered:
+    """The tools of one run: what the request is likely to need, and when "lean" is set, also the short list that hardly
+    changes. The router gives that one to models on this computer; Claude could not click or show anything with it."""
+
+    def __init__(self, text: str, messages: list[dict[str, Any]], mode: str) -> None:
+        self._modes = ("auto", "lean") if mode == "lean" else (mode,)
+        self._names: dict[str, set[str]] = {m: set() for m in self._modes}
+        self.add(text, messages)
+
+    def add(self, text: str, messages: list[dict[str, Any]]) -> None:
+        for mode, names in self._names.items():
+            names |= relevance.select(text, messages, mode)
+
+    def widen(self, call: ToolCall) -> None:
+        for mode, names in self._names.items():
+            names |= _widen(call, mode == "lean")
+
+    def schemas(self) -> dict[str, list[dict[str, Any]]]:
+        return dict(zip(("tools", "few"), (tools.schemas(self._names[m]) for m in self._modes), strict=False))
 
 
 def is_simple_request(text: str) -> bool:
