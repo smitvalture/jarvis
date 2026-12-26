@@ -22,6 +22,7 @@ import re
 import threading
 import time
 import wave
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -497,13 +498,53 @@ _output_lock = threading.Lock()
 _turn_lock = threading.Lock()
 _cancel = threading.Event()
 _turn = 0
+_held = 0.0  # since when Jarvis is silent in the middle of a sentence; 0 = it is not
+HOLD_S = 9.0  # then it goes on, whatever happened to the one who wanted to know
+
+
+@dataclass(eq=False)
+class Clip:
+    """What the loudspeakers were given, as the microphone would hear it (16 kHz), and when."""
+
+    pcm: Any
+    start: float
+    end: float = float("inf")
+    at: int | None = None  # its place on the microphone's own clock (see talk_over.py)
+
+
+clips: deque[Clip] = deque(maxlen=4)
+
+
+def hold() -> bool:
+    """Fall silent for a moment, because somebody may be saying something. False if nothing is being said, or if it was
+    just stopped: the end of the word "stop" would hold up the next answer."""
+    global _held
+    with _turn_lock:
+        if not talking() or _cancel.is_set() and not _held:
+            return False
+        _held = time.monotonic()
+        _cancel.set()
+    if on_level:
+        on_level(None)
+    return True
+
+
+def waiting() -> bool:
+    return _held > 0
+
+
+def go_on() -> None:
+    """It was nothing: say the rest."""
+    global _held
+    _held = 0.0
 
 
 def stop() -> int:
     """End the clip now playing and any still on its way. Returns the new turn at once; safe from any thread."""
-    global _turn
+    global _turn, _held
     with _turn_lock:
         _turn += 1
+        _held = 0.0
         _cancel.set()
         turn = _turn
     if on_level:
@@ -569,7 +610,7 @@ def _wav_seconds(wav: bytes) -> float:
 def play(wav: bytes, text: str = "", turn: int | None = None, more: bool = False) -> None:
     """Play a WAV through the default output. `text` is what it says; a `turn` that is over means it comes too late;
     `more` means that another clip of the same answer follows."""
-    global _said
+    global _said, _held
     if not wav:
         return
     if turn is None:
@@ -578,20 +619,74 @@ def play(wav: bytes, text: str = "", turn: int | None = None, more: bool = False
         with _turn_lock:
             if turn != _turn:
                 return
-            _cancel.clear()
         mine = _said = (text, 0.0)
-        silent = threading.Event()
-        meter = threading.Thread(target=_meter, args=(wav, silent), name="jarvis-meter", daemon=True)
-        meter.start()
         try:
-            _sound(wav)
+            while wav:
+                while _held and turn == _turn and time.monotonic() - _held < HOLD_S:
+                    time.sleep(0.03)
+                with _turn_lock:
+                    if turn != _turn:
+                        break
+                    _held = 0.0
+                    _cancel.clear()
+                began = time.monotonic()
+                _metered(wav)
+                if turn != _turn or not _cancel.is_set():
+                    break
+                wav = _after(wav, time.monotonic() - began - 0.4)  # held: the rest, from a little before the last word
         finally:
-            silent.set()
-            meter.join(1)
             if _said is mine:
                 _said = (text, time.monotonic())
             if on_level and (not more or turn != _turn):
                 on_level(None)
+
+
+def _metered(wav: bytes) -> None:
+    """Play it, and let the globe and the microphone know what is heard."""
+    silent = threading.Event()
+    meter = threading.Thread(target=_meter, args=(wav, silent), name="jarvis-meter", daemon=True)
+    try:
+        clip = Clip(_as_heard(wav), 0.0)
+    except Exception:  # noqa: BLE001 - some cloud voices send another format: it plays, but is not taken out
+        clip = None
+    meter.start()
+    if clip:
+        clip.start = time.monotonic()
+        clips.append(clip)
+    try:
+        _sound(wav)
+    finally:
+        if clip:
+            clip.end = time.monotonic()
+        silent.set()
+        meter.join(1)
+
+
+def _as_heard(wav: bytes) -> Any:
+    import numpy as np
+
+    with wave.open(io.BytesIO(wav)) as f:
+        rate, channels = f.getframerate(), f.getnchannels()
+        pcm = np.frombuffer(f.readframes(f.getnframes()), dtype="<i2").reshape(-1, channels).mean(axis=1) / 32768
+    size = int(len(pcm) * 16000 / rate)
+    bands = np.fft.rfft(pcm)[:size // 2 + 1]
+    return np.fft.irfft(bands, size) * (size / len(pcm))
+
+
+def _after(wav: bytes, seconds: float) -> bytes:
+    """What is left of a clip after so many seconds."""
+    try:
+        with wave.open(io.BytesIO(wav)) as f:
+            params, step = f.getparams(), f.getnchannels() * f.getsampwidth()
+            pcm = f.readframes(f.getnframes())
+    except Exception:  # noqa: BLE001 - it cannot be cut: rather silent than the same sentence again
+        return b""
+    pcm = pcm[max(0, int(seconds * params.framerate)) * step:]
+    out = io.BytesIO()
+    with wave.open(out, "wb") as f:
+        f.setparams(params)
+        f.writeframes(pcm)
+    return out.getvalue() if pcm else b""
 
 
 def _sound(wav: bytes) -> None:

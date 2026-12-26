@@ -606,7 +606,7 @@ A window opens and asks for a name, who answers and which model. You can change 
 ### 3. Using JARVIS
 
 - **Type** a message in the command bar and press Enter.
-- **Voice**: say "Hey Jarvis" (or your custom wake word), or press **Ctrl+Alt+J** to focus the command bar.
+- **Voice**: say "Hey Jarvis" (or your custom wake word), or press **Ctrl+Alt+J** to focus the command bar. In a conversation you can talk over an answer: Jarvis falls silent and listens, and goes on if it was only an "mhm".
 - **Background mode**: closing the window keeps JARVIS running, in the notification area on Windows and in the menu bar on a Mac. The wake word and hotkey still bring it back. Quit from the icon there.
 - **Kill switch**: **Ctrl+Alt+Backspace** cancels every running action and denies all pending approvals.
 

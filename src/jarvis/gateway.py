@@ -430,6 +430,8 @@ class Hub:
         self.wake.on_level = self._on_level
         self.wake.names, self.wake.spoken = work.known_names, speech.spoken_lately
         self.wake.on_stop, self.wake.engaged = lambda: self.call_soon(self.rest), lambda: self._conversing
+        self.wake.clips, self.wake.on_hold = lambda: speech.clips, lambda on: speech.hold() if on else bool(speech.go_on())
+        self.wake.may_cut_in = lambda: self._conversing and not self.orchestrator.pending_approvals()
         self._converse = True  # the setting
         self._conversing = False  # Jarvis listens again after every answer, until "stop"
         self._asked = NEVER  # when Jarvis had finished asking "Should I?"; 0 = still asking
@@ -1156,6 +1158,13 @@ class Hub:
             if self._dictation_keys:
                 self.call_soon(self._after_wake)  # start the dictation app (Wispr Flow hands-free)
             return
+        if stage == "nothing":
+            self.call_soon(lambda: self.broadcast(msg("voice.session", state="ended", text="")))
+            return
+        if stage == "over":  # no sound: that Jarvis has fallen silent says enough
+            self.call_soon(self.orchestrator.warm_up)
+            self.call_soon(lambda: self.broadcast(msg("voice.session", state="listening", text="", window_s=0, follow=True)))
+            return
         if stage == "partial":
             self.call_soon(lambda: self.broadcast(msg("voice.session", state="listening", text=text[:400])))
             return
@@ -1174,6 +1183,8 @@ class Hub:
             return
         if text:
             # The whole request has been heard: hand it to the agent, and answer aloud when it is done.
+            if speech.waiting():
+                speech.stop()  # somebody talked over the answer: the rest of it is not wanted
             self._speak_reply = True
             self._handed_over = time.monotonic()
             if self.orchestrator.busy and len(self.orchestrator.pending_approvals()) > 1:

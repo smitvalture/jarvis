@@ -554,7 +554,7 @@ private struct VoiceSettings: View {
                 if v.wake_listen.bool && !dictation {
                     slider("Listen for up to", "listen_window_s", 5...30, 1) { "\(Int($0)) s" }
                     Toggle("Keep the conversation going", isOn: store.bool("voice", "converse", default: true))
-                    Help("After every answer Jarvis listens again without its name, until you say “stop”, click the globe, or say nothing for five minutes.")
+                    Help("After every answer Jarvis listens again without its name, until you say “stop”, click the globe, or say nothing for five minutes. You can also talk over it: it falls silent and listens.")
                     Picker("Start working", selection: Binding(get: { v.listen_pause_s.double ?? 1.2 }, set: { store.set("voice", "listen_pause_s", .number($0)) })) {
                         Text("After about a second of silence").tag(1.2); Text("After 1.5 seconds of silence").tag(1.5); Text("After 2.5 seconds of silence").tag(2.5)
                         Text("After 4 seconds of silence").tag(4.0); Text("When the time is up").tag(0.0)

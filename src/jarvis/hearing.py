@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from difflib import get_close_matches
+from difflib import SequenceMatcher, get_close_matches
 
 from .work import spelled
 
@@ -48,10 +48,30 @@ def is_nothing(text: str) -> bool:
     return re.sub(r"[^a-z ]", "", text.lower()).strip() in _NOTHING
 
 
-def is_echo(text: str, spoken: str) -> bool:
-    """The microphone picked up Jarvis's own voice: at least half of the words are ones it was just saying."""
+def is_echo(text: str, spoken: str, near: bool = False) -> bool:
+    """The microphone picked up Jarvis's own voice: at least half of the words are ones it was just saying.
+    `near`: or almost, because a scrap of it is easily misheard ("By noon" as "Bye Nick")."""
     said, heard = (re.findall(r"[a-z0-9]+", t.lower().replace("'", "")) for t in (spoken, text))
-    return bool(heard) and bool(said) and sum(w in set(said) for w in heard) * 2 >= len(heard)
+    own = sum(bool(w in said or near and get_close_matches(w, said, 1, 0.8)) for w in heard)
+    return bool(heard) and bool(said) and own * 2 >= len(heard)
+
+
+_NODS = frozenset({
+    "yeah", "yes", "yep", "yup", "ok", "okay", "right", "sure", "i", "see", "uh", "um", "huh", "cool", "nice",
+    "great", "good", "wow", "aha", "got", "it", "alright", "all", "oh", "ah", "ha", "haha", "thanks", "thank", "you",
+    "really", "interesting",
+})
+
+
+def interrupts(text: str, spoken: str) -> bool:
+    """Said while Jarvis was talking: does it want something? Not a cough, an "mhm" or "okay", or Jarvis's own words. Its
+    own come in the same order, so "what about Sunday?" counts although it has just said "Sunday"."""
+    said, heard = (re.findall(r"[a-z0-9]+", t.lower().replace("'", "")) for t in (spoken, text))
+    # A hum is written in many ways: "mhm", "MHN", "hmm".
+    if is_nothing(text) or all(w in _NODS or not w.strip("hmn") for w in heard):
+        return False
+    runs = SequenceMatcher(None, said, heard, autojunk=False).get_matching_blocks()
+    return sum(r.size for r in runs if r.size >= min(2, len(heard))) * 2 < len(heard)
 
 
 def put_right(text: str, projects: list[str] | None = None) -> str:

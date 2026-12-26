@@ -319,7 +319,7 @@ function WakeControls({ settings }: { settings: SettingsT }) {
               <label className="check">
                 <input type="checkbox" checked={v.converse ?? true} onChange={(e) => patch({ voice: { converse: e.target.checked } })} />
                 <span><strong>Keep the conversation going</strong>
-                  <small>After every answer Jarvis listens again without its name, until you say “stop”, click the globe, or say nothing for five minutes.</small></span>
+                  <small>After every answer Jarvis listens again without its name, until you say “stop”, click the globe, or say nothing for five minutes. You can also talk over it: it falls silent and listens.</small></span>
               </label>
               <div className="field field--inline">
                 <label htmlFor="listen-window">Listen for up to</label>

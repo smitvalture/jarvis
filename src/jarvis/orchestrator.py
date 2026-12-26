@@ -177,7 +177,7 @@ class Orchestrator:
         return self._conversation_id
 
     def pending_approvals(self) -> list[dict[str, Any]]:
-        return [p.payload for p in self._pending.values()]
+        return [p.payload for p in list(self._pending.values())]  # also asked from other threads
 
     async def history_payload(self) -> list[dict[str, Any]]:
         """Transcript for the HUD: user and assistant text only."""

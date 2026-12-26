@@ -10,7 +10,8 @@ Two local stages listen to the default microphone. Nothing is recorded to disk o
    "Jarvis, open Chrome" recognised every time; "Travis…", "service", "harvest" never matched.
 
 The request after the name is heard by two models (see ears.py). While Jarvis itself is talking, what the microphone
-picks up of its own voice is ignored.
+picks up of its own voice is taken out (see talk_over.py). In a conversation somebody can then simply talk over it: Jarvis
+falls silent, listens to what it was, and either takes it as the next request or goes on where it was.
 
 Transcripts of speech that does not contain the wake word are discarded immediately and never logged.
 """
@@ -30,8 +31,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import ears, hearing
+from . import ears, hearing, playing
 from .config import DATA_DIR
+from .talk_over import TalkOver
 from .voice_training import apply_corrections
 from .voiceprint import Voiceprint, path_for, trim
 
@@ -64,6 +66,8 @@ _REQUIRED = ("melspectrogram.onnx", "embedding_model.onnx")
 
 # (confidence, text, stage):
 #   "early"   — the name was just heard: acknowledge at once and start listening for the request.
+#   "over"    — somebody talks over Jarvis, which waits in the middle of its sentence: the request is being heard.
+#   "nothing" — it was no request after all: Jarvis goes on.
 #   "partial" — words recognised so far while the user is still speaking (for the live display).
 #   "final"   — the request is complete; `text` is the command ("" only when listening mode is off).
 #   "ended"   — listening closed without a request (the user said the name and then nothing).
@@ -258,9 +262,11 @@ def find_wake(text: str, aliases: tuple[str, ...] = ()) -> tuple[bool, str]:
     return True, re.sub(r"\s+", " ", command).strip(" .,!?;:-")
 
 
-def says_stop(text: str) -> bool:
+def says_stop(text: str, saying: str = "") -> bool:
+    """`saying`: what Jarvis is saying meanwhile. Its own "By noon" is no "bye"; the word "stop" always counts."""
     woke, rest = find_wake(text)
-    return hearing.is_stop(text) or woke and hearing.is_stop(rest)
+    return (hearing.is_stop(text) and ("stop" in text.lower() or not hearing.is_echo(text, saying, True))
+            or woke and hearing.is_stop(rest))
 
 
 def loose_wake(text: str) -> tuple[bool, str]:
@@ -389,6 +395,10 @@ class SpeechSegmenter:
         self.active, self._frames, self._speech, self._quiet = False, [], 0, 0
         return so_far
 
+    def begin(self, frames: list[Any]) -> None:
+        """Somebody is known to be talking, since these frames."""
+        self.active, self._frames, self._speech, self._quiet = True, list(frames), self.MIN_SPEECH_FRAMES, 0
+
     def feed(self, samples: Any, rms: float) -> Any | None:
         """Returns a finished utterance (int16 array) or None."""
         import numpy as np
@@ -472,6 +482,12 @@ class WakeListener:
         self.spoken: Callable[[], str] = str  # what Jarvis is saying right now, or was a moment ago
         self.on_stop: Callable[[], None] | None = None  # "stop" was said to Jarvis
         self.engaged: Callable[[], bool] = bool  # a conversation is on, so a "stop" without the name is meant for Jarvis
+        self.clips: Callable[[], Any] = tuple  # what the loudspeakers were given lately (speech.Clip)
+        self.may_cut_in: Callable[[], bool] = bool  # a conversation is on, and no question is open that a "yes" would answer
+        self.on_hold: Callable[[bool], bool] | None = None  # Jarvis is to fall silent for a moment, or to go on
+        self._cut = ""  # somebody talks over Jarvis: "hearing" | "weighing" what it was; "" = nobody
+        self._cut_in = False  # this window was opened by that
+        self._no_cut_until = 0.0
         self._second: Callable[[Any], str] | None = None  # the stronger model for the request (see ears.py)
 
     def live(self) -> dict[str, float] | None:
@@ -634,6 +650,7 @@ class WakeListener:
             if now - self._last_fire <= COOLDOWN_S or self._capture_until > 0:
                 return False  # another path already woke Jarvis for this word, or it is already listening
             self._last_fire = self._early_at = now
+            self._cut = ""
             self._over = self.spoken()
             self.wakes += 1
             if self.capture_enabled:
@@ -649,7 +666,7 @@ class WakeListener:
         self._capture_until = now + self.listen_window
         self._capture_parts = []
         self._capture_closing = False
-        self.following = False
+        self.following = self._cut_in = False
 
     def listen(self, follow: bool = False) -> bool:
         """Listen for a request without the name: after a click, or to `follow` up on an answer."""
@@ -674,12 +691,53 @@ class WakeListener:
     def hush(self, unless_heard: bool = False) -> bool:
         """Close the listening window and drop what was said. `unless_heard`: only if nothing was said yet."""
         with self._fire_lock:
-            if self._capture_until == 0 or unless_heard and (self._capture_parts or self._capture_closing):
+            if self._capture_until == 0 or unless_heard and (
+                    self._capture_parts or self._capture_closing or self._cut_in):
                 return False
             self._capture_until = 0.0
             self._capture_parts = []
             self._capture_closing = False
             return True
+
+    def _let_go(self, rest: float = 1.0) -> None:
+        """It was nothing for Jarvis: let it go on, and don't fall silent again for `rest` seconds."""
+        self._cut, self._no_cut_until = "", time.monotonic() + rest
+        if self.on_hold:
+            self.on_hold(False)
+
+    def _weigh(self, stt: Any, pcm: Any, saying: str, over: bool) -> None:
+        """Jarvis has fallen silent because somebody talks. Do they want something? `over`: they have finished. Before
+        that it is only a first impression, which opens the window; the whole sentence decides (see `_never_mind`)."""
+        if not self._cut:
+            return  # decided meanwhile
+        if playing.others():
+            self._let_go(30.0)  # most likely the voice in a video
+            return
+        if not self.may_cut_in():
+            self._let_go()  # a question has come up: these words are no answer to it
+            return
+        text = apply_corrections((self._second or (lambda p: transcribe(stt, p)))(pcm), self.corrections)
+        if self.on_stop and says_stop(text):
+            self._cut = ""
+            self.on_stop()
+        elif hearing.interrupts(text, saying) and (over or len(text.split()) >= 2):
+            with self._fire_lock:
+                if not self._cut:
+                    return  # the name was called meanwhile
+                self._cut = ""
+                self._open_capture(time.monotonic())
+                self.following = self._cut_in = True
+            self._deliver(1.0, "", "over")
+            if over:
+                self._fire_final(1.0, "", False, find_wake(text, self.aliases)[1] or text)
+        elif over:
+            self._let_go()
+
+    def _never_mind(self) -> None:
+        """The whole of it was an "mhm", or Jarvis's own words: close the window and let it go on."""
+        if self.hush():
+            self._let_go()
+            self._deliver(0.0, "", "nothing")
 
     def _done_asking(self, segmenter: SpeechSegmenter) -> bool:
         """The user has been quiet for a moment, and what they said was more than the name."""
@@ -745,11 +803,13 @@ class WakeListener:
         with self._fire_lock:
             if self._capture_until == 0:
                 return
-            request = " ".join(self._capture_parts).strip(" .,!?;:-")
+            request, cut_in = " ".join(self._capture_parts).strip(" .,!?;:-"), self._cut_in
             self._capture_until = 0.0
             self._capture_parts = []
             self._capture_closing = False
-        self._deliver(1.0 if request else 0.0, request, "final" if request else "ended")
+        if cut_in and not request:
+            self._let_go()
+        self._deliver(1.0 if request else 0.0, request, "final" if request else "nothing" if cut_in else "ended")
 
     _close_capture = _finish_capture  # kept for callers that close a window that gathered nothing
 
@@ -810,15 +870,19 @@ class WakeListener:
                             and time.monotonic() - self._last_fire > COOLDOWN_S):
                         hear = self._second if saying and self._second else lambda p: transcribe(stt, p)
                         text = apply_corrections(hear(pcm), self.corrections)  # the stronger model hears "stop" in a pause
-                        if saying and self.on_stop and (says_stop(text) or hearing.stops_over(text, saying)):
+                        if saying and self.on_stop and (says_stop(text, saying) or hearing.stops_over(text, saying)):
                             self.on_stop()
                             continue
                         hit = (match_wake(text, self.aliases, hint)[0]
-                               and not hearing.is_echo(without_own_voice(text, saying, self.aliases), saying))
+                               and not hearing.is_echo(without_own_voice(text, saying, self.aliases), saying,
+                                                       not _name_at(text, self.aliases)))
                         if DEBUG_HEARD:
                             log.info("debug early look: score %.2f heard %r -> %s", hint, text[:80], hit)
                         if hit:
                             self._fire_early(max(hint, 0.9), "speech")
+                    continue
+                if kind in ("cut", "cut end"):
+                    self._weigh(stt, pcm, saying, kind == "cut end")
                     continue
                 if kind == "close":
                     # Queued by the microphone thread when the window ended; arriving here means every utterance
@@ -836,6 +900,8 @@ class WakeListener:
                         woke, rest = find_wake(text, self.aliases)
                         so_far = " ".join([*self._capture_parts, (rest if woke else text).strip()]).strip()
                         self._deliver(0.0, so_far, "partial")
+                        if self._cut_in and self.on_hold:
+                            self.on_hold(True)  # still waiting: they are still talking
                     continue
                 # In this order: a window is counted before it opens. What was said before it opened stays here.
                 asked = self.capturing and window == self._window and training is None and self._calibration is None
@@ -849,13 +915,17 @@ class WakeListener:
                 text = apply_corrections(text, self.corrections)
                 saying = saying or (self._over if self._early_at else "")
                 text = without_own_voice(text, saying, self.aliases, asked and self._early_at > 0)
-                if self.on_stop and ((saying or self.capturing or self.engaged()) and says_stop(text)
+                if self.on_stop and ((saying or self.capturing or self.engaged()) and says_stop(text, saying)
                                      or hearing.stops_over(text, saying)):
                     self._early_at = 0.0
                     self.on_stop()
                     continue
                 called = _name_at(text, self.aliases) and not _name_at(saying, self.aliases)
-                if hearing.is_echo(text, saying) and not called:
+                if asked and self._cut_in:
+                    if not self._capture_parts and not called and not hearing.interrupts(text, saying):
+                        self._never_mind()
+                        continue
+                elif not called and hearing.is_echo(text, saying, True):
                     continue  # Jarvis hears itself
                 if self.capturing and self.following and hearing.is_nothing(text):
                     continue
@@ -900,14 +970,15 @@ class WakeListener:
         except queue.Full:
             self._finish_capture()  # the transcriber is stuck: close directly rather than listen forever
 
-    def _queue(self, kind: str, pcm: Any, hint: float) -> None:
+    def _queue(self, kind: str, pcm: Any, hint: float) -> bool:
         if kind == "final" and self.capturing and self.following:
             kind = "follow"  # noted now: when it is written down, the name or a click may have opened another window
         try:
             window = self._window - self._restart  # the microphone thread has not noticed the new window yet
             self._utterances.put_nowait((kind, pcm, hint, self.spoken(), window))
+            return True
         except queue.Full:
-            pass  # the transcriber is behind (continuous speech nearby): skip, never block the microphone
+            return False  # the transcriber is behind (continuous speech nearby): skip, never block the microphone
 
     def _run(self, stop: threading.Event) -> None:
         try:
@@ -920,6 +991,8 @@ class WakeListener:
             except Exception as exc:
                 raise RuntimeError("No microphone was found.") from exc
             segmenter = SpeechSegmenter()
+            over = TalkOver(SpeechDetector())
+            self._cut = ""
             ring: deque[Any] = deque(maxlen=RING_FRAMES)
             peak_at = 0.0
             loud_at = time.monotonic()
@@ -935,7 +1008,7 @@ class WakeListener:
                 while not stop.is_set():
                     frame, overflowed = stream.read(FRAME)
                     lost += bool(overflowed)
-                    samples = np.squeeze(frame)
+                    samples, somebody = over(np.squeeze(frame), time.monotonic(), self.clips(), bool(overflowed))
                     ring.append(samples.copy())
                     # The wake model knows "hey Jarvis" only. Another name is heard by its words.
                     score = float(max(model.predict(samples).values())) if _called == JARVIS else 0.0
@@ -991,6 +1064,11 @@ class WakeListener:
                         # The same while Jarvis talks: "stop" must not wait for the end of its sentence.
                         verify_at = now
                         self._queue("early", np.concatenate(list(ring)), score)
+                    if (somebody and not (busy or capturing or self._cut) and now > self._no_cut_until
+                            and self.may_cut_in() and self.on_hold and self.on_hold(True)):
+                        self._cut = "hearing"
+                        segmenter.begin(list(ring)[-11:-1])
+                        utt_peak, peeked, partial_at = 0.0, True, 8
                     # How long a pause ends an utterance: longest when reading for training, shortest when just
                     # listening for the name. A request is kept in one piece until the pause that ends it, because
                     # the models hear a whole sentence far better than its parts.
@@ -1002,6 +1080,16 @@ class WakeListener:
                     else:
                         segmenter.END_FRAMES, segmenter.MAX_FRAMES = 7, 75
                     utterance = segmenter.feed(samples, rms_raw)
+                    if self._cut == "hearing" and not self.capturing:
+                        if utterance is not None:
+                            self._cut, whole, utterance = "weighing", utterance, None
+                            if not self._queue("cut end", whole, 0.0):
+                                self._let_go()
+                        elif not segmenter.active:
+                            self._let_go()
+                        elif segmenter.frames_so_far() - partial_at >= 8:
+                            partial_at = segmenter.frames_so_far()
+                            self._queue("cut", segmenter.partial(), 0.0)
                     if segmenter.active:
                         utt_peak = max(utt_peak, score)
                         frames = segmenter.frames_so_far()
