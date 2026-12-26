@@ -96,13 +96,11 @@ async def deliver_digest(hub: Any) -> dict[str, Any]:
 
     delivered_to: list[str] = []
 
-    if hasattr(hub, "telegram") and hub.telegram and hub.telegram._running:
+    people = hub.telegram._allowed_ids if getattr(hub, "telegram", None) else ()
+    if len(people) == 1:  # the digest is personal: with several people allowed, nobody knows whose it is
         try:
-            settings = hub.settings
-            chat_id = settings.get("telegram", {}).get("owner_chat_id")
-            if chat_id:
-                await hub.telegram.send(chat_id, text)
-                delivered_to.append("telegram")
+            await hub.telegram.send(str(*people), text)  # a private chat has the number of its user
+            delivered_to.append("telegram")
         except Exception:
             log.debug("digest: telegram delivery failed")
 
