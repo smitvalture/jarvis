@@ -1,4 +1,4 @@
-"""Security tools: lock screen, process watch, network check (ideas 79-82)."""
+"""Security tools: lock screen, process watch, network check."""
 
 from __future__ import annotations
 
@@ -56,26 +56,11 @@ class NetworkCheckArgs(Args):
 @tool("security_network", "Show active network connections.",
       NetworkCheckArgs, Tier.T0, summary=lambda a: "Network connections")
 async def security_network(a: NetworkCheckArgs) -> dict:
-    import psutil
-
-    def _list() -> list[dict]:
-        conns = []
-        for c in psutil.net_connections(kind='inet'):
-            if c.status == 'ESTABLISHED':
-                try:
-                    proc = psutil.Process(c.pid)
-                    name = proc.name()
-                except (psutil.NoSuchProcess, psutil.AccessDenied):
-                    name = "unknown"
-                conns.append({
-                    "pid": c.pid, "process": name,
-                    "local": f"{c.laddr.ip}:{c.laddr.port}",
-                    "remote": f"{c.raddr.ip}:{c.raddr.port}" if c.raddr else "",
-                })
-        return conns
-
-    conns = await asyncio.to_thread(_list)
-    return {"connections": conns[:50], "total": len(conns)}
+    found, note = await asyncio.to_thread(host.connections)
+    conns = [{"pid": pid, "process": name or "unknown", "local": f"{c.laddr.ip}:{c.laddr.port}",
+              "remote": f"{c.raddr.ip}:{c.raddr.port}" if c.raddr else ""}
+             for c, pid, name in found if c.status == "ESTABLISHED"]
+    return {"connections": conns[:50], "total": len(conns), "note": note}
 
 
 class KillProcessArgs(Args):

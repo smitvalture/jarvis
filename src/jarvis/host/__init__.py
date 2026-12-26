@@ -52,6 +52,33 @@ def unsupported(feature: str) -> ToolError:
     return ToolError(f"{feature} is not available on {NAME} yet.")
 
 
+def connections() -> tuple[list[tuple[Any, int | None, str]], str]:
+    """The internet connections as (connection, process id, program), and a note when only some can be seen.
+
+    macOS shows the whole list to administrators only. Then each program is asked, which works for the user's own.
+    """
+    import psutil
+
+    def name(pid: int | None) -> str:
+        try:
+            return psutil.Process(pid).name() if pid else ""
+        except psutil.Error:
+            return "?"
+
+    try:
+        found = [(c, c.pid) for c in psutil.net_connections(kind="inet")]
+        note = ""
+    except psutil.AccessDenied:
+        found, note = [], "Only the user's own programs: the system hides the connections of the others."
+        for process in psutil.process_iter():
+            try:
+                found += [(c, process.pid) for c in process.net_connections(kind="inet")]
+            except psutil.Error:
+                continue
+    names = {pid: name(pid) for pid in {pid for _, pid in found}}
+    return [(c, pid, names[pid]) for c, pid in found], note
+
+
 def _need(name: str, feature: str) -> Any:
     fn = getattr(_impl, name, None)
     if fn is None:

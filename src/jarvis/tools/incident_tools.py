@@ -134,11 +134,9 @@ class NetworkArgs(Args):
 
 
 def _network(port: int, status_filter: str) -> dict:
-    import psutil
-
-    conns = psutil.net_connections(kind="inet")
+    conns, note = host.connections()
     results = []
-    for c in conns:
+    for c, pid, name in conns:
         if port and not (c.laddr and c.laddr.port == port) and not (c.raddr and c.raddr.port == port):
             continue
         if status_filter and c.status.lower() != status_filter.lower():
@@ -146,17 +144,12 @@ def _network(port: int, status_filter: str) -> dict:
         entry = {
             "local": f"{c.laddr.ip}:{c.laddr.port}" if c.laddr else "",
             "remote": f"{c.raddr.ip}:{c.raddr.port}" if c.raddr else "",
-            "status": c.status, "pid": c.pid,
+            "status": c.status, "pid": pid, "process": name,
         }
-        if c.pid:
-            try:
-                entry["process"] = psutil.Process(c.pid).name()
-            except (psutil.NoSuchProcess, psutil.AccessDenied):
-                entry["process"] = "?"
         results.append(entry)
         if len(results) >= 50:
             break
-    return {"connections": results, "count": len(results)}
+    return {"connections": results, "count": len(results), "note": note}
 
 
 @tool("incident_network", "Show active network connections with process info.",
