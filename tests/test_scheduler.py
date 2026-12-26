@@ -1,13 +1,19 @@
-"""Schedules go by the clock of this computer."""
+"""Schedules go by the clock of this computer, and what is due is told to the user."""
 
 from __future__ import annotations
 
+import asyncio
 import time
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
 
+from jarvis.gateway import Hub
+from jarvis.routines import RoutineEngine
 from jarvis.scheduler import Scheduler, _parse_schedule
+from jarvis.tools import ToolError, context
+from jarvis.tools.scheduler_tools import ScheduleArgs, ScheduleListArgs, schedule_create, schedule_list
 
 
 @pytest.fixture
@@ -82,3 +88,55 @@ async def test_a_paused_schedule_does_not_run_at_once_when_it_goes_on(scheduler)
     assert scheduler.resume(tid) and await scheduler.tick() == 0
     assert scheduler.list_tasks()[0]["next_run_at"] > "2026"
     assert not scheduler.resume("nothing")
+
+
+async def test_a_daily_reminder_is_told_and_shown_in_local_time(scheduler, monkeypatch):
+    said, shown = [], []
+
+    async def broadcast(message):
+        shown.append(message)
+
+    hub = SimpleNamespace(scheduler=scheduler, broadcast=broadcast, loop=asyncio.get_running_loop(), bg_engine=None,
+                          _voice_settings={"voice": {"speak": True}}, _say=said.append,
+                          orchestrator=SimpleNamespace(run_headless=None))
+    for name in ("_on_timer_fire", "_tell_task", "_run_scheduled_reconciliation"):
+        setattr(hub, name, getattr(Hub, name).__get__(hub))
+    Hub._init_routines(hub)
+    monkeypatch.setattr(context, "_hub", hub, raising=False)
+
+    made = await schedule_create(ScheduleArgs(description="drink water", schedule="daily 09:00"))
+    assert "T09:00" in made["next_run"]
+    listed = (await schedule_list(ScheduleListArgs()))["tasks"]
+    assert "T09:00" in listed[0]["next_run_at"] and listed[0]["last_run_at"] is None
+    with pytest.raises(ToolError, match="daily 09:00"):
+        await schedule_create(ScheduleArgs(description="x", schedule="daily 9am"))
+
+    scheduler._db.execute("UPDATE scheduled_tasks SET next_run_at = '2020-01-01T00:00:00.000Z'")
+    assert await scheduler.tick() == 1
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    assert said == ["Reminder: drink water"] and [m["message"] for m in shown] == said
+    assert await scheduler.tick() == 0  # tomorrow again, not at once
+
+
+async def test_a_briefing_is_told_and_a_check_only_when_something_is_new():
+    told, results = [], {}
+
+    async def run(payload):
+        return results["now"]
+
+    engine = RoutineEngine(None, None, tell_fn=told.append)
+    for kind in ("morning_briefing", "health_check", "condition_monitor", "reconcile"):
+        engine.register(kind, run)
+
+    async def fire(kind, **result):
+        results["now"] = {"type": kind, **result}
+        await engine._handle_routine({"routine_type": kind, "_task": {"id": kind, "name": kind}})
+
+    await fire("morning_briefing", summary="Good morning.")
+    await fire("reconcile", summary="Queued 1.")
+    for healthy in (True, False, False, True, False):
+        await fire("health_check", healthy=healthy, summary="fine" if healthy else "The disk is full")
+    await fire("condition_monitor", met=False, explanation="NO")
+    await fire("condition_monitor", met=True, explanation="YES, it is up")
+    assert told == ["Good morning.", "The disk is full", "The disk is full", "YES, it is up"]

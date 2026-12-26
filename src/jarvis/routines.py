@@ -36,10 +36,13 @@ class RoutineEngine:
         scheduler: Any,
         run_model_fn: Callable[[str, int], Awaitable[str]],
         broadcast_fn: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+        tell_fn: Callable[[str], None] | None = None,
     ) -> None:
         self._scheduler = scheduler
         self._run_model = run_model_fn
         self._broadcast = broadcast_fn
+        self._tell = tell_fn
+        self._told: set[str] = set()  # the checks whose bad news the user has heard
         self._dispatchers: dict[str, Callable[[dict[str, Any]], Awaitable[Any]]] = {
             "morning_briefing": self._morning_briefing,
             "eod_recap": self._eod_recap,
@@ -71,10 +74,23 @@ class RoutineEngine:
                     name=task_meta.get("name", routine_type),
                     summary=result.get("summary", str(result)[:300]) if isinstance(result, dict) else str(result)[:300],
                 ))
+            if self._tell and (news := self._news(task_meta.get("id", ""), result)):
+                self._tell(news)
             return result
         except Exception as exc:
             log.exception("routine %s failed", routine_type)
             return {"error": str(exc)}
+
+    def _news(self, task_id: str, result: Any) -> str:
+        """What the user should hear. A check that goes on finding the same says it once, not every time it runs."""
+        if not isinstance(result, dict):
+            return ""
+        if "healthy" in result or "met" in result:
+            found = result.get("healthy") is False or result.get("met") is True
+            new = found and task_id not in self._told
+            (self._told.add if found else self._told.discard)(task_id)
+            return str(result.get("explanation") or result.get("summary") or "") if new else ""
+        return str(result.get("summary") or "") if result.get("type") in ("morning_briefing", "eod_recap") else ""
 
     # -- built-in routines ---------------------------------------------------------------------
 

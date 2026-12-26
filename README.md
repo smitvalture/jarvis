@@ -218,6 +218,7 @@ standing figure of light that waves, points, presents, nods or types.
 - Background task engine with SQLite checkpointing and crash recovery
 
 **Scheduling and Routines**
+- Reminders that come back, by your own clock: "remind me every day at 9 to drink water"
 - Create, list, and manage scheduled tasks
 - Built-in routines: morning briefing, end-of-day recap, health checks
 - Condition monitors with custom prompts

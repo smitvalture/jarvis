@@ -535,9 +535,15 @@ class Hub:
             self.scheduler,
             run_model_fn=self.orchestrator.run_headless,
             broadcast_fn=self.broadcast,
+            tell_fn=lambda text: self._on_timer_fire("routine", text),
         )
         self.routines.register_handlers()
+        for kind in ("timer", "reminder", "recurring"):
+            self.scheduler.on_fire(kind, self._tell_task)
         self.routines.register(workflows.ROUTINE_TYPE, self._run_scheduled_reconciliation)
+
+    async def _tell_task(self, payload: dict[str, Any]) -> None:
+        self._on_timer_fire("reminder", payload["_task"]["name"])
 
     async def _run_scheduled_reconciliation(self, payload: dict[str, Any]) -> dict[str, str]:
         run_id = await asyncio.to_thread(workflows.enqueue_scheduled, self.bg_engine, payload)
@@ -545,7 +551,7 @@ class Hub:
 
     def _on_timer_fire(self, kind: str, message: str) -> None:
         voice = (self._voice_settings or {}).get("voice") or {}
-        text = message if kind == "timer" else f"Reminder: {message}"
+        text = f"Reminder: {message}" if kind == "reminder" else message
         if voice.get("wake_word") or voice.get("speak"):
             self._say(text)
         if self.loop and self.loop.is_running():
