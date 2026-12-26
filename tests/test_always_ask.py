@@ -46,12 +46,13 @@ def front(monkeypatch):
     monkeypatch.setattr(computer, "_snapshot_apps", {})
     monkeypatch.setattr(computer, "_refs", {"e1": {"x": 1, "y": 1, "name": "Run"}})
     monkeypatch.setattr(computer, "_names", {"e1": "Run"})
+    monkeypatch.setattr(computer, "_key_targets", lambda: ("", ""))
 
     def put(*names: str, panels: tuple[str, ...] = (), point: tuple[str, ...] = ()) -> None:
         shown["apps"] = [{"title": n, "process": n, "pid": os.getpid() if n == "Jarvis" else 900_000_000 + hash(n) % 10_000}
                          for n in names]
         shown["panels"] = [{"title": "", "process": n, "pid": 910_000_000} for n in panels]
-        shown["point"] = [{"title": "", "process": n, "pid": os.getpid() if n == "Jarvis" else 920_000_000} for n in point]
+        shown["point"] = [{"title": "", "process": n, "pid": os.getpid() if n == "Jarvis" else 920_000_000 + hash(n) % 10_000} for n in point]
     return put
 
 

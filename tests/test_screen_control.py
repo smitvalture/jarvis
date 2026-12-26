@@ -163,6 +163,121 @@ def test_enter_in_a_chat_is_asked(screen):
     assert not asks("ui_type", text="hi", enter=True)
 
 
+def test_typing_into_a_button_would_press_it(screen):
+    for step in ({"text": "hi", "ref": "e3"}, {"text": "hi", "ref": "e1"}):
+        with pytest.raises(ToolError, match="not a field"):
+            asks("ui_type", **step)
+    with pytest.raises(ToolError, match="not a field"):
+        asks("ui_steps", steps=[{"do": "type", "text": "hi", "ref": "e3"}])
+    assert not asks("ui_type", text="hi", ref="e2")
+
+
+def test_a_long_name_does_not_hide_what_a_button_does(monkeypatch):
+    monkeypatch.setattr(computer, "_names", {"e1": "All 12 of the selected conversations and everything that is in them: delete"})
+    monkeypatch.setattr(computer, "_kinds", {"e1": "button"})
+    assert computer._is_final("e1")
+
+
+@pytest.mark.parametrize("line_end", ["\r", "\r\n", "\u2028", "\u2029", "\x85", "\v", "\f"])
+def test_every_line_end_counts_as_enter(screen, line_end):
+    screen.front("Slack")
+    assert asks("ui_type", text=f"hi{line_end}there") and asks("ui_steps", steps=[{"do": "type", "text": f"hi{line_end}there"}])
+    assert REGISTRY["ui_type"].validate({"text": f"a{line_end}b"}).text == "a\nb"
+
+
+@pytest.mark.parametrize("text", ["a\x1b", "\x08", "a\x00b"])
+def test_text_with_hidden_keys_in_it_is_refused(text):
+    with pytest.raises(ValueError):
+        REGISTRY["ui_type"].validate({"text": text})
+    with pytest.raises(ValueError):
+        REGISTRY["ui_steps"].validate({"steps": [{"do": "type", "text": text}]})
+
+
+@pytest.mark.parametrize("focus, default, tool, args, asked", [
+    ("Send", "", "ui_hotkey", {"keys": "enter"}, True), ("Send", "", "ui_hotkey", {"keys": "space"}, True),
+    ("Send", "", "ui_hotkey", {"keys": "tab"}, False), ("Bold", "", "ui_hotkey", {"keys": "enter"}, False),
+    ("", "Delete", "ui_hotkey", {"keys": "enter"}, True), ("", "Delete", "ui_hotkey", {"keys": "space"}, False),
+    ("", "Delete", "ui_type", {"text": "x", "ref": "e2", "enter": True}, True), ("Send", "", "ui_type", {"text": "a b"}, True),
+    ("Send", "", "ui_type", {"text": "a b", "ref": "e2"}, False), ("Send", "", "ui_type", {"text": "ab"}, False),
+    ("", "", "ui_type", {"text": "a\t b", "ref": "e2"}, True), ("", "", "ui_type", {"text": "a\tb"}, False)])
+def test_keys_that_press_a_button_count_as_a_click_on_it(screen, monkeypatch, focus, default, tool, args, asked):
+    monkeypatch.setattr(computer, "_key_targets", lambda: (focus, default))
+    assert asks(tool, **args) is asked
+
+
+def test_enter_is_asked_when_nobody_knows_what_it_presses(screen, monkeypatch):
+    def fail():
+        raise OSError
+
+    monkeypatch.setattr(computer, "_key_targets", fail)
+    assert asks("ui_hotkey", keys="enter") and not asks("ui_hotkey", keys="tab")
+
+
+@pytest.mark.parametrize("buttons, focus, found", [
+    ([("OK", 0x100), ("Delete", 0)], "", ("", "OK")), ([("OK", 0), ("Delete", 0x100)], "", ("", "Delete")),
+    ([("OK", 0), ("Delete", 0)], "", ("", "Delete")), ([("OK", 0)], "Send", ("Send", "")), ([], "Bold", ("Bold", ""))])
+def test_which_button_enter_presses_on_windows(monkeypatch, buttons, focus, found):
+    def button(name, state=0):
+        return SimpleNamespace(Name=name, ControlTypeName="ButtonControl", GetLegacyIAccessiblePattern=lambda: SimpleNamespace(State=state))
+
+    window = SimpleNamespace(GetTopLevelControl=lambda: None)
+    monkeypatch.setattr(host, "IS_MAC", False)
+    monkeypatch.setattr(host, "IS_WINDOWS", True)
+    monkeypatch.setattr(computer, "_uia", SimpleNamespace(
+        GetFocusedControl=lambda: button(focus) if focus else None, GetForegroundControl=lambda: window,
+        WalkControl=lambda *a, **k: [(button(*b), 1) for b in buttons]))
+    assert computer._key_targets() == found
+
+
+async def test_a_button_that_got_the_focus_in_between_is_not_pressed(screen, monkeypatch):
+    focus = [""]
+    monkeypatch.setattr(computer, "_key_targets", lambda: (focus[0], ""))
+    screen.during = lambda: focus.__setitem__(0, "Send")
+    out = await steps({"do": "key", "keys": "tab"}, {"do": "key", "keys": "space"})
+    assert screen.did == [("hotkey", "tab")] and "“Send”" in out["stopped"]
+    screen.did.clear()  # now the question says so, and then it is done
+    out = await steps({"do": "key", "keys": "space"})
+    assert screen.did == [("hotkey", "space")] and "stopped" not in out
+
+
+@pytest.mark.skipif(not host.IS_MAC, reason="a click at a point of the screen")
+@pytest.mark.parametrize("over", ["Slack", "Terminal", "Jarvis", None])
+async def test_a_control_that_moved_under_another_program_is_not_clicked(front, monkeypatch, over):  # noqa: F811
+    front("TextEdit", point=("TextEdit",))
+    clicked = []
+    monkeypatch.setattr(computer, "_kinds", {"e1": "row"})
+    monkeypatch.setattr(computer, "_refs", {"e1": {"x": 1, "y": 1, "w": 2, "h": 2, "name": "Run"}})
+    monkeypatch.setattr(host.mac, "click_at", lambda x, y, **k: clicked.append((x, y)))
+
+    def moved(item):
+        if over:
+            front("TextEdit", point=(over,))
+        return {**item, "x": 90}
+
+    monkeypatch.setattr(host.mac, "ui_locate", moved)
+    t = REGISTRY["ui_click"]
+    checked = t.validate({"ref": "e1"})
+    t.classify_call(checked)
+    if over:
+        with pytest.raises(ToolError):
+            await t.handler(checked)
+    else:
+        await t.handler(checked)
+    assert clicked == ([] if over else [(90, 1)])
+
+
+def test_a_button_on_windows_that_became_another_one_is_not_pressed(monkeypatch):
+    ctl = SimpleNamespace(Name="Save", Exists=lambda s: True)
+    monkeypatch.setattr(host, "IS_MAC", False)
+    monkeypatch.setattr(computer, "_refs", {"e1": ctl, "e2": SimpleNamespace(Name="*Untitled", Exists=lambda s: True), "e3": SimpleNamespace(Name="", Exists=lambda s: True)})
+    monkeypatch.setattr(computer, "_names", {"e1": "Save", "e2": "Untitled", "e3": "edit"})
+    monkeypatch.setattr(computer, "_kinds", {"e1": "button", "e2": "document", "e3": "edit"})
+    assert computer._resolve("e1") is ctl and computer._resolve("e2") and computer._resolve("e3")  # a document may be called otherwise
+    ctl.Name = "Delete"
+    with pytest.raises(ToolError, match="changed into"):
+        computer._resolve("e1")
+
+
 # -- showing --------------------------------------------------------------------------------------
 
 @pytest.mark.skipif(not host.IS_MAC, reason="on Windows a control tells its own place")
@@ -196,9 +311,17 @@ def test_a_control_that_became_another_one_is_not_pressed(monkeypatch):
     item = {"el": object(), "title": "Save", "name": "Save", "x": 50, "y": 50, "w": 20, "h": 10}
     now = {"AXTitle": "Save", "AXDescription": None, "AXPlaceholderValue": None, "frame": (40.0, 45.0, 20.0, 10.0)}
     monkeypatch.setattr(host.mac, "_ax_read", lambda el: now)
-    assert host.mac.ui_locate(item) is item
+    monkeypatch.setattr(host.mac, "_ax_get", lambda el, name: None)
+    assert host.mac.ui_locate(item)["x"] == 50
     now["frame"] = (140.0, 45.0, 20.0, 10.0)
     assert host.mac.ui_locate(item)["x"] == 150  # it has moved
+    around = {"list": {"AXRole": "AXScrollArea", "frame": (0.0, 0.0, 145.0, 100.0)}}
+    monkeypatch.setattr(host.mac, "_ax_read", lambda el: around.get(el, now) if isinstance(el, str) else now)
+    monkeypatch.setattr(host.mac, "_ax_get", lambda el, name: "list" if el is item["el"] else None)
+    assert host.mac.ui_locate(item)["x"] == 142.5  # only the part that can be seen
+    now["frame"] = (150.0, 45.0, 20.0, 10.0)
+    with pytest.raises(ToolError, match="out of sight"):
+        host.mac.ui_locate(item)
     now["AXTitle"] = "Delete"
     with pytest.raises(ToolError, match="changed into"):
         host.mac.ui_locate(item)

@@ -21,10 +21,10 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from ctypes import wintypes
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import psutil
-from pydantic import Field, PrivateAttr, model_validator
+from pydantic import AfterValidator, Field, PrivateAttr, model_validator
 
 from .. import host
 from ..policy import AlwaysAsk, Tier
@@ -55,6 +55,9 @@ class InputArgs(Args):
 
     _front: dict[str, Any] | None = PrivateAttr(None)  # the window that was in front when Jarvis decided
     _asked: dict[int, str] = PrivateAttr(default_factory=dict)  # what runs commands there: pid -> name
+    _seen: set[int] | None = PrivateAttr(None)  # every app that could get it: pids
+    _keys: tuple[bool, bool, bool] = PrivateAttr((False, False, False))  # it presses Enter, it presses Space, in a field it goes to first
+    _presses: str = PrivateAttr("")  # the button these keys press that cannot be taken back
 
 
 # Programs in which a key press or a click starts commands, scripts or other programs.
@@ -164,13 +167,58 @@ _CHAT_APPS = frozenset({"messages", "whatsapp", "slack", "discord", "telegram", 
 
 
 def _is_final(ref: str) -> bool:
-    return _kinds.get(ref, "") in _PRESSED and bool(_FINAL.search(_names.get(ref, "")[:60]))
+    return _kinds.get(ref, "") in _PRESSED and bool(_FINAL.search(_names.get(ref, "")))
 
 
-def _ask_before(a: InputArgs, what: str, ref: str | None = None, *, enter: bool = False, click: bool = False) -> tuple[Tier, str]:
+def _key_targets() -> tuple[str, str]:
+    """(the button that has the focus and that Space or Enter presses, the one that Enter presses anyway). "" for none."""
+    if host.IS_MAC:
+        return host.mac.key_targets()
+    if not host.IS_WINDOWS:
+        return "", ""
+    ctl = _uia.GetFocusedControl()
+    focus = (ctl.Name or "") if ctl is not None and _INTERACTIVE.get(ctl.ControlTypeName) in _PRESSED else ""
+    window, end, final = _uia.GetForegroundControl(), time.monotonic() + 0.5, ""
+    if window is not None and not _FINAL.search(focus):
+        # ponytail: only near the top of the window, where dialogs have their buttons
+        for n, (button, _depth) in enumerate(_uia.WalkControl(window.GetTopLevelControl() or window, includeTop=False, maxDepth=4)):
+            if n > 300 or time.monotonic() > end:
+                break
+            if button.ControlTypeName != "ButtonControl":
+                continue
+            name = button.Name or ""
+            if button.GetLegacyIAccessiblePattern().State & 0x100:  # STATE_SYSTEM_DEFAULT
+                return focus, name
+            final = final or (name if _FINAL.search(name) else "")
+    return focus, final  # not every program says which one is the default
+
+
+def _would_press(a: InputArgs) -> str:
+    """The button these keys would press, if that cannot be taken back. On the thread of the controls."""
+    enter, space, in_field = a._keys
+    if not enter and not space:
+        return ""
+    try:
+        focus, default = _key_targets()
+    except Exception:  # noqa: BLE001 - then the user decides
+        return "a button Jarvis cannot read"
+    return next((n for n in ("" if in_field else focus, default if enter else "") if _FINAL.search(n)), "")
+
+
+def _ask_before(a: InputArgs, what: str, ref: str | None = None, *, enter: bool = False, space: bool = False,
+                click: bool = False) -> tuple[Tier, str]:
     apps = _in_front(ref)
     a._front = apps[0] if not _is_mine(apps) else None
     a._asked = _command_apps(apps, ref)
+    a._seen = {app["pid"] for app in apps}
+    a._keys = (enter, space, ref is not None)
+    if enter or space:
+        try:
+            a._presses = _pool.submit(_would_press, a).result(1.5)
+        except TimeoutError:
+            a._presses = "a button Jarvis cannot read"
+        if a._presses:
+            return Tier.T2, AlwaysAsk(f"{what} That presses “{a._presses[:80]}”, which may not be possible to undo.")
     if not a._asked:
         if click and ref and _is_final(ref):
             return Tier.T2, AlwaysAsk(f"{what} That may not be possible to undo.")
@@ -214,6 +262,11 @@ def _still_as_asked(a: InputArgs | None) -> None:
                         "Nothing was pressed. Look at the window again and repeat the step, so that the user is asked.")
     if a is not None and a._front and apps[0]["pid"] != a._front["pid"]:  # a chat, for example, where Enter sends
         raise ToolError("Another program came to the front. Nothing was pressed. Look at the window again and repeat the step.")
+    if a is not None and a._seen is not None and any(app["pid"] not in a._seen for app in apps):
+        raise ToolError("Another program would get this now. Nothing was pressed. Look at the window again and repeat the step.")
+    if a is not None and (pressed := _would_press(a)) and pressed != a._presses:
+        raise ToolError(f"This would press “{pressed[:80]}”, and the user was not asked about that. Nothing was pressed. "
+                        "Take a new ui_snapshot and use ui_click for it.")
 
 
 # When Jarvis itself last pressed something. Later input than that is the user's own.
@@ -274,7 +327,7 @@ def _snapshot_macos() -> dict[str, Any]:
         _refs[ref] = {**{key: item.pop(key) for key in ("x", "y", "w", "h", "el", "title")}, "type": item["type"],
                       "name": item.get("name") or item["type"]}
         _names[ref], _kinds[ref] = str(_refs[ref]["name"]), item["type"]
-        elements.append({"ref": ref, **item})
+        elements.append({"ref": ref, **item, "name": str(item.get("name") or "")[:120]})
     more = {"more_by_scrolling": True} if data.get("more_by_scrolling") else {}
     return {"window": str(data.get("window") or "")[:160], "class": str(data.get("app") or ""),
             "elements": elements, "visible_text": data.get("texts") or [],
@@ -356,10 +409,15 @@ def _resolve(ref: str) -> Any:
     if ctl is None:
         raise ToolError(f"Unknown ref {ref}. Call ui_snapshot first and use a ref from its result.")
     if host.IS_MAC:
-        return host.mac.ui_locate(ctl)
+        _refs[ref] = host.mac.ui_locate(ctl)  # where it is now also counts for what is checked at that point
+        return _refs[ref]
     try:
         if not ctl.Exists(0.5):
             raise ToolError("That control no longer exists. Take a new ui_snapshot.")
+        name, was = (ctl.Name or "").strip(), _names.get(ref, "")
+        # A field or a document may be called after what is in it.
+        if _kinds.get(ref) not in ("edit", "combo", "document") and (name or _kinds.get(ref)) != was:
+            raise ToolError(f"“{was[:80]}” has changed into “{name[:80]}”. Take a new ui_snapshot.")
     except ToolError:
         raise
     except Exception as exc:
@@ -382,6 +440,7 @@ def _click(a: ClickArgs) -> dict:
     if host.IS_MAC:
         if not a.right and not a.double and host.mac.press(ctl):
             return {"clicked": str(ctl["name"])[:80], "method": "press"}
+        _still_as_asked(a)  # at the point where it is now
         host.mac.click_at(ctl["x"], ctl["y"], right=a.right, double=a.double)
         return {"clicked": str(ctl["name"])[:80], "method": "mouse"}
     name = (ctl.Name or ctl.ControlTypeName)[:80]
@@ -451,8 +510,19 @@ def _type_unicode(text: str) -> None:
         time.sleep(0.004)
 
 
+def _as_keys(text: str) -> str:
+    """Every line end is an Enter, and no other key hides in the text."""
+    text = re.sub("\r\n|[\r\v\f\x1c-\x1e\x85\u2028\u2029]", "\n", text)
+    if re.search(r"[\x00-\x08\x0e-\x1f\x7f-\x9f]", text):
+        raise ValueError("the text has control characters in it")
+    return text
+
+
+Typed = Annotated[str, AfterValidator(_as_keys)]
+
+
 class TypeArgs(InputArgs):
-    text: str = Field(..., min_length=1, max_length=5000)
+    text: Typed = Field(..., min_length=1, max_length=5000)
     ref: str | None = Field(None, pattern=r"^e\d{1,4}$", description="Field to type into; omit to type at the cursor")
     clear: bool = Field(False, description="Replace the field's current contents")
     enter: bool = Field(False, description="Press Enter afterwards")
@@ -462,6 +532,7 @@ def _type_macos(a: TypeArgs) -> dict:
     into = ""
     if a.ref:
         ctl = _resolve(a.ref)
+        _still_as_asked(a)  # at the point where it is now
         host.mac.click_at(ctl["x"], ctl["y"])  # focus the field; the password check runs on what got focus
         time.sleep(0.2)
         _still_as_asked(a)
@@ -507,7 +578,13 @@ def _type_summary(a: TypeArgs) -> str:
 
 
 def _classify_type(a: TypeArgs) -> tuple[Tier, str]:
-    return _ask_before(a, "Types text into the active window.", a.ref, enter=a.enter or "\n" in a.text)
+    if a.ref and _kinds.get(a.ref) in ("button", "menuitem", "link", "menu", "checkbox", "radio", "tab", "slider"):
+        raise ToolError(f"“{_names.get(a.ref, a.ref)[:80]}” is not a field to type into. Use ui_click to press it.")
+    enter = a.enter or "\n" in a.text
+    tier, reason = _ask_before(a, "Types text into the active window.", a.ref, enter=enter, space=" " in a.text)
+    if not isinstance(reason, AlwaysAsk) and re.search(r"\t.*[ \n]", a.text + "\n" * a.enter, re.DOTALL):
+        reason = AlwaysAsk(f"{reason} A Tab in it can move to a button, which the keys after it then press.")
+    return tier, reason
 
 
 @tool("ui_type", "Type text into a control from ui_snapshot, or at the current cursor. Never use for passwords.",
@@ -548,13 +625,13 @@ def _classify_hotkey(a: HotkeyArgs) -> tuple[Tier, str]:
         mods, _, value = host.mac.parse_hotkey(a.keys)
         if set(mods) == {"control", "command"} and value == "q":
             return Tier.T1, ""  # lock: harmless
-        return _ask_before(a, "Sends a keyboard shortcut to the active window.", enter=value == "36")
+        return _ask_before(a, "Sends a keyboard shortcut to the active window.", enter=value == "36", space=value == "49")
     codes = _parse_keys(a.keys)
     if 0x5B in codes and ord("L") in codes:
         return Tier.T1, ""  # lock: harmless
     if set(codes) >= {0x11, 0x12, 0x2E}:
         raise ToolError("Ctrl+Alt+Delete cannot be sent by software.")
-    return _ask_before(a, "Sends a keyboard shortcut to the active window.", enter=0x0D in codes)
+    return _ask_before(a, "Sends a keyboard shortcut to the active window.", enter=0x0D in codes, space=0x20 in codes)
 
 
 def _hotkey(a: HotkeyArgs) -> dict:
@@ -587,7 +664,7 @@ SETTLE_S = 0.35  # what a click opens needs a moment to appear
 class Step(Args):
     do: Literal["click", "double_click", "right_click", "type", "key"]
     ref: str | None = Field(None, pattern=r"^e\d{1,4}$", description="Control from the latest ui_snapshot; for type: the field")
-    text: str | None = Field(None, min_length=1, max_length=5000, description="For type")
+    text: Typed | None = Field(None, min_length=1, max_length=5000, description="For type")
     keys: str | None = Field(None, min_length=1, max_length=40, description="For key, such as 'enter' or 'tab'")
     clear: bool = Field(False, description="For type: replace what is in the field")
     enter: bool = Field(False, description="For type: press Enter afterwards")
@@ -627,6 +704,7 @@ def _classify_steps(a: StepsArgs) -> tuple[Tier, str]:
     a._front = a._parts[0][0]._front
     a._where = host.place()
     a._asked = {pid: name for args, _ in a._parts for pid, name in args._asked.items()}
+    a._seen = {pid for args, _ in a._parts for pid in args._seen or ()}
     tier = max(t for t, _ in answers)
     strict = dict.fromkeys(str(r) for _, r in answers if isinstance(r, AlwaysAsk))
     return tier, AlwaysAsk(" ".join(strict)) if strict else f"Does {len(a.steps)} steps in the window in front."

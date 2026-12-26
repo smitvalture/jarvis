@@ -786,7 +786,7 @@ def ui_snapshot(limit: int = 140) -> dict[str, Any]:
         if role == "AXStaticText":
             text = _ax_text(got["AXValue"]) or _ax_text(got["AXTitle"])
             if text and around is not None and not around["name"]:
-                around["name"] = text[:120]  # a row or a link is called what is written in it
+                around["name"] = text  # a row or a link is called what is written in it
             if text and len(texts) < 60:
                 texts.append(text[:200])
             continue
@@ -794,7 +794,7 @@ def ui_snapshot(limit: int = 140) -> dict[str, Any]:
         if kind and frame and frame[2] > 0 and frame[3] > 0:
             shown = _overlap(frame, view) if view else frame
             left, upper, width, height = shown or frame
-            item = {"type": kind, "name": _ax_name(got)[:120], "x": left + width / 2, "y": upper + height / 2,
+            item = {"type": kind, "name": _ax_name(got), "x": left + width / 2, "y": upper + height / 2,
                     "w": width, "h": height, "el": el, "title": _ax_name(got)}
             if got["AXEnabled"] is False:
                 item["disabled"] = True
@@ -824,10 +824,27 @@ def ui_locate(item: dict[str, Any]) -> dict[str, Any]:
         raise ToolError("That control no longer exists. Take a new ui_snapshot.")
     if _ax_name(got) != item["title"]:
         raise ToolError(f"“{item['name'][:80]}” has changed into “{_ax_name(got)[:80]}”. Take a new ui_snapshot.")
-    left, top, width, height = got["frame"]
-    if abs(left + width / 2 - item["x"]) > item["w"] / 2 or abs(top + height / 2 - item["y"]) > item["h"] / 2:
-        item = {**item, "x": left + width / 2, "y": top + height / 2, "w": width, "h": height}
-    return item
+    part, el = got["frame"], item["el"]
+    for _ in range(80):  # what lies around it can hide it, as in ui_snapshot
+        el = _ax_get(el, "AXParent")
+        outer = _ax_read(el) if el is not None else None
+        if outer is None or outer["AXRole"] == "AXMenu":
+            break
+        if outer["AXRole"] in ("AXScrollArea", "AXWebArea", "AXWindow", "AXSheet") and outer["frame"]:
+            part = _overlap(part, outer["frame"])
+            if part is None:
+                raise ToolError(f"“{item['name'][:80]}” is out of sight now. Take a new ui_snapshot.")
+    left, top, width, height = part
+    return {**item, "x": left + width / 2, "y": top + height / 2, "w": width, "h": height}
+
+
+def key_targets() -> tuple[str, str]:
+    """(the button that has the focus and that Space or Enter presses, the one that Enter presses anyway). "" for none."""
+    app, window, _ = _ax_window()
+    focus, default = (_ax_read(el) if el is not None else None
+                      for el in (_ax_get(app, "AXFocusedUIElement"), _ax_get(window, "AXDefaultButton")))
+    pressed = focus is not None and _AX_KINDS.get(focus["AXRole"]) in ("button", "menuitem", "link")
+    return _ax_name(focus) if focus and pressed else "", _ax_name(default) if default else ""
 
 
 def press(item: dict[str, Any]) -> bool:
