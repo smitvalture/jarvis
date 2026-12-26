@@ -170,6 +170,7 @@ def test_reading_the_screen_asks_too(monkeypatch):
         t = REGISTRY[name]
         assert t.taints and t.sensitive
         _route(monkeypatch, "Claude")
-        assert t.classify_call(t.validate({}))[0] == Tier.T2
+        tier, reason = t.classify_call(t.validate({}))
+        assert tier == Tier.T2 and ("does not keep it" in reason) is (name != "screen_ocr")  # that text is part of the conversation
         _route(monkeypatch)
         assert t.classify_call(t.validate({}))[0] == Tier.T0

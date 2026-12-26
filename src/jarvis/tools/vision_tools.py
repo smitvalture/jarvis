@@ -46,14 +46,14 @@ def _who(a: SeeingArgs) -> str:
     return " or ".join(a._away.values())
 
 
-def ask_before_it_leaves(a: SeeingArgs) -> tuple[Tier, str]:
+def ask_before_it_leaves(a: SeeingArgs, kept: str = "Jarvis does not keep it.") -> tuple[Tier, str]:
     """What is on the screen goes to a service outside this computer only after a yes. A model on it just looks."""
     from . import context
     router = getattr(getattr(context, "_hub", None), "router", None)
     a._away = router.away() if router else {"": "the model"}
     if a._away:
         return Tier.T2, (f"What is on it leaves this computer and goes to {_who(a)}, only to answer you. "
-                         "Jarvis does not keep it. Allowed for the session, it counts for every window.")
+                         f"{kept} Allowed for the session, it counts for every window.")
     return Tier.T0, ""
 
 
@@ -109,7 +109,8 @@ class OcrArgs(SeeingArgs):
 
 
 @tool("screen_ocr", "Read only the letters on the whole screen, on this computer. screen_look sees more and is usually better.",
-      OcrArgs, Tier.T2, taints=True, sensitive=True, classify=ask_before_it_leaves,
+      OcrArgs, Tier.T2, taints=True, sensitive=True,
+      classify=lambda a: ask_before_it_leaves(a, "The text stays in this conversation, like any answer."),
       summary=lambda a: "Read the text on the screen" + (f" and send it to {_who(a)}" if a._away else ""))
 async def screen_ocr(a: OcrArgs) -> dict:
     from ..vision import capture_screen, ocr_local
